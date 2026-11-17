@@ -74,6 +74,7 @@ pub mod recipe_view;
 pub mod rename_view;
 pub mod run_anim;
 pub mod run_view;
+pub mod send_to;
 pub mod settings_view;
 pub mod slice_view;
 pub mod status_cell;
@@ -126,6 +127,11 @@ const MENUS: &[&str] = &["File", "Edit", "View", "Node", "Run"];
 /// The workflow file extension.
 pub const WORKFLOW_EXT: &str = "json";
 
+/// The action Send To on a result asks for: `{node, port, index?, target}` ([`send_to`]).
+pub const SEND_RESULT: &str = "run.sendTo";
+/// The action File › Send To asks for: `{target}`.
+pub const SEND_WORKFLOW: &str = "graph.sendTo";
+
 /// Native dialogs, replaceable in tests.
 pub trait FileDialogs {
     /// A file or folder for a path input (`hint` from its port), starting near `current`.
@@ -167,7 +173,23 @@ pub trait FileDialogs {
     fn save_theme(&mut self, _name: &str) -> Option<PathBuf> {
         None
     }
+    /// True after a method answered `None` because its answer comes later, by
+    /// [`Self::take_answer`]: a dialog that can't block the UI thread (iOS's pickers). rfd's
+    /// dialogs block, and never wait.
+    fn waiting(&self) -> bool {
+        false
+    }
+    /// The answer to the dialog that is [`waiting`](Self::waiting), once it has come: the paths
+    /// chosen, none when it was cancelled.
+    fn take_answer(&mut self) -> Option<Vec<PathBuf>> {
+        None
+    }
+    /// The editor's context, so that an answer arriving later can repaint it.
+    fn attach(&mut self, _ctx: &egui::Context) {}
 }
+
+/// What to do with a dialog's answer: the editor, and the paths chosen (never none).
+type Then = Box<dyn FnOnce(&mut EditorApp, Vec<PathBuf>)>;
 
 /// The name it had in E1.
 pub use FileDialogs as PathDialogs;
@@ -175,9 +197,20 @@ pub use FileDialogs as PathDialogs;
 /// rfd's native dialogs.
 #[derive(Default)]
 pub struct NativeDialogs {
+    #[cfg_attr(target_os = "ios", allow(dead_code))]
     start: Option<PathBuf>,
 }
 
+/// iOS: rfd has no backend there. A document picker (UIDocumentPickerViewController) belongs
+/// here; until then, no dialog opens.
+#[cfg(target_os = "ios")]
+impl FileDialogs for NativeDialogs {
+    fn pick_path(&mut self, _hint: &PathHint, _current: &str) -> Option<PathBuf> {
+        None
+    }
+}
+
+#[cfg(not(target_os = "ios"))]
 impl NativeDialogs {
     /// A dialog starting in the remembered folder, which only the next one uses.
     fn dialog(&mut self) -> rfd::FileDialog {
@@ -189,6 +222,7 @@ impl NativeDialogs {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 impl FileDialogs for NativeDialogs {
     fn start_in(&mut self, dir: Option<PathBuf>) {
         self.start = dir;
@@ -444,6 +478,17 @@ pub struct EditorApp {
     /// Thumbnail textures.
     pub thumbs: Thumbs,
     pub dialogs: Box<dyn FileDialogs>,
+    /// The dialog awaiting its answer ([`FileDialogs::waiting`]): its preferences key, and what
+    /// to do with the answer.
+    pending_dialog: Option<(String, Then)>,
+    /// Where Send To sends ([`send_to`]); none: no Send To menus.
+    pub send_to: Option<Box<dyn send_to::SendTo>>,
+    /// The result being saved to be sent.
+    pending_send: Option<send_to::Pending>,
+    /// What the last Send To said ("Copied", "sent to Mail"), for the status bar.
+    send_notice: Option<status_msgs::Msg>,
+    /// The dialogs and Send To have the context, and the menus their targets.
+    hooks_attached: bool,
     /// What is kept between runs ([`prefs`]). The application gives it a file.
     pub prefs: prefs::Store,
     /// The window title's name for a graph with no file (the demo, a new graph).
@@ -536,6 +581,11 @@ impl EditorApp {
             media: media::MediaViews::default(),
             thumbs: Thumbs::default(),
             dialogs: Box::new(NativeDialogs::default()),
+            pending_dialog: None,
+            send_to: None,
+            pending_send: None,
+            send_notice: None,
+            hooks_attached: false,
             prefs: prefs::Store::default(),
             document: "Untitled".into(),
             prompt: None,
@@ -654,14 +704,46 @@ impl EditorApp {
         self.session.views.anim_ms = self.prefs.prefs().anim_ms.filter(|ms| plumcraft_session::view_cmds::is_anim_ms(u64::from(*ms)));
     }
 
-    /// Ask a dialog, starting in the folder `key` last used, and remember where it ended.
-    fn ask_dialog(&mut self, key: &str, ask: impl FnOnce(&mut dyn FileDialogs) -> Option<PathBuf>) -> Option<PathBuf> {
+    /// Ask a dialog, starting in the folder `key` last used; with what it chose, remember where
+    /// that was and do `then`. Now, when the dialog answers at once (rfd's); else when its answer
+    /// comes ([`FileDialogs::waiting`], polled each frame by [`Self::poll_dialog`]). A cancel
+    /// does nothing.
+    fn ask_then(&mut self, key: &str, ask: impl FnOnce(&mut dyn FileDialogs) -> Vec<PathBuf>, then: impl FnOnce(&mut Self, Vec<PathBuf>) + 'static) {
         self.dialogs.start_in(self.prefs.dir(key));
         let chosen = ask(self.dialogs.as_mut());
-        if let Some(p) = &chosen {
-            self.prefs.remember(key, p);
+        if !chosen.is_empty() {
+            self.answered(key, chosen, Box::new(then));
+        } else if self.dialogs.waiting() {
+            self.pending_dialog = Some((key.to_owned(), Box::new(then)));
         }
-        chosen
+    }
+
+    /// [`Self::ask_then`] for a dialog that chooses one path.
+    fn ask_one(&mut self, key: &str, ask: impl FnOnce(&mut dyn FileDialogs) -> Option<PathBuf>, then: impl FnOnce(&mut Self, PathBuf) + 'static) {
+        self.ask_then(key, |d| ask(d).into_iter().collect(), move |app, chosen| {
+            if let Some(first) = chosen.into_iter().next() {
+                then(app, first);
+            }
+        });
+    }
+
+    fn answered(&mut self, key: &str, chosen: Vec<PathBuf>, then: Then) {
+        if let Some(first) = chosen.first() {
+            self.prefs.remember(key, first);
+        }
+        then(self, chosen);
+    }
+
+    /// The waiting dialog's answer, when it has come.
+    fn poll_dialog(&mut self) {
+        if self.pending_dialog.is_none() {
+            return;
+        }
+        let Some(chosen) = self.dialogs.take_answer() else { return };
+        let Some((key, then)) = self.pending_dialog.take() else { return };
+        if !chosen.is_empty() {
+            self.answered(&key, chosen, then);
+        }
     }
 
     /// Keep Pick Engines Automatically in the preferences, however it was set (the menu, the
@@ -867,6 +949,16 @@ impl EditorApp {
                 self.ask_where_to_save(params);
                 continue;
             }
+            // Send To: a result, or the workflow (crate::send_to)
+            if id == SEND_RESULT {
+                self.send_result(params);
+                continue;
+            }
+            if id == SEND_WORKFLOW {
+                let target = params.get("target").and_then(Value::as_str).unwrap_or_default().to_owned();
+                self.send_workflow(&target);
+                continue;
+            }
             self.run(id, &params);
         }
     }
@@ -891,14 +983,91 @@ impl EditorApp {
         // the last save's folder, then the one a save last used in an earlier run
         let folder = last.or_else(|| self.prefs.dir(prefs::keys::RESULT_WRITE)).or_else(|| base.clone()).unwrap_or_default();
         let formats = catalog.save_formats.clone();
-        let Some(path) = self.ask_dialog(prefs::keys::RESULT_WRITE, |d| d.save_output(&formats, &folder.join(name))) else { return };
-        // (a `/` typed into macOS's save panel comes back as `:`: folders)
-        let path = paths::chosen_path(&path, base.as_deref(), true);
+        self.ask_one(prefs::keys::RESULT_WRITE, |d| d.save_output(&formats, &folder.join(name)), move |app, path| {
+            // (a `/` typed into macOS's save panel comes back as `:`: folders)
+            let path = paths::chosen_path(&path, base.as_deref(), true);
+            if let Some(o) = params.as_object_mut() {
+                o.remove("ask");
+                o.insert("path".into(), Value::from(path));
+            }
+            app.run("run.save", &params);
+        });
+    }
+
+    /// Send To for a result: save it, through the engine's save as Save Result… does, to a file
+    /// of its own under the temporary folder, and send that once the save is answered
+    /// ([`Self::pump_send`]).
+    fn send_result(&mut self, mut params: Value) {
+        let target = params.get("target").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let node = plumcraft_graph::NodeId(params.get("node").and_then(Value::as_str).unwrap_or_default().to_owned());
+        let index = params.get("index").and_then(Value::as_i64);
+        let title = plumcraft_session::node_title(self.session.graph(), self.session.catalog(), &node);
+        let name = plumcraft_session::save_cmds::suggested_name(self.session.catalog(), &title, index);
+        let dir = match send_to::outbox() {
+            Ok(d) => d,
+            Err(e) => {
+                self.last_error = Some(format!("can't send: {e}"));
+                return;
+            }
+        };
+        let path = dir.join(name);
         if let Some(o) = params.as_object_mut() {
-            o.remove("ask");
-            o.insert("path".into(), Value::from(path));
+            o.remove("target");
+            o.insert("path".into(), Value::from(path.display().to_string()));
         }
-        self.run("run.save", &params);
+        if self.run("run.save", &params).is_some() {
+            self.pending_send = Some(send_to::Pending { path, target, subject: title });
+        }
+    }
+
+    /// Send To for the workflow: as a bundle (`graph.bundle`), which it can be opened from.
+    fn send_workflow(&mut self, target: &str) {
+        let stem = self.session.path().and_then(Path::file_stem).and_then(|n| n.to_str()).map_or_else(|| self.document.clone(), str::to_owned);
+        let dir = match send_to::outbox() {
+            Ok(d) => d,
+            Err(e) => {
+                self.last_error = Some(format!("can't send: {e}"));
+                return;
+            }
+        };
+        let path = dir.join(format!("{stem}.zip"));
+        if self.run("graph.bundle", &json!({"path": path})).is_some() {
+            self.send_now(target, &path, &stem);
+        }
+    }
+
+    fn send_now(&mut self, target: &str, file: &Path, subject: &str) {
+        let Some(st) = self.send_to.as_mut() else { return };
+        st.send(target, file, subject);
+        let label = send_to::targets().iter().find(|(id, _)| id == target).map_or(target, |(_, l)| l.as_str());
+        self.send_notice = Some(status_msgs::Msg::new(plumcraft_session::commands::Tone::Info, format!("sent to {label}")).detail(file.display().to_string()));
+    }
+
+    /// The result saved for Send To, once its save is answered; and what a send said.
+    fn pump_send(&mut self) {
+        if let Some(st) = self.send_to.as_mut() {
+            while let Some(notice) = st.take_notice() {
+                self.send_notice = Some(match notice {
+                    Ok(text) => status_msgs::Msg::new(plumcraft_session::commands::Tone::Info, text),
+                    Err(why) => status_msgs::Msg::new(plumcraft_session::commands::Tone::Error, why),
+                });
+            }
+        }
+        let Some(pending) = &self.pending_send else { return };
+        if self.session.save.pending.is_some() {
+            return;
+        }
+        let Some((ask, reply)) = &self.session.save.last else { return };
+        if Path::new(&ask.path) != pending.path {
+            return;
+        }
+        let (ok, written) = (reply.ok, reply.paths.first().map(PathBuf::from));
+        let Some(pending) = self.pending_send.take() else { return };
+        if ok {
+            // the file the engine wrote: the one asked for, else its first (a list's numbered files)
+            let file = if pending.path.exists() { pending.path.clone() } else { written.unwrap_or(pending.path.clone()) };
+            self.send_now(&pending.target, &file, &pending.subject);
+        }
     }
 
     /// Send a queued save on a thread of its own, and take its answer when it comes.
@@ -989,15 +1158,15 @@ impl EditorApp {
             }
             "graph.save" | "graph.saveAs" => {
                 let current = self.session.path().map(Path::to_path_buf);
-                if let Some(path) = self.ask_dialog(prefs::keys::WORKFLOW_WRITE, |d| d.save_workflow(current.as_deref())) {
-                    self.run("graph.saveAs", &json!({"path": path}));
-                }
+                self.ask_one(prefs::keys::WORKFLOW_WRITE, |d| d.save_workflow(current.as_deref()), |app, path| {
+                    app.run("graph.saveAs", &json!({"path": path}));
+                });
             }
             "graph.bundle" => {
                 let current = self.session.path().map(Path::to_path_buf);
-                if let Some(path) = self.ask_dialog(prefs::keys::BUNDLE_WRITE, |d| d.save_bundle(current.as_deref())) {
-                    self.run(id, &json!({"path": path}));
-                }
+                self.ask_one(prefs::keys::BUNDLE_WRITE, |d| d.save_bundle(current.as_deref()), |app, path| {
+                    app.run("graph.bundle", &json!({"path": path}));
+                });
             }
             "group.create" => {
                 let groups = self.canvas.selected_groups();
@@ -1020,20 +1189,22 @@ impl EditorApp {
                 None => self.last_error = Some("select a group (or a node in one) to ungroup".into()),
             },
             "graph.insert" | "graph.insertGroup" => {
-                if let Some(path) = self.ask_dialog(prefs::keys::WORKFLOW_READ, |d| d.open_workflow()) {
-                    let center = self.canvas.to_global.inverse() * self.canvas.rect.center();
-                    let pos = if self.canvas.rect.is_finite() { Some([center.x, center.y]) } else { None };
+                let id = id.to_owned();
+                self.ask_one(prefs::keys::WORKFLOW_READ, |d| d.open_workflow(), move |app, path| {
+                    let id = id.as_str();
+                    let center = app.canvas.to_global.inverse() * app.canvas.rect.center();
+                    let pos = if app.canvas.rect.is_finite() { Some([center.x, center.y]) } else { None };
                     let mut p = json!({"path": path});
                     if let Some(pos) = pos {
                         p["pos"] = json!(pos);
                     }
-                    if let Some(r) = self.run(id, &p) {
-                        self.canvas.select_result(&r, self.session.graph());
+                    if let Some(r) = app.run(id, &p) {
+                        app.canvas.select_result(&r, app.session.graph());
                         if let Some(dropped) = r.get("dropped").and_then(Value::as_array).filter(|d| !d.is_empty()) {
-                            self.last_error = Some(format!("inserted; {} wire(s) no longer fit and were left out", dropped.len()));
+                            app.last_error = Some(format!("inserted; {} wire(s) no longer fit and were left out", dropped.len()));
                         }
                     }
-                }
+                });
             }
             "frame.add" => self.frame_selection(),
             "graph.tidy" => {
@@ -1162,9 +1333,9 @@ impl EditorApp {
                 self.run("graph.new", &json!({"discard": discard}));
             }
             AfterDiscard::Open => {
-                if let Some(path) = self.ask_dialog(prefs::keys::WORKFLOW_READ, |d| d.open_workflow()) {
-                    self.run("graph.open", &json!({"path": path, "discard": discard}));
-                }
+                self.ask_one(prefs::keys::WORKFLOW_READ, |d| d.open_workflow(), move |app, path| {
+                    app.run("graph.open", &json!({"path": path, "discard": discard}));
+                });
             }
             AfterDiscard::Quit => {
                 self.closing = true;
@@ -1610,6 +1781,11 @@ impl EditorApp {
                         }
                     }
                     match menu {
+                        "File" => {
+                            if let Some(target) = send_to::menu(ui, true) {
+                                actions.push((SEND_WORKFLOW, json!({"target": target})));
+                            }
+                        }
                         "Edit" => edit_op = edit_view::edit_menu(ui, selected),
                         "View" => {
                             ui.menu_button("Animation Speed", |ui| {
@@ -1908,6 +2084,9 @@ impl EditorApp {
                 (None, false) => Msg::new(Tone::Error, "not saved").detail(ask.path.clone()),
             });
         }
+        if let Some(sent) = &self.send_notice {
+            msgs.push(sent.clone());
+        }
         if let Some(err) = &self.last_error {
             msgs.push(Msg::new(Tone::Error, err.clone()));
         }
@@ -2034,6 +2213,16 @@ impl EditorApp {
         self.run_all(windows);
         self.rename_window(&ctx);
         self.browse_for_path();
+        if !self.hooks_attached {
+            self.hooks_attached = true;
+            self.dialogs.attach(&ctx);
+            if let Some(st) = self.send_to.as_mut() {
+                st.attach(&ctx);
+                send_to::set_targets(st.targets());
+            }
+        }
+        self.poll_dialog();
+        self.pump_send();
         self.attach_window(&ctx);
         self.install_window(&ctx);
         self.form_window(&ctx);
@@ -2192,19 +2381,17 @@ impl EditorApp {
                 Some(b) if !paths::is_anchored(l) => b.join(l).to_string_lossy().into_owned(),
                 _ => paths::expand_user(l).to_string_lossy().into_owned(),
             });
-            self.dialogs.start_in(self.prefs.dir(prefs::dir_key(&hint)));
-            let chosen = self.dialogs.pick_files(&hint, &start);
-            if let Some(first) = chosen.first() {
-                self.prefs.remember(prefs::dir_key(&hint), first);
+            self.ask_then(prefs::dir_key(&hint), |d| d.pick_files(&hint, &start), move |app, chosen| {
                 let value: Vec<String> = chosen.iter().map(|p| paths::chosen_path(p, base.as_deref(), false)).collect();
-                self.run("node.set", &json!({"node": node, "port": port, "value": value.join("\n")}));
-            }
+                app.run("node.set", &json!({"node": node, "port": port, "value": value.join("\n")}));
+            });
             return;
         }
-        if let Some(path) = self.ask_dialog(prefs::dir_key(&hint), |d| d.pick_path(&hint, &start)) {
-            let value = paths::chosen_path(&path, base.as_deref(), hint.mode == "save");
-            self.run("node.set", &json!({"node": node, "port": port, "value": value}));
-        }
+        let save = hint.mode == "save";
+        self.ask_one(prefs::dir_key(&hint), |d| d.pick_path(&hint, &start), move |app, path| {
+            let value = paths::chosen_path(&path, base.as_deref(), save);
+            app.run("node.set", &json!({"node": node, "port": port, "value": value}));
+        });
     }
 }
 

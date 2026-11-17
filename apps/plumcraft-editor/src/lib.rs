@@ -120,6 +120,14 @@ pub struct AppConfig {
     pub openers: Vec<plumcraft_session::file_cmds::FileOpener>,
     /// What it does around commands and runs.
     pub hooks: plumcraft_session::commands::Hooks,
+    /// The window's file dialogs, where the platform's own aren't rfd's (iOS's pickers, which
+    /// answer later: `FileDialogs::waiting`). None: rfd's.
+    pub dialogs: Option<fn() -> Box<dyn plumcraft_ui::FileDialogs>>,
+    /// Where Send To sends (`plumcraft_ui::send_to`). None: no Send To menus.
+    pub send_to: Option<fn() -> Box<dyn plumcraft_ui::send_to::SendTo>>,
+    /// Does the Engine menu offer the craft adapters (vectorcraft, lightcraft, …)? An
+    /// application with its own engine may leave them out. Never on iOS.
+    pub craft_engines: bool,
 }
 
 impl Default for AppConfig {
@@ -139,6 +147,9 @@ impl Default for AppConfig {
             editors: Vec::new(),
             openers: Vec::new(),
             hooks: plumcraft_session::commands::Hooks::default(),
+            dialogs: None,
+            send_to: None,
+            craft_engines: true,
         }
     }
 }
@@ -162,6 +173,9 @@ fn serve_worker(id: &str, args: &[String]) -> Result<(), String> {
 
 /// The compiled-in engines, set once by [`run`]: engines start on threads of their own.
 static PACKS: std::sync::OnceLock<Vec<PackEngine>> = std::sync::OnceLock::new();
+
+/// [`AppConfig::craft_engines`], set once by [`run`].
+static CRAFT_ENGINES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 fn pack(i: u16) -> Option<&'static PackEngine> {
     PACKS.get().and_then(|p| p.get(usize::from(i)))
@@ -359,8 +373,17 @@ impl EngineKind {
 
     /// Is there an engine `self` hosted as `mode`? Only the text engine has a Python twin; the
     /// audio engine and one a manifest names are a process or HTTP, and one already running is
-    /// only HTTP.
+    /// only HTTP. On iOS, only in-process, and no craft; nor craft where the application
+    /// leaves it out ([`AppConfig::craft_engines`]).
     fn hosts(self, mode: Mode) -> bool {
+        // iOS runs no second process, and has none of the craft apps: there, only engines
+        // compiled in, in-process (the application's own, text, array)
+        if cfg!(target_os = "ios") && (mode != Mode::InProc || self.is_craft()) {
+            return false;
+        }
+        if self.is_craft() && !CRAFT_ENGINES.load(std::sync::atomic::Ordering::Relaxed) {
+            return false;
+        }
         match self {
             EngineKind::External(_) if self.attaches() => mode == Mode::HttpRust,
             EngineKind::External(_) | EngineKind::Audio => matches!(mode, Mode::Rust | Mode::HttpRust),
@@ -876,8 +899,27 @@ fn with_engine_arg(mut args: Vec<String>) -> Vec<String> {
 }
 
 /// Run the application `config` describes.
+/// iOS: ask the GPU for the limits it has, not wgpu's defaults, which an iOS GPU can fall short
+/// of (the simulator's Metal has 15 inter-stage shader variables to the default 16, and eframe
+/// then exits). Textures stay capped at 8192, as egui-wgpu's own descriptor has them.
+#[cfg(target_os = "ios")]
+fn adapter_limits(options: &mut eframe::NativeOptions) {
+    use eframe::egui_wgpu::{WgpuSetup, wgpu};
+    if let WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        setup.device_descriptor = std::sync::Arc::new(|adapter: &wgpu::Adapter| {
+            let have = adapter.limits();
+            wgpu::DeviceDescriptor {
+                label: Some("egui wgpu device"),
+                required_limits: wgpu::Limits { max_texture_dimension_2d: have.max_texture_dimension_2d.min(8192), ..have },
+                ..Default::default()
+            }
+        });
+    }
+}
+
 pub fn run(config: AppConfig) -> ExitCode {
-    let AppConfig { name: program, title, version, versions, help, icon, packs, default_engine, commands, forms, viewers, editors, openers, hooks } = config;
+    let AppConfig { name: program, title, version, versions, help, icon, packs, default_engine, commands, forms, viewers, editors, openers, hooks, dialogs, send_to, craft_engines } = config;
+    CRAFT_ENGINES.store(craft_engines, std::sync::atomic::Ordering::Relaxed);
     let added = plumcraft_session::commands::register(commands)
         .and_then(|()| plumcraft_session::commands::register_forms(forms))
         .and_then(|()| plumcraft_session::commands::set_hooks(hooks))
@@ -969,8 +1011,11 @@ pub fn run(config: AppConfig) -> ExitCode {
         Ok(icon) => viewport = viewport.with_icon(icon),
         Err(e) => eprintln!("{program}: app icon: {e}"),
     }
-    let options =
+    #[cfg_attr(not(target_os = "ios"), allow(unused_mut))]
+    let mut options =
         eframe::NativeOptions { viewport, renderer: eframe::Renderer::Wgpu, event_loop_builder: Some(Box::new(no_default_menu)), ..Default::default() };
+    #[cfg(target_os = "ios")]
+    adapter_limits(&mut options);
     let creator = move |cc: &eframe::CreationContext<'_>| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
         let launcher = Launcher { manifests, ..Default::default() };
         // `--screenshot FILE` is an unattended run of a file named here: nobody to ask, and naming
@@ -978,6 +1023,10 @@ pub fn run(config: AppConfig) -> ExitCode {
         let unattended = shot.is_some();
         let mut app = editor_with(&cc.egui_ctx, graph, path.as_deref(), name, kind, mode, shot, launcher);
         app.app_title = title;
+        if let Some(make) = dialogs {
+            app.dialogs = make();
+        }
+        app.send_to = send_to.map(|make| make());
         if !unattended && let Some(file) = plumcraft_ui::prefs::trust_path_for(program) {
             app.session.set_trust_file(file);
         }

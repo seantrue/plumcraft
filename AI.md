@@ -20,6 +20,24 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-11-17 — iOS spike: deferred file dialogs, Send To, iOS packaging, engine limits (Claude Opus 5.5)
+
+**What the maintainer asked for:** PlumImpress's full editor on the iPad ("I want the full editing experience, not just a graph runner"), with Open from Photos or Files and Send To "as VirtImp does". The maintainer chose D2 A (`FileDialogs` gains a deferred answer) and D6 B (Send To on the Mac too). Later: "Neither build uses the PlumImpress icon (same for PlumCraft)"; on iOS PlumImpress "should only offer VI, Array, and the builtin engines", which the maintainer then asked for on the Mac too. Committed as is on `spike/ios`, at the maintainer's word ("as is"); not for release.
+
+**What the AI did** (measured with `git diff --cached --numstat`):
+- **`crates/ui/src/lib.rs`** (+224 −37): `FileDialogs` gains `waiting`, `take_answer` and `attach` (defaults keep rfd's behaviour). Every dialog the editor asks now goes through `ask_then`/`ask_one`, which runs the continuation at once or parks it until `poll_dialog` sees the answer. `run.sendTo` and `graph.sendTo`: a result is saved by the engine to a temporary outbox, then sent once the save's reply comes; a workflow goes as a bundle. A File › Send To menu. On iOS, rfd is left out and `NativeDialogs` uses the no-op defaults.
+- **`crates/ui/src/send_to.rs`** (+80, new): the `SendTo` trait and the Send To submenu; beside Save Result… in `watched.rs` (+4) and `canvas.rs` (+7).
+- **`apps/plumcraft-editor/src/lib.rs`** (+52 −3): `AppConfig` gains `dialogs`, `send_to` and `craft_engines`. On iOS the wgpu device asks for the adapter's own limits, and the Engine menu offers only in-process engines and no craft adapters; `craft_engines: false` leaves the craft adapters out elsewhere.
+- **`packaging/ios.sh`** (+126, new): wraps an iOS binary as a `.app`, compiles the icon with `actool` into `Assets.car` (iOS ignores a loose PNG), writes an Info.plist with a scene manifest, signs, and installs on a simulator or a device.
+- `crates/ui/Cargo.toml`: rfd only off iOS.
+
+**Defects in AI-written code, and how each was caught:**
+- A photo picked through Photos never reached Load Image on the iPad. The maintainer caught it ("Still trying to load test.jpg"). The cause was in PlumImpress's Swift bridge, where the iPad's popover reported a tap on "Photos" as a dismissal; fixed there.
+- The apps had no icon on iOS: the first packaging copied a PNG into the bundle. The maintainer caught it.
+- The Engine menu on the iPad listed every craft engine, which can't run there. The maintainer caught it.
+
+**Not verified:** the Linux and Windows builds after the dialog refactor (only macOS and iOS were built and clippy-checked); the kittest suite was not run. Touch, safe areas and the on-screen keyboard are untested.
+
 ### 2026-11-13 — Release 0.7.0 and Python SDK 0.2.0, crates and SDK only (Claude Opus 5.5)
 
 **What the maintainer asked:** "Go for 1,2,3": #94 and #95 merged (the maintainer's `--admin`, past the known editor-kittest failures of #89), then 0.7.0 and the SDK 0.2.0, layer 1 of plum's hash-facade plan.

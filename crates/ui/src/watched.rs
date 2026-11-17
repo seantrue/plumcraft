@@ -335,6 +335,10 @@ fn save_bar(ui: &mut egui::Ui, w: &WatchRequest, d: &Display, allowed: &Result<(
         if d.items > 1 && button(ui, CONTACT_SHEET, SHEET_HELP) {
             asks.push(("run.save", serde_json::json!({"node": w.node, "port": w.port, "sheet": true, "ask": true})));
         }
+        if let Some(target) = crate::send_to::menu(ui, allowed.is_ok()) {
+            let index = (d.items > 1).then(|| d.index.clamp(0, d.items as i64 - 1));
+            asks.push((crate::SEND_RESULT, serde_json::json!({"node": w.node, "port": w.port, "index": index, "target": target})));
+        }
     });
 }
 

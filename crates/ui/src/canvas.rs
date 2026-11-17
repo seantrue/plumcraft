@@ -1366,6 +1366,9 @@ impl NodeViewer<'_> {
                 if items > 1 && ui.small_button(CONTACT_SHEET).on_hover_text(SHEET_HELP).clicked() {
                     self.actions.push(save_action(&node.id, &port, true));
                 }
+                if let Some(target) = crate::send_to::menu(ui, true) {
+                    self.actions.push((crate::SEND_RESULT, json!({"node": node.id, "port": port, "target": target})));
+                }
             });
         }
         if let Some(Rendition::Excerpt { text, .. }) = n.thumb.as_ref().filter(|_| self.view_of(node) == NodeView::Full)
@@ -1559,6 +1562,10 @@ impl NodeViewer<'_> {
             }
             if run.thumb.as_ref().map_or(0, thumb_items) > 1 && ui.button(CONTACT_SHEET).on_hover_text(SHEET_HELP).clicked() {
                 self.actions.push(save_action(&n.id, &port, true));
+                ui.close();
+            }
+            if let Some(target) = crate::send_to::menu(ui, true) {
+                self.actions.push((crate::SEND_RESULT, json!({"node": n.id, "port": port, "target": target})));
                 ui.close();
             }
         }
