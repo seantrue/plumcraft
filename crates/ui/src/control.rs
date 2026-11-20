@@ -283,6 +283,7 @@ impl EditorApp {
             "popouts": self.popouts_inspect(),
             "parameters": self.session.views.parameters.as_ref().map(|n| json!({"node": n, "fields": self.params.rects.iter().map(|(k, _)| k).collect::<Vec<_>>()})),
             "editors": self.value_editors.inspect(),
+            "windows": self.app_windows.inspect(),
             "wirePreview": self.wires.inspect(),
             "title": self.window_title(),
             "document": self.document_name(),

@@ -20,6 +20,14 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-11-20 — iOS spike: touch gestures and the menu inset (Claude Opus 5.5 agent; committed by Claude Fable 5.2)
+
+**Asked for.** The maintainer worked with the spike's agent directly on the iPad, then chose "10A": commit the gestures on the spike branch and record them as requirements for the native iPad shell.
+
+**What the agent did (~830 LOC added, ~56 removed).** `crates/ui/src/touch.rs`: a long press is a secondary click, a two-finger tap is Undo, a three-finger tap is Redo, a two-finger double tap is Tidy, a double tap on empty canvas is Fit. Also `app_windows.rs`, `clipboard.rs` and an 84 point menu inset.
+
+**Not verified by the committer.** The controller never received the agent's last report. It saw the agent run clippy for the Mac and iOS targets, and installed the build on the maintainer's iPad, but ran no tests on this branch itself. This is a spike: it is not on the dev branch and is retired at N6.
+
 ### 2026-11-17 — iOS spike: deferred file dialogs, Send To, iOS packaging, engine limits (Claude Opus 5.5)
 
 **What the maintainer asked for:** PlumImpress's full editor on the iPad ("I want the full editing experience, not just a graph runner"), with Open from Photos or Files and Send To "as VirtImp does". The maintainer chose D2 A (`FileDialogs` gains a deferred answer) and D6 B (Send To on the Mac too). Later: "Neither build uses the PlumImpress icon (same for PlumCraft)"; on iOS PlumImpress "should only offer VI, Array, and the builtin engines", which the maintainer then asked for on the Mac too. Committed as is on `spike/ios`, at the maintainer's word ("as is"); not for release.

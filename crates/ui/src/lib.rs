@@ -58,6 +58,8 @@ pub mod groups_view;
 mod icon_data;
 pub mod icons;
 pub use plumcraft_session::layout;
+pub mod app_windows;
+pub mod clipboard;
 pub mod link;
 pub mod media;
 pub mod net_view;
@@ -80,6 +82,7 @@ pub mod slice_view;
 pub mod status_cell;
 pub mod status_msgs;
 pub mod theme;
+pub mod touch;
 pub mod value_editors;
 pub mod viewers;
 pub mod watched;
@@ -127,6 +130,9 @@ const MENUS: &[&str] = &["File", "Edit", "View", "Node", "Run"];
 /// The workflow file extension.
 pub const WORKFLOW_EXT: &str = "json";
 
+/// An action that runs a command as its menu item does (its form, its prompts): `{"command": id}`.
+/// For an application window's buttons ([`app_windows`]).
+pub const INVOKE: &str = "ui.invoke";
 /// The action Send To on a result asks for: `{node, port, index?, target}` ([`send_to`]).
 pub const SEND_RESULT: &str = "run.sendTo";
 /// The action File › Send To asks for: `{target}`.
@@ -426,10 +432,18 @@ const HELD_OUTBOX: Duration = Duration::from_millis(30);
 pub struct EditorApp {
     pub session: Session,
     pub canvas: Canvas,
+    /// Touch gestures: a long press as a right-click, taps for undo, redo, tidy and fit
+    /// ([`touch`], read in eframe's `raw_input_hook`).
+    touch: touch::TouchGestures,
+    /// Gestures recognised and not yet acted on (the next frame does).
+    gestures: Vec<touch::Gesture>,
+    /// The clock the touch recogniser reads.
+    touch_clock: std::time::Instant,
     /// The parameter editor (`node.parameters`).
     pub params: params_view::ParamsPanel,
     /// The nodes' own editors (`node.editor`).
     pub value_editors: value_editors::ValueEditors,
+    pub app_windows: app_windows::AppWindows,
     /// The theme in use, with the user's appearance settings over it.
     pub tokens: Tokens,
     /// The tokens changed since they were last installed on the context ([`Tokens::apply`]).
@@ -555,6 +569,7 @@ impl EditorApp {
         EditorApp {
             params: params_view::ParamsPanel::default(),
             value_editors: value_editors::ValueEditors::default(),
+            app_windows: app_windows::AppWindows::default(),
             app_title: APP_TITLE,
             run_anim: run_anim::RunAnim::default(),
             session,
@@ -577,6 +592,9 @@ impl EditorApp {
             popouts: Vec::new(),
             param_docs: std::collections::HashMap::new(),
             popouts_float: false,
+            touch: touch::TouchGestures::default(),
+            gestures: Vec::new(),
+            touch_clock: std::time::Instant::now(),
             wires: wire_view::WireView::default(),
             media: media::MediaViews::default(),
             thumbs: Thumbs::default(),
@@ -720,11 +738,15 @@ impl EditorApp {
 
     /// [`Self::ask_then`] for a dialog that chooses one path.
     fn ask_one(&mut self, key: &str, ask: impl FnOnce(&mut dyn FileDialogs) -> Option<PathBuf>, then: impl FnOnce(&mut Self, PathBuf) + 'static) {
-        self.ask_then(key, |d| ask(d).into_iter().collect(), move |app, chosen| {
-            if let Some(first) = chosen.into_iter().next() {
-                then(app, first);
-            }
-        });
+        self.ask_then(
+            key,
+            |d| ask(d).into_iter().collect(),
+            move |app, chosen| {
+                if let Some(first) = chosen.into_iter().next() {
+                    then(app, first);
+                }
+            },
+        );
     }
 
     fn answered(&mut self, key: &str, chosen: Vec<PathBuf>, then: Then) {
@@ -843,7 +865,9 @@ impl EditorApp {
                 {
                     self.last_error = Some(w.to_owned());
                 }
-                if id == "graph.new" || id == "graph.open" {
+                // an application's command that opens a graph (graph.open's reply, openedFrom
+                // and all) is an open too
+                if id == "graph.new" || id == "graph.open" || v.get("openedFrom").is_some() {
                     if id == "graph.new" {
                         self.document = "Untitled".into();
                     }
@@ -936,6 +960,13 @@ impl EditorApp {
 
     fn run_all(&mut self, actions: Vec<Action>) {
         for (id, mut params) in actions {
+            // a command as a menu runs it (its form, its prompts): an application window's button
+            if id == INVOKE {
+                if let Some(command) = params.get("command").and_then(Value::as_str) {
+                    self.invoke(command);
+                }
+                continue;
+            }
             // Open with… "Choose an App…": the host asks for the app, then runs value.open
             if id == "value.open" && params.get("choose").and_then(Value::as_bool) == Some(true) {
                 let Some(app) = self.dialogs.pick_app() else { continue };
@@ -983,15 +1014,19 @@ impl EditorApp {
         // the last save's folder, then the one a save last used in an earlier run
         let folder = last.or_else(|| self.prefs.dir(prefs::keys::RESULT_WRITE)).or_else(|| base.clone()).unwrap_or_default();
         let formats = catalog.save_formats.clone();
-        self.ask_one(prefs::keys::RESULT_WRITE, |d| d.save_output(&formats, &folder.join(name)), move |app, path| {
-            // (a `/` typed into macOS's save panel comes back as `:`: folders)
-            let path = paths::chosen_path(&path, base.as_deref(), true);
-            if let Some(o) = params.as_object_mut() {
-                o.remove("ask");
-                o.insert("path".into(), Value::from(path));
-            }
-            app.run("run.save", &params);
-        });
+        self.ask_one(
+            prefs::keys::RESULT_WRITE,
+            |d| d.save_output(&formats, &folder.join(name)),
+            move |app, path| {
+                // (a `/` typed into macOS's save panel comes back as `:`: folders)
+                let path = paths::chosen_path(&path, base.as_deref(), true);
+                if let Some(o) = params.as_object_mut() {
+                    o.remove("ask");
+                    o.insert("path".into(), Value::from(path));
+                }
+                app.run("run.save", &params);
+            },
+        );
     }
 
     /// Send To for a result: save it, through the engine's save as Save Result… does, to a file
@@ -1158,15 +1193,23 @@ impl EditorApp {
             }
             "graph.save" | "graph.saveAs" => {
                 let current = self.session.path().map(Path::to_path_buf);
-                self.ask_one(prefs::keys::WORKFLOW_WRITE, |d| d.save_workflow(current.as_deref()), |app, path| {
-                    app.run("graph.saveAs", &json!({"path": path}));
-                });
+                self.ask_one(
+                    prefs::keys::WORKFLOW_WRITE,
+                    |d| d.save_workflow(current.as_deref()),
+                    |app, path| {
+                        app.run("graph.saveAs", &json!({"path": path}));
+                    },
+                );
             }
             "graph.bundle" => {
                 let current = self.session.path().map(Path::to_path_buf);
-                self.ask_one(prefs::keys::BUNDLE_WRITE, |d| d.save_bundle(current.as_deref()), |app, path| {
-                    app.run("graph.bundle", &json!({"path": path}));
-                });
+                self.ask_one(
+                    prefs::keys::BUNDLE_WRITE,
+                    |d| d.save_bundle(current.as_deref()),
+                    |app, path| {
+                        app.run("graph.bundle", &json!({"path": path}));
+                    },
+                );
             }
             "group.create" => {
                 let groups = self.canvas.selected_groups();
@@ -1190,21 +1233,25 @@ impl EditorApp {
             },
             "graph.insert" | "graph.insertGroup" => {
                 let id = id.to_owned();
-                self.ask_one(prefs::keys::WORKFLOW_READ, |d| d.open_workflow(), move |app, path| {
-                    let id = id.as_str();
-                    let center = app.canvas.to_global.inverse() * app.canvas.rect.center();
-                    let pos = if app.canvas.rect.is_finite() { Some([center.x, center.y]) } else { None };
-                    let mut p = json!({"path": path});
-                    if let Some(pos) = pos {
-                        p["pos"] = json!(pos);
-                    }
-                    if let Some(r) = app.run(id, &p) {
-                        app.canvas.select_result(&r, app.session.graph());
-                        if let Some(dropped) = r.get("dropped").and_then(Value::as_array).filter(|d| !d.is_empty()) {
-                            app.last_error = Some(format!("inserted; {} wire(s) no longer fit and were left out", dropped.len()));
+                self.ask_one(
+                    prefs::keys::WORKFLOW_READ,
+                    |d| d.open_workflow(),
+                    move |app, path| {
+                        let id = id.as_str();
+                        let center = app.canvas.to_global.inverse() * app.canvas.rect.center();
+                        let pos = if app.canvas.rect.is_finite() { Some([center.x, center.y]) } else { None };
+                        let mut p = json!({"path": path});
+                        if let Some(pos) = pos {
+                            p["pos"] = json!(pos);
                         }
-                    }
-                });
+                        if let Some(r) = app.run(id, &p) {
+                            app.canvas.select_result(&r, app.session.graph());
+                            if let Some(dropped) = r.get("dropped").and_then(Value::as_array).filter(|d| !d.is_empty()) {
+                                app.last_error = Some(format!("inserted; {} wire(s) no longer fit and were left out", dropped.len()));
+                            }
+                        }
+                    },
+                );
             }
             "frame.add" => self.frame_selection(),
             "graph.tidy" => {
@@ -1333,9 +1380,13 @@ impl EditorApp {
                 self.run("graph.new", &json!({"discard": discard}));
             }
             AfterDiscard::Open => {
-                self.ask_one(prefs::keys::WORKFLOW_READ, |d| d.open_workflow(), move |app, path| {
-                    app.run("graph.open", &json!({"path": path, "discard": discard}));
-                });
+                self.ask_one(
+                    prefs::keys::WORKFLOW_READ,
+                    |d| d.open_workflow(),
+                    move |app, path| {
+                        app.run("graph.open", &json!({"path": path, "discard": discard}));
+                    },
+                );
             }
             AfterDiscard::Quit => {
                 self.closing = true;
@@ -1770,6 +1821,11 @@ impl EditorApp {
             }
         }
         egui::MenuBar::new().ui(ui, |ui| {
+            // iPadOS draws its window controls over the top-left corner: start after them
+            let inset = touch::window_controls_inset(ui.ctx());
+            if inset > 0.0 {
+                ui.add_space(inset);
+            }
             for menu in menus {
                 ui.menu_button(menu, |ui| {
                     command_menu(ui, &self.session, menu, 1, &mut invoked);
@@ -1802,7 +1858,7 @@ impl EditorApp {
                                     }
                                 }
                             });
-                            let fit_button = egui::Button::new("Fit").shortcut_text("F");
+                            let fit_button = egui::Button::new("Fit").shortcut_text(if touch::SHOW_GESTURES { "Double tap" } else { "F" });
                             if ui.add(fit_button).on_hover_text("Fit the view to all nodes").clicked() {
                                 fit = true;
                                 ui.close();
@@ -1817,7 +1873,8 @@ impl EditorApp {
                                     actions.push(("node.add", json!({"kind": kind, "pos": [center.x, center.y]})));
                                 }
                             });
-                            if ui.add(egui::Button::new("Search…").shortcut_text("Tab")).clicked() {
+                            let search = if touch::SHOW_GESTURES { "Long press" } else { "Tab" };
+                            if ui.add(egui::Button::new("Search…").shortcut_text(search)).clicked() {
                                 self.canvas.open_palette(self.canvas.rect.center());
                                 ui.close();
                             }
@@ -2178,6 +2235,7 @@ impl EditorApp {
         }
         self.read_app_hooks(&ctx);
         self.drain_engine();
+        self.act_on_gestures();
         self.edit_input(&ctx);
         self.shortcuts(&ctx);
         self.pump_runs(&ctx);
@@ -2228,6 +2286,7 @@ impl EditorApp {
         self.form_window(&ctx);
         self.params_window(&ctx);
         self.value_editor_windows(&ctx);
+        self.app_windows(&ctx);
         if self.session.views.cache_report {
             for (id, p) in cache_view::report(&ctx, &self.session.run, &self.tokens) {
                 self.run(id, &p);
@@ -2368,6 +2427,17 @@ impl EditorApp {
         }
     }
 
+    fn app_windows(&mut self, ctx: &egui::Context) {
+        if self.session.views.windows.is_empty() && self.app_windows.is_empty() {
+            return;
+        }
+        let (actions, note) = self.app_windows.show(ctx, &self.session, &self.tokens);
+        self.run_all(actions);
+        if note.is_some() {
+            self.last_error = note;
+        }
+    }
+
     fn browse_for_path(&mut self) {
         let asked = self.canvas.edits.take_browse().or_else(|| self.params.edits.take_browse());
         let Some(((node, port), hint, current)) = asked else { return };
@@ -2381,23 +2451,67 @@ impl EditorApp {
                 Some(b) if !paths::is_anchored(l) => b.join(l).to_string_lossy().into_owned(),
                 _ => paths::expand_user(l).to_string_lossy().into_owned(),
             });
-            self.ask_then(prefs::dir_key(&hint), |d| d.pick_files(&hint, &start), move |app, chosen| {
-                let value: Vec<String> = chosen.iter().map(|p| paths::chosen_path(p, base.as_deref(), false)).collect();
-                app.run("node.set", &json!({"node": node, "port": port, "value": value.join("\n")}));
-            });
+            self.ask_then(
+                prefs::dir_key(&hint),
+                |d| d.pick_files(&hint, &start),
+                move |app, chosen| {
+                    let value: Vec<String> = chosen.iter().map(|p| paths::chosen_path(p, base.as_deref(), false)).collect();
+                    app.run("node.set", &json!({"node": node, "port": port, "value": value.join("\n")}));
+                },
+            );
             return;
         }
         let save = hint.mode == "save";
-        self.ask_one(prefs::dir_key(&hint), |d| d.pick_path(&hint, &start), move |app, path| {
-            let value = paths::chosen_path(&path, base.as_deref(), save);
-            app.run("node.set", &json!({"node": node, "port": port, "value": value}));
-        });
+        self.ask_one(
+            prefs::dir_key(&hint),
+            |d| d.pick_path(&hint, &start),
+            move |app, path| {
+                let value = paths::chosen_path(&path, base.as_deref(), save);
+                app.run("node.set", &json!({"node": node, "port": port, "value": value}));
+            },
+        );
     }
 }
 
 impl eframe::App for EditorApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.show(ui);
+    }
+
+    /// Touches become gestures before egui reads them ([`touch`]).
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        self.touch_input(ctx, raw_input);
+    }
+}
+
+impl EditorApp {
+    /// Read a frame's raw input for touch gestures: a long press becomes a right-click, and
+    /// taps become [`touch::Gesture`]s acted on this frame ([`EditorApp::act_on_gestures`]).
+    pub fn touch_input(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        let now = self.touch_clock.elapsed().as_secs_f64();
+        let f = self.touch.filter(now, std::mem::take(&mut raw_input.events));
+        raw_input.events = f.events;
+        self.gestures.extend(f.gestures);
+        if let Some(w) = f.wake_in.filter(|w| w.is_finite()) {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(w.clamp(0.0, 5.0)));
+        }
+    }
+
+    /// Do what the touch gestures asked: undo, redo, tidy, and fit on a double tap of empty
+    /// canvas.
+    fn act_on_gestures(&mut self) {
+        for g in std::mem::take(&mut self.gestures) {
+            match g {
+                touch::Gesture::Undo => self.invoke("edit.undo"),
+                touch::Gesture::Redo => self.invoke("edit.redo"),
+                touch::Gesture::Tidy => self.invoke("graph.tidy"),
+                touch::Gesture::DoubleTap(p) => {
+                    if self.canvas.rect.contains(p) && !self.canvas.over_node(p) && self.canvas.palette.is_none() {
+                        self.canvas.request_fit();
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -2483,7 +2597,9 @@ fn menu_item(ui: &mut egui::Ui, session: &Session, spec: &CommandSpec) -> bool {
     if let Some(on) = checked(session, spec.id) {
         button = egui::Button::new(if on { format!("✓ {}", spec.label) } else { format!("    {}", spec.label) });
     }
-    if let Some(sc) = spec.shortcut.and_then(parse_shortcut) {
+    if let Some(hint) = touch::gesture_hint(spec.id).filter(|_| touch::SHOW_GESTURES) {
+        button = button.shortcut_text(hint);
+    } else if let Some(sc) = spec.shortcut.and_then(parse_shortcut) {
         button = button.shortcut_text(ui.ctx().format_shortcut(&sc));
     }
     let r = ui.add_enabled(reason.is_none(), button);

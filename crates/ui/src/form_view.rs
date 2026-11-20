@@ -60,12 +60,31 @@ impl EditorApp {
                     for (i, (field, value)) in dialog.form.fields.iter().zip(dialog.values.iter_mut()).enumerate() {
                         let label = if field.required { format!("{} *", field.label) } else { field.label.to_owned() };
                         ui.label(label);
-                        let edit = match field.kind {
-                            FieldKind::Line => egui::TextEdit::singleline(value),
-                            FieldKind::Secret => egui::TextEdit::singleline(value).password(true),
-                            FieldKind::Text => egui::TextEdit::multiline(value).desired_rows(3),
-                        };
-                        let r = ui.add(edit.hint_text(field.hint).desired_width(width));
+                        // where nothing on screen pastes (iOS), a Paste button: a line's text is
+                        // replaced (a token, say), text gets it added
+                        let paste = crate::clipboard::has_reader();
+                        let field_width = if paste { width - 64.0 } else { width };
+                        let r = ui
+                            .horizontal(|ui| {
+                                let edit = match field.kind {
+                                    FieldKind::Line => egui::TextEdit::singleline(value),
+                                    FieldKind::Secret => egui::TextEdit::singleline(value).password(true),
+                                    FieldKind::Text => egui::TextEdit::multiline(value).desired_rows(3),
+                                };
+                                let r = ui.add(edit.hint_text(field.hint).desired_width(field_width));
+                                if paste
+                                    && ui.small_button("Paste").clicked()
+                                    && let Some(text) = crate::clipboard::text()
+                                {
+                                    if field.kind == FieldKind::Text {
+                                        value.push_str(&text);
+                                    } else {
+                                        *value = text.trim().to_owned();
+                                    }
+                                }
+                                r
+                            })
+                            .inner;
                         if i == 0 && !dialog.focused {
                             r.request_focus();
                             dialog.focused = true;

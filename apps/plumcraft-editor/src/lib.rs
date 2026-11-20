@@ -128,6 +128,10 @@ pub struct AppConfig {
     /// Does the Engine menu offer the craft adapters (vectorcraft, lightcraft, …)? An
     /// application with its own engine may leave them out. Never on iOS.
     pub craft_engines: bool,
+    /// Windows of the application's own (`view.window`).
+    pub windows: Vec<plumcraft_ui::app_windows::WindowKind>,
+    /// The clipboard's text, where egui can't read it (iOS): forms then offer Paste.
+    pub paste: Option<fn() -> Option<String>>,
 }
 
 impl Default for AppConfig {
@@ -150,6 +154,8 @@ impl Default for AppConfig {
             dialogs: None,
             send_to: None,
             craft_engines: true,
+            windows: Vec::new(),
+            paste: None,
         }
     }
 }
@@ -918,13 +924,17 @@ fn adapter_limits(options: &mut eframe::NativeOptions) {
 }
 
 pub fn run(config: AppConfig) -> ExitCode {
-    let AppConfig { name: program, title, version, versions, help, icon, packs, default_engine, commands, forms, viewers, editors, openers, hooks, dialogs, send_to, craft_engines } = config;
+    let AppConfig { name: program, title, version, versions, help, icon, packs, default_engine, commands, forms, viewers, editors, openers, hooks, dialogs, send_to, craft_engines, windows, paste } = config;
+    if let Some(read) = paste {
+        plumcraft_ui::clipboard::set_reader(read);
+    }
     CRAFT_ENGINES.store(craft_engines, std::sync::atomic::Ordering::Relaxed);
     let added = plumcraft_session::commands::register(commands)
         .and_then(|()| plumcraft_session::commands::register_forms(forms))
         .and_then(|()| plumcraft_session::commands::set_hooks(hooks))
         .and_then(|()| plumcraft_ui::viewers::register(viewers))
         .and_then(|()| plumcraft_ui::value_editors::register(editors))
+        .and_then(|()| plumcraft_ui::app_windows::register(windows))
         .and_then(|()| plumcraft_session::file_cmds::register_openers(openers));
     if let Err(e) = added.and_then(|()| PACKS.set(packs).map_err(|_| "the application started twice".to_owned())) {
         eprintln!("{program}: {e}");

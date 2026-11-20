@@ -54,6 +54,8 @@ pub struct Views {
     pub parameters: Option<NodeId>,
     /// The nodes whose own editors are open (`node.editor`), oldest first.
     pub editors: Vec<NodeId>,
+    /// The application's own windows open (`view.window`), by id, oldest first.
+    pub windows: Vec<String>,
     /// The panel's probe and zoom.
     pub tools: Tools,
     /// The compare view (the panel's).
@@ -234,6 +236,20 @@ fn theme(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// `view.messages {open?}`: open or close the Messages window; without `open`, toggle it.
+fn app_window(s: &mut Session, p: &Value) -> Result<Value> {
+    let id = p.get("id").and_then(Value::as_str).filter(|i| !i.is_empty()).ok_or_else(|| SessionError::Params("\"id\" names the window".into()))?;
+    let is_open = s.views.windows.iter().any(|w| w == id);
+    let open = match p.get("open") {
+        None | Some(Value::Null) => !is_open,
+        Some(v) => v.as_bool().ok_or_else(|| SessionError::Params("\"open\" must be true or false".into()))?,
+    };
+    s.views.windows.retain(|w| w != id);
+    if open {
+        s.views.windows.push(id.to_owned());
+    }
+    Ok(json!({"id": id, "open": open}))
+}
+
 fn messages(s: &mut Session, p: &Value) -> Result<Value> {
     let open = match p.get("open") {
         None | Some(Value::Null) => !s.views.messages,
@@ -334,6 +350,16 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
             params: "{ms: 0 (real time) | 100 to 5000 | null (500)} -> {ms}: how long Animate Last Run shows each node running at least; 0 replays every node at its recorded timing. View › Animation Speed offers Real Time, 250, 500, 1000 and 2000. Kept between runs",
             enabled: always,
             run: animation_speed,
+            journal: false,
+        },
+        CommandSpec {
+            id: "view.window",
+            label: "Window",
+            menu: &[],
+            shortcut: None,
+            params: "{id: window id, open?: bool (default: toggle)} -> {id, open}: one of the application's own windows (a library to pick from, say); an id this application hasn't is closed again, with a message",
+            enabled: always,
+            run: app_window,
             journal: false,
         },
         CommandSpec {

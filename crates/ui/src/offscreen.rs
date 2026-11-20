@@ -61,6 +61,7 @@ pub fn render(app: &mut EditorApp, size: egui::Vec2, pixels_per_point: f32, like
     ctx.all_styles_mut(|s| s.animation_time = 0.0);
     let thumbs = std::mem::take(&mut app.thumbs);
     app.value_editors.forget_textures();
+    app.app_windows.forget_textures();
     let (transform, rect) = (app.canvas.to_global, app.canvas.rect);
     let was_offscreen = std::mem::replace(&mut app.offscreen, true);
     let start = Instant::now();
@@ -83,6 +84,7 @@ pub fn render(app: &mut EditorApp, size: egui::Vec2, pixels_per_point: f32, like
     app.offscreen = was_offscreen;
     app.thumbs = thumbs;
     app.value_editors.forget_textures();
+    app.app_windows.forget_textures();
     // The window's own view, unchanged.
     app.canvas.set_transform = Some(transform);
     app.canvas.to_global = transform;
