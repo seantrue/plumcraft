@@ -20,6 +20,10 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-11-28 — B188 recorded: an agent wrote to the maintainer's real engine folder (Claude Fable 5.2)
+
+**What went wrong.** The controller briefed an agent to keep `plumcraft-engine register` in scratch by setting `PLUMCRAFT_ENGINE_FOLDER`. The editor's core reads that variable; the Python SDK's `register` does not, and the controller had not checked. The agent's first `register` runs wrote two manifests into the maintainer's real engine folder (a third was refused because one was already there). The agent reported it at once; its attempt to repair it was denied by the permission check, and the repair was left to the maintainer. Recorded as B188 on the maintainer's "bug:". Not fixed here.
+
 ### 2026-11-28 — The dev branch merged to main; Python SDK 0.3.1 released (Claude Fable 5.2)
 
 **What the maintainer asked.** "Is it time to go from dev -> main?" The controller proposed three steps (let the SDK fix merge, run the Mac conformance suite on dev, then merge to main and upload the SDK) and the maintainer said "go for 1-3".

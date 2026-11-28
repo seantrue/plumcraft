@@ -4,6 +4,13 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
+### B188. The Python SDK's `register` ignores `PLUMCRAFT_ENGINE_FOLDER`
+
+- Reported: 2026-11-28 (the controller proposed recording it; the maintainer answered "bug:")
+- Report: the editor's core reads the engine folder from `$PLUMCRAFT_ENGINE_FOLDER` when set (`crates/editor-core/src/engines.rs`), and scripts point it at scratch. `plumcraft-engine register` and `unregister` do not: `folder()` in `python/src/plumcraft_engine/register.py` takes `--folder` or else `~/.config/plumcraft/engines`. A script or test that sets the variable and runs `register` writes to the person's real folder.
+- Context: seen on 2026-11-28. An agent, briefed by the controller to set the variable, ran `register` in two external engines' worktrees; it wrote one new manifest and replaced or wrote another in the maintainer's real engine folder. The brief was the controller's error.
+- Issue: none
+
 ### B187. Tests read commonkit's policy file from the real store's folder
 
 - Reported: 2026-11-28 (an agent, running the C ABI tests for B185)
