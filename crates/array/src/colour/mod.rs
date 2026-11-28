@@ -29,7 +29,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             group: "Color",
             description: "A three-channel stack from one colour space to another (through RGB). RGB: red, green, blue; HSI: hue, saturation, intensity; IHSL: hue, saturation, luminance; HSV: hue, saturation, value; HLS: hue, lightness, saturation; Lab: L, a, b; Luv: L, u, v; YCrCb: Y, Cr, Cb; XYZ: X, Y, Z; xyY: x, y, Y. Ranges: RGB, HSI, IHSL and YCrCb 0-1 (HSI and IHSL hue a fraction of a turn); HSV and HLS hue 0-360, other channels 0-1; Lab and Luv L 0-100, chroma about -128..127; XYZ and xyY Y 0-1 for white.",
             inputs: vec![
-                array_in("array", "Three channels"),
+                array_in("array", "A three-channel stack in the source colour space"),
                 enum_in("target", SPACES, "HSI", "The space to convert to"),
                 enum_in("source", &sources, "auto", "The space the array is in: auto reads it from the array (an array without a space is taken as RGB)"),
                 crate::op::advanced(enum_in(
@@ -52,7 +52,10 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             display: "Color Matrix",
             group: "Color",
             description: "A 3 × 3 colour matrix applied to every pixel, as is (the kernel library's colormath transform; no gamma). Convert Color Space does XYZ and xyY properly, decoding sRGB first; this is the raw matrix, for linear data.",
-            inputs: vec![array_in("array", "Three channels"), enum_in("transform", &sorted, "srgb_d65.rgb2xyz", "The named matrix")],
+            inputs: vec![
+                array_in("array", "A three-channel stack, linear values for a colour matrix"),
+                enum_in("transform", &sorted, "srgb_d65.rgb2xyz", "The named matrix"),
+            ],
             outputs: vec![array_out("transformed", "The transformed stack")],
             run: color_matrix,
         }),

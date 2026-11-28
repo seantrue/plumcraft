@@ -292,6 +292,44 @@ def test_wire_types_must_be_declared_once():
         declare({"f": node(both)})
 
 
+class Halves(NamedTuple):
+    head: Annotated[str, Port(tooltip="The first half of the text")]
+    tail: str
+
+
+def test_outputs_and_families_carry_their_help():
+    class Helped(Engine):
+        id, name, version = "helped", "Helped", "0.1.0"
+        family = "helped"
+        families = (("helped", "Helped", "Nodes that show where help goes"),)
+
+        @node
+        def one(self, t: str = "") -> Annotated[Text, Port(label="Out", tooltip="The text as given")]:
+            return t
+
+        @node
+        def two(self, t: str = "") -> Halves:
+            return Halves(t[: len(t) // 2], t[len(t) // 2 :])
+
+    e = Helped()
+    assert e.schema()["families"] == [{"id": "helped", "display": "Helped", "description": "Nodes that show where help goes"}]
+    assert e.nodes["helped.one"].definition["outputs"] == [{"name": "text", "type": "TEXT", "label": "Out", "tooltip": "The text as given"}]
+    assert e.nodes["helped.two"].definition["outputs"] == [
+        {"name": "head", "type": "STRING", "tooltip": "The first half of the text"},
+        {"name": "tail", "type": "STRING"},
+    ]
+    assert "families" not in Shapes().schema(), "no families declared, none sent"
+
+    def ranged(self) -> Annotated[float, Range(0, 1)]: ...
+
+    def styled(self) -> Annotated[str, Port(widget="multiline")]: ...
+
+    with pytest.raises(DeclarationError, match="an output is a plain type"):
+        declare({"f": node(ranged)})
+    with pytest.raises(DeclarationError, match="takes a label and a tooltip only"):
+        declare({"f": node(styled)})
+
+
 def test_decorating_something_other_than_a_function():
     with pytest.raises(DeclarationError, match="plain method"):
         node()(staticmethod(lambda: None))

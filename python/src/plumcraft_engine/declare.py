@@ -33,6 +33,7 @@ Ports come from the signature:
 
 Outputs come from the return annotation: one type is one output (named after the wire type's id
 in lower case, or `@node(output=...)`), a `NamedTuple` is one output per field, `None` is none.
+`Annotated[T, Port(tooltip=...)]` gives an output (or a field) its label and tooltip.
 
 Alternatives considered (see `python/README.md`): a params dataclass per node as the only form
 (Cartooner's `parameters = AnnealParameters`), which reads well for ten settings and badly for
@@ -571,11 +572,20 @@ def _hints(obj: Any, where: str) -> dict[str, Any]:
         raise DeclarationError(f"{where}: can't resolve an annotation ({e}); define the types it names at module level") from None
 
 
-def _out_type(ctx: _Ctx, ann: Any, where: str) -> WireType:
+def _out_port(ctx: _Ctx, name: str, ann: Any, where: str) -> dict:
+    """An output port: a plain type, with a `Port(label=..., tooltip=...)` at most."""
     base, extras, optional, wire = _split(ann, where)
-    if extras or optional:
-        raise DeclarationError(f"{where}: an output is a plain type (no Range, File, Port or None)")
-    return _port_type(ctx, base, wire, where)[0]
+    if optional or any(not isinstance(e, Port) for e in extras) or len(extras) > 1:
+        raise DeclarationError(f"{where}: an output is a plain type, with a Port(label=..., tooltip=...) at most (no Range, File or None)")
+    meta = extras[0] if extras else Port()
+    if (meta.advanced, meta.socket, meta.name, meta.decimals, meta.widget) != (False, None, None, None, None):
+        raise DeclarationError(f"{where}: an output's Port takes a label and a tooltip only")
+    port: dict[str, Any] = {"name": name, "type": _port_type(ctx, base, wire, where)[0].id}
+    if meta.label is not None:
+        port["label"] = meta.label
+    if meta.tooltip is not None:
+        port["tooltip"] = meta.tooltip
+    return port
 
 
 def _outputs(ctx: _Ctx, ret: Any, mark: _Mark, where: str) -> tuple[list[dict], list[str], bool]:
@@ -593,14 +603,14 @@ def _outputs(ctx: _Ctx, ret: Any, mark: _Mark, where: str) -> tuple[list[dict], 
         for f, n in zip(fields, names, strict=True):
             if f not in hints:
                 raise DeclarationError(f"{where}: field {ret.__name__}.{f} has no annotation")
-            w = _out_type(ctx, hints[f], f"{where} -> {ret.__name__}.{f}")
-            ports.append({"name": n, "type": w.id})
+            ports.append(_out_port(ctx, n, hints[f], f"{where} -> {ret.__name__}.{f}"))
         return ports, names, True
-    w = _out_type(ctx, ret, f"{where} -> return")
     if isinstance(mark.output, tuple):
         raise DeclarationError(f"{where}: several output names need a NamedTuple return annotation")
-    name = mark.output or w.id.lower()
-    return [{"name": name, "type": w.id}], [name], False
+    port = _out_port(ctx, "", ret, f"{where} -> return")
+    name = mark.output or port["type"].lower()
+    port["name"] = name
+    return [port], [name], False
 
 
 def _compile_node(ctx: _Ctx, cls: type, method: str, fn: Callable[..., Any], mark: _Mark) -> NodeSpec:

@@ -42,8 +42,8 @@ fn config(message: impl Into<String>) -> NodeError {
     NodeError::new(NodeError::CONFIG, message)
 }
 
-fn list_out(name: &str, ty: &str) -> Port {
-    Port { name: name.into(), ty: ty.into(), list: true, socket: Some(Socket::Socket), ..Default::default() }
+fn list_out(name: &str, ty: &str, tip: &str) -> Port {
+    Port { name: name.into(), ty: ty.into(), list: true, socket: Some(Socket::Socket), tooltip: Some(tip.into()), ..Default::default() }
 }
 
 fn number_in(name: &str, label: &str, ty: &str, default: Value, tooltip: &str) -> Port {
@@ -211,7 +211,7 @@ impl Node for Typed {
                 self.what
             ),
             inputs: vec![Port { name: "values".into(), ty: "STRING".into(), default: json!(self.default), tooltip: Some(tip.into()), ..Default::default() }],
-            outputs: vec![list_out("values", self.ty)],
+            outputs: vec![list_out("values", self.ty, &format!("The {} as a list: the node it feeds runs once for each", self.what))],
             ..Default::default()
         }
     }
@@ -240,7 +240,7 @@ impl Node for Choices {
                 widget: Some(plumcraft_proto::catalogue::widgets::MULTICHOICE.into()),
                 ..Default::default()
             }],
-            outputs: vec![list_out("values", "STRING")],
+            outputs: vec![list_out("values", "STRING", "The choices as a list: the node it feeds runs once for each")],
             flags: NodeFlags::default().with_vary_choices(true),
             ..Default::default()
         }
@@ -321,14 +321,19 @@ impl Node for Range {
         if self.dims == 1 {
             inputs.push(number_in("start", "start", "FLOAT", json!(1.0), "The first value"));
             inputs.push(number_in("stop", "stop", "FLOAT", json!(3.0), "The last value (included unless endpoint is off)"));
-            outputs = vec![list_out("values", "FLOAT")];
+            outputs = vec![list_out("values", "FLOAT", "The num numbers from start to stop, as a list")];
             description = "num numbers evenly spaced from start to stop (stop included unless endpoint is off), as numpy's linspace. Wire it into a parameter, such as a width, to run that node once per value.".into();
         } else {
             for (axis, (from, to)) in self.names().iter().zip([(0.0, 1.0), (0.0, 1.0), (0.0, 1.0)]) {
                 inputs.push(number_in(&format!("start_{axis}"), &format!("start {axis}"), "FLOAT", json!(from), &format!("{axis} at the first point")));
                 inputs.push(number_in(&format!("stop_{axis}"), &format!("stop {axis}"), "FLOAT", json!(to), &format!("{axis} at the last point")));
             }
-            outputs = self.names().iter().map(|a| list_out(a, "FLOAT")).chain([list_out(&self.names().concat(), crate::ANY)]).collect();
+            outputs = self
+                .names()
+                .iter()
+                .map(|a| list_out(a, "FLOAT", &format!("The {a} of each point, as a list that zips with the other coordinates")))
+                .chain([list_out(&self.names().concat(), crate::ANY, &format!("The points as ({}) tuples", self.names().join(", ")))])
+                .collect();
             let coords = self.names().join(", ");
             description = format!(
                 "num points evenly spaced from the start point to the stop point (numpy's linspace between two points): their {coords} on outputs that zip, so the settings they feed vary together, and the points as tuples on {}. With grid on, every combination of num values per coordinate instead ({}), {} varying fastest.",

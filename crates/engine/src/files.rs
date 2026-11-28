@@ -62,8 +62,8 @@ fn path_port(name: &str, mode: &str, default: &str, tip: &str) -> Port {
     }
 }
 
-fn files_out() -> Port {
-    Port { name: "files".into(), ty: "STRING".into(), list: true, socket: Some(Socket::Socket), ..Default::default() }
+fn files_out(tip: &str) -> Port {
+    Port { name: "files".into(), ty: "STRING".into(), list: true, socket: Some(Socket::Socket), tooltip: Some(tip.into()), ..Default::default() }
 }
 
 /// `~` expanded (`USERPROFILE` when there is no `HOME`; `~\` too on Windows), as the Python SDK's
@@ -114,7 +114,7 @@ impl Node for Select {
             category: category(),
             description: "The files chosen with \u{2026} (several at once), as a list: wire it into a node's file input to run that node once per file, each result labelled with the file's name.".into(),
             inputs: vec![path_port("files", "files", "", "The files, one path per line: choose them with \u{2026}")],
-            outputs: vec![files_out()],
+            outputs: vec![files_out("The chosen files' paths, as a list")],
             ..Default::default()
         }
     }
@@ -228,7 +228,7 @@ impl Node for Find {
                 Port { name: "pattern".into(), ty: "STRING".into(), default: json!("*"), tooltip: Some("File names to match: * and ?, several separated by commas (*.png, *.jpg)".into()), ..Default::default() },
                 Port { name: "recursive".into(), ty: "BOOL".into(), default: json!(false), tooltip: Some("Search the subfolders too".into()), ..Default::default() },
             ],
-            outputs: vec![files_out()],
+            outputs: vec![files_out("The paths of the matching files, sorted, as a list")],
             ..Default::default()
         }
     }
@@ -285,7 +285,13 @@ impl Node for Load {
             category: category(),
             description: "Read a file into a value: an image, an SVG, a PDF or any bytes, its media type from its extension. Given a list of files (Find Files, Select Files), it reads each, so wiring its value into, say, an app's Open image input opens every file.".into(),
             inputs: vec![file],
-            outputs: vec![Port { name: "value".into(), ty: ANY.into(), socket: Some(Socket::Socket), ..Default::default() }],
+            outputs: vec![Port {
+                name: "value".into(),
+                ty: ANY.into(),
+                socket: Some(Socket::Socket),
+                tooltip: Some("The file's contents as a value, its type from its extension; a list when given several files".into()),
+                ..Default::default()
+            }],
             ..Default::default()
         }
     }
@@ -376,7 +382,7 @@ impl Node for Write {
                 Port { name: "basename".into(), ty: "STRING".into(), default: json!("out"), tooltip: Some("The start of every file name; what varied follows it".into()), ..Default::default() },
                 Port { name: "overwrite".into(), ty: "BOOL".into(), default: json!(false), tooltip: Some("Replace files that are already there".into()), ..Default::default() },
             ],
-            outputs: vec![files_out()],
+            outputs: vec![files_out("The paths of the files, one for each value written")],
             flags: NodeFlags::default().with_input_list(true).with_output_node(true),
             memo: MemoSpec { scope: MemoScope::None, ..Default::default() },
             ..Default::default()

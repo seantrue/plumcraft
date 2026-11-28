@@ -26,6 +26,9 @@ pub const ENUM: &str = "ENUM";
 pub const TABLE: &str = core_types::TABLE;
 pub const ARRAY: &str = plumcraft_proto::catalogue::core_types::ARRAY;
 
+/// What the `text` family's nodes do, as the editor shows it with a node's help.
+pub const FAMILY: &str = "Nodes that make, change and count text, read and write text files, and convert between text, tables, JSON and arrays.";
+
 /// The largest file `text.load` reads.
 const MAX_LOAD: u64 = 64 << 20;
 /// The longest text `text.repeat` makes.
@@ -90,26 +93,53 @@ pub fn engine() -> Engine {
     for n in nodes().into_iter().chain(files::nodes()).chain(pairs::nodes()) {
         e = e.with_node(n);
     }
-    e.with_building_blocks()
+    e.with_family("text", "Text", FAMILY).with_building_blocks()
 }
 
 fn nodes() -> Vec<Box<dyn Node>> {
     vec![
-        Box::new(Simple { id: "text.literal", display: "Text", inputs: vec![widget("text", STRING, json!(""))], output: TEXT, f: |i| ok(json!(s(i, "text"))) }),
-        Box::new(Simple { id: "text.upper", display: "Upper case", inputs: vec![socket("text")], output: TEXT, f: |i| ok(json!(s(i, "text").to_uppercase())) }),
-        Box::new(Simple { id: "text.lower", display: "Lower case", inputs: vec![socket("text")], output: TEXT, f: |i| ok(json!(s(i, "text").to_lowercase())) }),
+        Box::new(Simple {
+            id: "text.literal",
+            display: "Text",
+            description: "Text typed into the node, as a value other nodes can take.",
+            inputs: vec![widget("text", STRING, json!(""), "The text this node gives, typed here")],
+            output: (TEXT, "The text as typed"),
+            f: |i| ok(json!(s(i, "text"))),
+        }),
+        Box::new(Simple {
+            id: "text.upper",
+            display: "Upper case",
+            description: "The text in upper case, by Unicode's case rules (ß becomes SS).",
+            inputs: vec![socket("text", "The text to change")],
+            output: (TEXT, "The text with every letter in upper case"),
+            f: |i| ok(json!(s(i, "text").to_uppercase())),
+        }),
+        Box::new(Simple {
+            id: "text.lower",
+            display: "Lower case",
+            description: "The text in lower case, by Unicode's case rules.",
+            inputs: vec![socket("text", "The text to change")],
+            output: (TEXT, "The text with every letter in lower case"),
+            f: |i| ok(json!(s(i, "text").to_lowercase())),
+        }),
         Box::new(Simple {
             id: "text.reverse",
             display: "Reverse",
-            inputs: vec![socket("text")],
-            output: TEXT,
+            description: "The text backwards, one Unicode character (code point) at a time, so a letter and a combining accent after it come apart.",
+            inputs: vec![socket("text", "The text to reverse")],
+            output: (TEXT, "The text with its characters in reverse order"),
             f: |i| ok(json!(s(i, "text").chars().rev().collect::<String>())),
         }),
         Box::new(Simple {
             id: "text.replace",
             display: "Replace",
-            inputs: vec![socket("text"), widget("find", STRING, json!("")), widget("with", STRING, json!(""))],
-            output: TEXT,
+            description: "Every occurrence of find in the text replaced by with, case sensitive. An empty find is an error.",
+            inputs: vec![
+                socket("text", "The text to search"),
+                widget("find", STRING, json!(""), "The text to look for, exactly as written (case matters); it must not be empty"),
+                widget("with", STRING, json!(""), "What each match becomes; left empty, the matches are deleted"),
+            ],
+            output: (TEXT, "The text with every match replaced"),
             f: |i| {
                 let find = s(i, "find");
                 if find.is_empty() {
@@ -121,22 +151,29 @@ fn nodes() -> Vec<Box<dyn Node>> {
         Box::new(Simple {
             id: "text.join",
             display: "Join",
-            inputs: vec![socket("a"), socket("b"), widget("sep", STRING, json!(" "))],
-            output: TEXT,
+            description: "Two texts joined into one, a then sep then b.",
+            inputs: vec![
+                socket("a", "The text that comes first"),
+                socket("b", "The text that comes second"),
+                widget("sep", STRING, json!(" "), "What goes between a and b (a space unless changed; empty joins them directly)"),
+            ],
+            output: (TEXT, "a, the separator and b as one text"),
             f: |i| ok(json!(format!("{}{}{}", s(i, "a"), s(i, "sep"), s(i, "b")))),
         }),
         Box::new(Simple {
             id: "text.words",
             display: "Word count",
-            inputs: vec![socket("text")],
-            output: INT,
+            description: "How many words the text has: runs of characters between spaces, tabs and line breaks (Unicode white space).",
+            inputs: vec![socket("text", "The text to count the words of")],
+            output: (INT, "The number of words in the text"),
             f: |i| ok(json!(s(i, "text").split_whitespace().count())),
         }),
         Box::new(Simple {
             id: "text.fail",
             display: "Fail",
-            inputs: vec![socket("text")],
-            output: TEXT,
+            description: "Always fails, for seeing how a failed node and the nodes after it look and behave.",
+            inputs: vec![socket("text", "Any text; the node fails without reading it")],
+            output: (TEXT, "Never given: the node always fails"),
             f: |_| Err(NodeError::new(NodeError::OP, "this node always fails")),
         }),
         Box::new(Slow),
@@ -145,11 +182,20 @@ fn nodes() -> Vec<Box<dyn Node>> {
         Box::new(Simple {
             id: "text.repeat",
             display: "Repeat",
+            description: "The text repeated end to end a number of times. A result over 64 MiB is an error.",
             inputs: vec![
-                socket("text"),
-                Port { name: "times".into(), ty: INT.into(), default: json!(2), min: Some(0.0), max: Some(1e6), ..Default::default() },
+                socket("text", "The text to repeat"),
+                Port {
+                    name: "times".into(),
+                    ty: INT.into(),
+                    default: json!(2),
+                    min: Some(0.0),
+                    max: Some(1e6),
+                    tooltip: Some("How many copies to make, 0 to 1,000,000 (0 gives empty text)".into()),
+                    ..Default::default()
+                },
             ],
-            output: TEXT,
+            output: (TEXT, "The copies of the text, end to end"),
             f: |i| {
                 let text = s(i, "text");
                 let times = i.get("times").and_then(Data::json).and_then(Value::as_u64).unwrap_or(2).min(1_000_000);
@@ -161,13 +207,19 @@ fn nodes() -> Vec<Box<dyn Node>> {
             },
         }),
         Box::new(Simple {
-            id: "text.letters", display: "Letter counts (a–z)", inputs: vec![socket("text")], output: TABLE, f: |i| ok(letters(&s(i, "text")))
+            id: "text.letters",
+            display: "Letter counts (a–z)",
+            description: "How often each Latin letter a to z appears in the text, upper and lower case counted together, as a table in alphabetical order. Other characters, and letters that don't appear, are left out.",
+            inputs: vec![socket("text", "The text to count the letters of")],
+            output: (TABLE, "A table with a letter column (a to z) and a count column"),
+            f: |i| ok(letters(&s(i, "text"))),
         }),
         Box::new(Simple {
             id: "text.codes",
             display: "Code points",
-            inputs: vec![socket("text")],
-            output: ARRAY,
+            description: "The Unicode code point of each character of the text, in order, as a 1-D array of unsigned 32-bit integers.",
+            inputs: vec![socket("text", "The text to read the characters of")],
+            output: (ARRAY, "One code point for each character, as unsigned 32-bit integers"),
             f: |i| {
                 let codes: Vec<u8> = s(i, "text").chars().flat_map(|c| u32::from(c).to_le_bytes()).collect();
                 let n = codes.len() as u64 / 4;
@@ -177,14 +229,16 @@ fn nodes() -> Vec<Box<dyn Node>> {
         Box::new(Simple {
             id: "text.load",
             display: "Load text",
+            description: "Reads a text file on the engine's machine. A file over 64 MiB, or one that isn't UTF-8, is an error.",
             inputs: vec![Port {
                 name: "path".into(),
                 ty: STRING.into(),
                 default: json!(""),
                 path: Some(PathHint { mode: "open".into(), ..Default::default() }),
+                tooltip: Some("The text file to read: UTF-8, at most 64 MiB".into()),
                 ..Default::default()
             }],
-            output: TEXT,
+            output: (TEXT, "The file's text"),
             f: |i| {
                 let path = s(i, "path");
                 if path.is_empty() {
@@ -242,39 +296,46 @@ fn s(i: &Inputs, k: &str) -> String {
     }
 }
 
-fn socket(name: &str) -> Port {
-    Port { name: name.into(), ty: TEXT.into(), socket: Some(Socket::Socket), ..Default::default() }
+fn socket(name: &str, tip: &str) -> Port {
+    Port { name: name.into(), ty: TEXT.into(), socket: Some(Socket::Socket), tooltip: Some(tip.into()), ..Default::default() }
 }
 
-fn widget(name: &str, ty: &str, default: Value) -> Port {
-    Port { name: name.into(), ty: ty.into(), default, ..Default::default() }
+fn widget(name: &str, ty: &str, default: Value, tip: &str) -> Port {
+    Port { name: name.into(), ty: ty.into(), default, tooltip: Some(tip.into()), ..Default::default() }
+}
+
+fn text_out(tip: &str) -> Port {
+    Port { name: "text".into(), ty: TEXT.into(), tooltip: Some(tip.into()), ..Default::default() }
 }
 
 /// A one-output node from a function.
 struct Simple {
     id: &'static str,
     display: &'static str,
+    description: &'static str,
     inputs: Vec<Port>,
-    output: &'static str,
+    /// The output's type and tooltip.
+    output: (&'static str, &'static str),
     f: fn(&Inputs) -> Result<Data, NodeError>,
 }
 
 impl Node for Simple {
     fn def(&self) -> NodeDef {
-        let out = out_port(self.output);
+        let (ty, tip) = self.output;
         NodeDef {
             id: self.id.into(),
             display: self.display.into(),
             category: vec!["Text".into()],
+            description: self.description.into(),
             inputs: self.inputs.clone(),
-            outputs: vec![Port { name: out.into(), ty: self.output.into(), ..Default::default() }],
+            outputs: vec![Port { name: out_port(ty).into(), ty: ty.into(), tooltip: Some(tip.into()), ..Default::default() }],
             family: "text".into(),
             ..Default::default()
         }
     }
 
     fn run(&self, inputs: &Inputs, _cx: &mut Cx) -> Result<Outputs, NodeError> {
-        Ok(Outputs::from([(out_port(self.output).to_owned(), (self.f)(inputs)?)]))
+        Ok(Outputs::from([(out_port(self.output.0).to_owned(), (self.f)(inputs)?)]))
     }
 }
 
@@ -286,23 +347,39 @@ struct Widgets;
 
 impl Node for Widgets {
     fn def(&self) -> NodeDef {
-        let hint = |name: &str, widget: &str, default: Value| Port { widget: Some(widget.into()), ..self::widget(name, STRING, default) };
+        let hint = |name: &str, widget: &str, default: Value, tip: &str| Port { widget: Some(widget.into()), ..self::widget(name, STRING, default, tip) };
         NodeDef {
             id: "text.widgets".into(),
             display: "Every widget".into(),
             category: vec!["Text".into(), "Testing".into()],
+            description:
+                "One setting of every kind a node can have, for testing how an editor shows and edits them. It writes out what it was given, a line for each."
+                    .into(),
             inputs: vec![
-                socket("text"),
-                self::widget("label", STRING, json!("hello")),
-                Port { min: Some(0.0), max: Some(10.0), step: Some(1.0), ..self::widget("count", INT, json!(3)) },
-                Port { min: Some(0.0), max: Some(1.0), decimals: Some(2), ..self::widget("amount", FLOAT, json!(0.5)) },
-                self::widget("flag", BOOL, json!(true)),
-                Port { choices: Some(vec![json!("upper"), json!("lower"), json!("title")]), ..self::widget("mode", ENUM, json!("upper")) },
-                hint("tags", "multichoice", json!("")),
-                hint("note", "multiline", json!("")),
-                hint("tint", "hexcolor", json!("#3366cc")),
+                socket("text", "The text on the first line, its case set by mode while flag is on"),
+                self::widget("label", STRING, json!("hello"), "A line of text, written before the text"),
+                Port {
+                    min: Some(0.0),
+                    max: Some(10.0),
+                    step: Some(1.0),
+                    ..self::widget("count", INT, json!(3), "A whole number from 0 to 10, written out as count=")
+                },
+                Port {
+                    min: Some(0.0),
+                    max: Some(1.0),
+                    decimals: Some(2),
+                    ..self::widget("amount", FLOAT, json!(0.5), "A number from 0 to 1, written out to two decimals")
+                },
+                self::widget("flag", BOOL, json!(true), "On, mode sets the text's case; off, the text is left as it is"),
+                Port {
+                    choices: Some(vec![json!("upper"), json!("lower"), json!("title")]),
+                    ..self::widget("mode", ENUM, json!("upper"), "The case to put the text in while flag is on: upper, lower or title")
+                },
+                hint("tags", "multichoice", json!(""), "Several choices at once, written out as tags="),
+                hint("note", "multiline", json!(""), "Several lines of text, written out last"),
+                hint("tint", "hexcolor", json!("#3366cc"), "A colour as #rrggbb, written out as tint="),
             ],
-            outputs: vec![Port { name: "text".into(), ty: TEXT.into(), ..Default::default() }],
+            outputs: vec![text_out("What the node was given, a line for each setting")],
             family: "text".into(),
             ..Default::default()
         }
@@ -372,12 +449,17 @@ impl Node for Gate {
             id: "text.gate".into(),
             display: "Gate".into(),
             category: vec!["Text".into(), "Testing".into()],
+            description: "Passes the text on once the file open names exists, waiting until then and stopping when cancelled; after timeout seconds it fails. For testing runs that wait on a signal.".into(),
             inputs: vec![
-                socket("text"),
-                Port { name: "open".into(), ty: STRING.into(), default: json!(""), ..Default::default() },
-                Port { name: "timeout".into(), ty: FLOAT.into(), default: json!(60.0), min: Some(0.0), max: Some(600.0), ..Default::default() },
+                socket("text", "The text to pass on"),
+                self::widget("open", STRING, json!(""), "The path of the file to wait for; left empty, the text passes at once"),
+                Port {
+                    min: Some(0.0),
+                    max: Some(600.0),
+                    ..self::widget("timeout", FLOAT, json!(60.0), "How long to wait for the file before failing, in seconds (0 to 600)")
+                },
             ],
-            outputs: vec![Port { name: "text".into(), ty: TEXT.into(), ..Default::default() }],
+            outputs: vec![text_out("The same text, once the file exists")],
             family: "text".into(),
             ..Default::default()
         }
@@ -411,11 +493,12 @@ impl Node for Slow {
             id: "text.slow".into(),
             display: "Slow".into(),
             category: vec!["Text".into(), "Testing".into()],
+            description: "Passes the text on after a wait, reporting its progress and stopping when cancelled. For testing long runs.".into(),
             inputs: vec![
-                socket("text"),
-                Port { name: "seconds".into(), ty: FLOAT.into(), default: json!(1.0), min: Some(0.0), max: Some(600.0), ..Default::default() },
+                socket("text", "The text to pass on"),
+                Port { min: Some(0.0), max: Some(600.0), ..self::widget("seconds", FLOAT, json!(1.0), "How long to wait, in seconds (0 to 600)") },
             ],
-            outputs: vec![Port { name: "text".into(), ty: TEXT.into(), ..Default::default() }],
+            outputs: vec![text_out("The same text, after the wait")],
             family: "text".into(),
             ..Default::default()
         }

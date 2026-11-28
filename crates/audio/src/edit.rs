@@ -25,21 +25,35 @@ const FILTER_TYPES: [FilterType; 10] = [
     FilterType::HighPass1,
 ];
 
-fn edit_def(id: &str, display: &str, description: &str, params: Vec<plumcraft_proto::catalogue::Port>) -> plumcraft_proto::catalogue::NodeDef {
-    let mut inputs = vec![audio_in("audio")];
+/// An edit: audio in, `params`, and audio out, which `result` describes.
+fn edit_def(id: &str, display: &str, description: &str, params: Vec<plumcraft_proto::catalogue::Port>, result: &str) -> plumcraft_proto::catalogue::NodeDef {
+    let mut inputs = vec![audio_in("audio", "The audio to edit")];
     inputs.extend(params);
-    def(id, display, &["Edit"], description, inputs, vec![output("audio", AUDIO)])
+    def(id, display, &["Edit"], description, inputs, vec![output("audio", AUDIO, result)])
 }
 
 pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
     vec![
-        op(edit_def("audio.gain", "Gain", "Changes the level by a number of decibels.", vec![float("db", "Gain", 0.0, -144.0, 96.0, "dB")]), gain),
+        op(
+            edit_def(
+                "audio.gain",
+                "Gain",
+                "Changes the level by a number of decibels.",
+                vec![float("db", "Gain", 0.0, -144.0, 96.0, "The change in level, in dB: above 0 louder, below 0 quieter")],
+                "The audio, louder or quieter by the gain",
+            ),
+            gain,
+        ),
         op(
             edit_def(
                 "audio.normalize",
                 "Normalize",
                 "Scales the audio so its peak is the target (all channels together, or each on its own). Silence is left alone.",
-                vec![float("target_db", "Target peak", -1.0, -144.0, 24.0, "dBFS"), boolean("per_channel", "Per channel", false)],
+                vec![
+                    float("target_db", "Target peak", -1.0, -144.0, 24.0, "The level the loudest sample is brought to, in dBFS"),
+                    boolean("per_channel", "Per channel", false, "Bring each channel's own peak to the target, instead of all channels' together"),
+                ],
+                "The audio scaled so its peak is at the target",
             ),
             normalize,
         ),
@@ -49,22 +63,46 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                 "Fade",
                 "Fades in over the first seconds and out over the last.",
                 vec![
-                    float("fade_in", "Fade in", 0.01, 0.0, MAX_SECONDS, "s"),
-                    float("fade_out", "Fade out", 0.01, 0.0, MAX_SECONDS, "s"),
-                    choice("shape", "Shape", SHAPES, "equal_power"),
+                    float("fade_in", "Fade in", 0.01, 0.0, MAX_SECONDS, "How long the fade at the start lasts, in seconds"),
+                    float("fade_out", "Fade out", 0.01, 0.0, MAX_SECONDS, "How long the fade at the end lasts, in seconds"),
+                    choice("shape", "Shape", SHAPES, "equal_power", "The curve of both fades: linear, equal power, S-curve, exponential or logarithmic"),
                 ],
+                "The audio with its start faded in and its end faded out",
             ),
             fade,
         ),
-        op(edit_def("audio.reverse", "Reverse", "Plays the audio backwards.", vec![]), |i, cx| whole(i, cx, offline::reverse)),
-        op(edit_def("audio.invert", "Invert polarity", "Flips the polarity of every sample.", vec![]), |i, cx| whole(i, cx, offline::invert)),
-        op(edit_def("audio.remove_dc", "Remove DC", "Subtracts each channel's mean.", vec![]), |i, cx| whole(i, cx, offline::remove_dc)),
+        op(edit_def("audio.reverse", "Reverse", "Plays the audio backwards.", vec![], "The audio played backwards"), |i, cx| whole(i, cx, offline::reverse)),
+        op(
+            edit_def("audio.invert", "Invert polarity", "Flips the polarity of every sample.", vec![], "The audio with every sample's sign flipped"),
+            |i, cx| whole(i, cx, offline::invert),
+        ),
+        op(
+            edit_def(
+                "audio.remove_dc",
+                "Remove DC",
+                "Subtracts each channel's mean, so the waveform centres on zero.",
+                vec![],
+                "The audio with each channel's mean taken away",
+            ),
+            |i, cx| whole(i, cx, offline::remove_dc),
+        ),
         op(
             edit_def(
                 "audio.trim",
                 "Trim",
                 "Keeps the audio from `start` to `end` seconds; an end of 0 keeps it to the end.",
-                vec![float("start", "Start", 0.0, 0.0, MAX_SECONDS, "s"), float("end", "End (0 = to the end)", 0.0, 0.0, MAX_SECONDS, "s")],
+                vec![
+                    float("start", "Start", 0.0, 0.0, MAX_SECONDS, "Where the part kept starts, in seconds from the beginning"),
+                    float(
+                        "end",
+                        "End (0 = to the end)",
+                        0.0,
+                        0.0,
+                        MAX_SECONDS,
+                        "Where the part kept ends, in seconds from the beginning; 0 keeps it to the end",
+                    ),
+                ],
+                "The part of the audio from start to end",
             ),
             trim,
         ),
@@ -74,8 +112,13 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                 "Mix",
                 &["Edit"],
                 "Adds two signals, each with its gain. Both must have the same sample rate (resample first); a mono input is spread to every channel of the other; the shorter is padded with silence.",
-                vec![audio_in("a"), audio_in("b"), float("gain_a", "Gain A", 0.0, -144.0, 24.0, "dB"), float("gain_b", "Gain B", 0.0, -144.0, 24.0, "dB")],
-                vec![output("audio", AUDIO)],
+                vec![
+                    audio_in("a", "The first signal"),
+                    audio_in("b", "The second signal, at the same sample rate as a"),
+                    float("gain_a", "Gain A", 0.0, -144.0, 24.0, "The level change applied to a before adding, in dB"),
+                    float("gain_b", "Gain B", 0.0, -144.0, 24.0, "The level change applied to b before adding, in dB"),
+                ],
+                vec![output("audio", AUDIO, "The two signals added together, as long as the longer one")],
             ),
             mix,
         ),
@@ -84,7 +127,8 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                 "audio.resample",
                 "Resample",
                 "Windowed-sinc sample-rate conversion.",
-                vec![int("sample_rate", "Sample rate", 48_000, i64::from(MIN_RATE), i64::from(MAX_RATE))],
+                vec![int("sample_rate", "Sample rate", 48_000, i64::from(MIN_RATE), i64::from(MAX_RATE), "The sample rate to convert to, in Hz")],
+                "The audio at the new sample rate",
             ),
             resample,
         ),
@@ -93,7 +137,8 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                 "audio.time_stretch",
                 "Time stretch",
                 "Changes the length without changing the pitch (WSOLA). Ratio is output length over input length.",
-                vec![float("ratio", "Ratio", 1.5, 0.1, 10.0, "× length")],
+                vec![float("ratio", "Ratio", 1.5, 0.1, 10.0, "The new length as a multiple of the old, × length (2 is twice as long, 0.5 half)")],
+                "The audio at its new length, its pitch unchanged",
             ),
             stretch,
         ),
@@ -102,7 +147,8 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                 "audio.pitch_shift",
                 "Pitch shift",
                 "Changes the pitch without changing the length.",
-                vec![float("semitones", "Semitones", 0.0, -48.0, 48.0, "st")],
+                vec![float("semitones", "Semitones", 0.0, -48.0, 48.0, "The pitch change, in semitones (12 is an octave up)")],
+                "The audio at its new pitch, its length unchanged",
             ),
             pitch,
         ),
@@ -112,11 +158,32 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                 "Filter",
                 "A second-order (RBJ cookbook) or first-order (6 dB) filter.",
                 vec![
-                    choice("type", "Type", FILTERS, "low_pass"),
-                    float("frequency", "Frequency", 1000.0, 1.0, 188_160.0, "Hz"),
-                    float("q", "Q", std::f64::consts::FRAC_1_SQRT_2, 0.025, 100.0, ""),
-                    float("gain_db", "Gain (peak, shelves)", 0.0, -48.0, 48.0, "dB"),
+                    choice(
+                        "type",
+                        "Type",
+                        FILTERS,
+                        "low_pass",
+                        "The kind of filter: low-pass, high-pass, band-pass, notch, peak, low or high shelf, all-pass, or a gentler 6 dB low-pass or high-pass",
+                    ),
+                    float(
+                        "frequency",
+                        "Frequency",
+                        1000.0,
+                        1.0,
+                        188_160.0,
+                        "The filter's cutoff or centre frequency, in Hz; it must be below 0.49 × the sample rate",
+                    ),
+                    float(
+                        "q",
+                        "Q",
+                        std::f64::consts::FRAC_1_SQRT_2,
+                        0.025,
+                        100.0,
+                        "The filter's width or resonance as Q: higher is narrower and sharper (the 6 dB filters ignore it)",
+                    ),
+                    float("gain_db", "Gain (peak, shelves)", 0.0, -48.0, 48.0, "The boost or cut, in dB, for the peak and shelf filters"),
                 ],
+                "The filtered audio",
             ),
             biquad,
         ),

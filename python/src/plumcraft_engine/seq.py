@@ -41,8 +41,16 @@ def _any_in(name: str, optional: bool, tip: str) -> dict:
     return port
 
 
-def _any_out(name: str) -> dict:
-    return {"name": name, "type": ANY, "list": True, "socket": "socket"}
+def _any_out(name: str, tip: str) -> dict:
+    return {"name": name, "type": ANY, "tooltip": tip, "list": True, "socket": "socket"}
+
+
+# Unzip's outputs' tooltips, in the order of PARTS (as the Rust SDK's).
+_UNZIPPED = (
+    "The first item of each tuple, as a list",
+    "The second item of each tuple, as a list",
+    "The third item of each tuple, as a list (given only when every tuple has three)",
+)
 
 
 def _parts(inputs: dict[str, Any]) -> list[tuple[str, Any]]:
@@ -107,7 +115,12 @@ class Combine(Node):
                 _any_in("b", False, "A sequence, or a single value"),
                 _any_in("c", True, "A third sequence (optional)"),
             ],
-            "outputs": [_any_out("tuples")],
+            "outputs": [
+                _any_out(
+                    "tuples",
+                    "Every combination as a tuple, a varying slowest" if ident == "seq.outer" else "The items paired up in order, one tuple for each position",
+                )
+            ],
             "flags": {"input_list": True},
         }
 
@@ -150,7 +163,7 @@ class Unzip(Node):
         "description": "A list of tuples (from Zip, Outer Join or Vary Range 2D's xy) split into its parts: a, b and c are lists that zip downstream, "
         "so the settings they feed vary together. A single tuple splits into single values.",
         "inputs": [_any_in("tuples", False, "A list of tuples, or one tuple")],
-        "outputs": [_any_out(p) for p in PARTS],
+        "outputs": [_any_out(p, tip) for p, tip in zip(PARTS, _UNZIPPED, strict=True)],
         "flags": {"input_list": True},
     }
 
@@ -185,7 +198,7 @@ class Flatten(Node):
         "description": "A list of lists joined one level into one list: a step run once per item that makes a list each run gives a list for each run; "
         "Flatten makes them one list, each item labelled with its run and its own label. A list whose items aren't lists passes as it is.",
         "inputs": [_any_in("list", False, "A list of lists")],
-        "outputs": [_any_out("list")],
+        "outputs": [_any_out("list", "The items of every inner list, in order, as one list")],
         "flags": {"input_list": True, "nested_input": True},
     }
 
@@ -264,7 +277,9 @@ class TableRows(Node):
             _any_in("table", False, 'A table: {"columns": [{name, values}]}'),
             {"name": "header", "type": "BOOL", "default": True, "tooltip": "Put the column names first"},
         ],
-        "outputs": [{"name": "rows", "type": ANY, "socket": "socket"}],
+        "outputs": [
+            {"name": "rows", "type": ANY, "tooltip": "The rows of values, a list for each row, the column names first when header is on", "socket": "socket"}
+        ],
     }
 
     def run(self, inputs: dict[str, Any], cx: Cx) -> dict[str, Any]:
@@ -329,7 +344,7 @@ class RowsTable(Node):
             _any_in("rows", False, "Rows: a list of lists"),
             {"name": "header", "type": "BOOL", "default": True, "tooltip": "The first row holds the column names"},
         ],
-        "outputs": [{"name": "table", "type": ANY, "socket": "socket"}],
+        "outputs": [{"name": "table", "type": ANY, "tooltip": "The table, a named column for each position in a row", "socket": "socket"}],
     }
 
     def run(self, inputs: dict[str, Any], cx: Cx) -> dict[str, Any]:

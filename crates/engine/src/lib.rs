@@ -17,6 +17,7 @@ pub mod color;
 pub mod data;
 pub mod exec;
 pub mod files;
+pub mod help;
 pub mod host;
 pub mod http;
 pub mod local;
@@ -34,7 +35,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use plumcraft_proto::catalogue::{NodeDef, SchemaReply, WireType};
+use plumcraft_proto::catalogue::{Family, NodeDef, SchemaReply, WireType};
 use plumcraft_proto::error::{ErrorCode, NodeError, ProtoError};
 use plumcraft_proto::event::{NodeState, StatusRecord};
 use plumcraft_proto::run::{RunReply, RunRequest, SaveReply, SaveRequest};
@@ -426,6 +427,8 @@ pub struct Engine {
     info: EngineInfo,
     store: Option<plumcraft_store::Store>,
     wire_types: Vec<WireType>,
+    /// The families its nodes belong to, each with what it is ([`Engine::with_family`]).
+    families: Vec<Family>,
     nodes: BTreeMap<String, Box<dyn Node>>,
     caps: Caps,
     /// A core ([`Engine::with_core`]) said it keeps each run's list (`lists.nested`).
@@ -489,6 +492,7 @@ impl Engine {
             info,
             store: Some(plumcraft_store::Store::new(plumcraft_store::default_root())),
             wire_types: Vec::new(),
+            families: Vec::new(),
             nodes: BTreeMap::new(),
             caps: Caps::new(["run.stats", "events.push", "events.poll", "events.resume", "status.progress", "display.stream", "codec.json", "lists.nested"]),
             core_nested: false,
@@ -664,6 +668,15 @@ impl Engine {
         self
     }
 
+    /// Declare a family its nodes name (`NodeDef::family`): its display name and a sentence on
+    /// what its nodes do, which the editor shows with a node's help. A family declared twice
+    /// keeps the last.
+    pub fn with_family(mut self, id: &str, display: &str, description: &str) -> Self {
+        self.families.retain(|f| f.id != id);
+        self.families.push(Family { id: id.into(), display: display.into(), description: description.into() });
+        self
+    }
+
     /// Declare the core SVG type (`core_types::svg()`), once. Make SVG values with
     /// [`Blob::svg`].
     pub fn with_svg(mut self) -> Self {
@@ -761,6 +774,7 @@ impl Engine {
             engine: self.info.clone(),
             wire_types: self.wire_types.clone(),
             compat,
+            families: self.families.clone(),
             nodes: self.nodes.values().map(|n| n.def()).collect(),
             save_formats: self.save_formats().into_iter().map(|f| f.def).collect(),
             ..Default::default()

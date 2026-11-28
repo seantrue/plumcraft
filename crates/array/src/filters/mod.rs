@@ -131,7 +131,10 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
                 int_in("reach", 3, 1.0, 64.0, "Pixels between the centre and each sample; larger = smoother, broader edges"),
                 angle_in("degrees"),
             ],
-            outputs: vec![array_out("magnitude", "Gradient magnitude"), array_out("angle", "Gradient angle")],
+            outputs: vec![
+                array_out("magnitude", "How steeply the values change at each pixel"),
+                array_out("angle", "The direction of steepest change at each pixel, in angle_unit"),
+            ],
             run: gradient,
         }),
         Box::new(Op {

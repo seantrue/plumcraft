@@ -1349,3 +1349,30 @@ The maintainer: "Build new installer for mac and ipad, build installer for windo
 | 4. What the Windows installer is | The existing Windows installer process (`packaging/windows.sh`, Inno Setup) |
 | 5. Version | B: bump to 0.8.1, merge the dev branch to main, tag, build from main |
 | 6. Open bugs first | C: fix B184, B186 and B180 first (branch `fix/b180-b186-b184`) |
+
+## 25. Hover help: five decisions (2026-11-28)
+
+The maintainer's reports, in order: "bug: missing hover help for [a node of the research software]. Check others as well.", then "parameter row", then "The hover text only ops over the field name (used to happen over value)" (B189), and "COntinue the audit to ensure help is available everywhere it makes sense." A read-only audit of where each shell shows help found ten display gaps, and help text missing at the source in two in-repo engines and in the research software's pack. Five cards went on the checklist page. The answer, verbatim:
+
+`Decisions: 1A; 2B; 3A; 4A; 5C`
+
+| Card | Decided |
+|---|---|
+| 1. The display gaps | A: fix all ten on one branch |
+| 2. Help on the iPad | B: inline help for every inspector row, tooltips for pointer and Pencil hover on the canvas, and also an info button on each node that opens its description and its rows' help |
+| 3. The research software's pack | A: an agent drafts the missing help text in a worktree, parameters first, for the maintainer to review before anything merges |
+| 4. The text and audio engines | A: write the help now, with a test like the array engine's that fails when a port has none (B190, branch `fix/engine-port-help`) |
+| 5. Installers | C: no new installers until the maintainer asks |
+
+The ten display gaps:
+
+- the Mac parameters popover's value controls show no help;
+- the Windows inspector's value controls show no help;
+- the Mac face's parameter names show no help;
+- the Mac's output pins show no help;
+- node titles show no description on the Mac and the iPad;
+- palette entries show no description (the core sends none);
+- an inherited row loses its port's help (in the core);
+- the iPad canvas shows no help at all;
+- the Windows face's rows show no help;
+- the View As picker shows no help on the Mac and the iPad.
