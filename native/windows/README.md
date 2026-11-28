@@ -2,7 +2,7 @@
 
 The native Windows shell, C# and WinUI 3, on the same editor core as the Apple apps, through the C ABI in `crates/ffi` (`crates/ffi/include/plumcraft.h`, `PLUM_ABI_VERSION` 1). Stage N5's spike (2026-11-21) is in `docs/research/24-native-shells.md` section 20 and `claude-debug/native-n5-spike.md`; its slices are in section 21 there.
 
-The maintainer, 2026-11-21: "Let's swap a windows implementation for the Kotlin implementation." The toolkit is "C#, WinUI 3". egui stays the Windows editor until this shell passes the conformance suite.
+The maintainer, 2026-11-21: "Let's swap a windows implementation for the Kotlin implementation." The toolkit is "C#, WinUI 3". egui stayed the Windows editor until this shell passed the conformance suite; since 2026-11-28 (the maintainer: "Only build egui for the Linux version. Windows is C# only.") Windows' release is Plummer alone.
 
 ## What is here
 

@@ -21,8 +21,8 @@
 #endif
 
 [Setup]
-; Never change AppId: it is how an upgrade finds the installed copy. Its own, not the egui
-; editor's installer's, so the two can be installed side by side.
+; Never change AppId: it is how an upgrade finds the installed copy. Its own, not the earlier egui
+; Windows installer's, so a machine with that one installed keeps it.
 AppId={{73A1CCEA-5A85-4F61-99D6-31220D499852}
 AppName=Plummer
 AppVersion={#Version}

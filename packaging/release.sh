@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
-# Run the gate, build this machine's images (on a Mac, a DMG for Apple silicon and one for Intel),
-# and optionally a Linux and a Windows host's, then write checksums. Nothing leaves this machine without --upload.
+# Run the gate, build this machine's images (on Linux, the egui editor's), and optionally a Linux and a
+# Windows host's, then write checksums. Nothing leaves this machine without --upload.
+#
+# The maintainer: "Only build egui for the Linux version. Windows is C# only." The egui editor is
+# built for Linux only (linux.sh); Windows' image is Plummer, the native shell (windows-plummer.sh);
+# the Mac's release is the native app's, native/apple/release.sh, so on a Mac this builds no image of
+# its own and needs --linux-host or --windows-host.
 #
 #   packaging/release.sh [--linux-host HOST] [--windows-host HOST [--windows-jump JUMP]]
 #                        [--skip-gate] [--upload] [--publish]
 #
 # --linux-host HOST  also build on HOST over ssh, from a `git archive` of HEAD.
-# --windows-host HOST  also build on Windows HOST (OpenSSH, PowerShell, Git for Windows, Rust,
-#                    uv, Inno Setup) the same way. --windows-jump JUMP reaches it through JUMP
-#                    (ssh JUMP, then ssh HOST from there), for a VM only its host can reach.
+# --windows-host HOST  also build Plummer on Windows HOST (OpenSSH, PowerShell, Git for Windows, Rust
+#                    with x86_64-pc-windows-msvc, the .NET 10 SDK, uv, Inno Setup) the same way, with
+#                    packaging/windows-plummer.sh. --windows-jump JUMP reaches it through JUMP (ssh
+#                    JUMP, then ssh HOST from there), for a VM only its host can reach.
 # --skip-gate        don't run the tests first.
 # --upload           push the tag plumcraft-vVERSION and make a draft GitHub release with the images.
 #                    When the tag is there already (the crates went out first), the images go on
@@ -64,26 +70,17 @@ if [[ -n $gate ]]; then
     (cd python && uv run pytest && uv run ruff check .)
 fi
 
-# Both Macs: the other architecture's Rust target, checked before anything is built.
-MAC_TARGETS=(aarch64-apple-darwin x86_64-apple-darwin)
-if [[ $(uname -s) == Darwin ]]; then
-    installed=$(rustup target list --installed)
-    for t in "${MAC_TARGETS[@]}"; do
-        grep -qx "$t" <<<"$installed" || { echo "the $t target is missing: rustup target add $t" >&2; exit 2; }
-    done
+# On a Mac there is nothing to build here: the Mac's release is native/apple/release.sh.
+if [[ $(uname -s) == Darwin && -z $linux_host && -z $windows_host ]]; then
+    echo "the Mac's release is native/apple/release.sh; here, name --linux-host or --windows-host" >&2
+    exit 2
 fi
 
 rm -rf "$DIST"
 mkdir -p "$DIST"
 
 case $(uname -s) in
-    Darwin)
-        native=$(uname -m | sed 's/^arm64$/aarch64/')-apple-darwin
-        for t in "${MAC_TARGETS[@]}"; do
-            # this Mac's own build stays in target/release, as cargo's other builds do
-            if [[ $t == "$native" ]]; then packaging/macos.sh; else CARGO_BUILD_TARGET=$t packaging/macos.sh; fi
-        done
-        ;;
+    Darwin) echo "no egui image on a Mac: the Mac's release is native/apple/release.sh" ;;
     Linux) packaging/linux.sh ;;
     *) echo "no images for $(uname -s)" >&2; exit 2 ;;
 esac
@@ -127,8 +124,10 @@ if [[ -n $windows_host ]]; then
     wincp to "$tree.tar" "$remote.tar"
     rm -f "$tree.tar"
     win "Remove-Item -Recurse -Force $remote -ErrorAction SilentlyContinue; New-Item -ItemType Directory $remote | Out-Null; tar -xf $remote.tar -C $remote; Remove-Item $remote.tar"
-    win "& 'C:\Program Files\Git\bin\bash.exe' -lc 'cd ~/$remote && packaging/windows.sh'"
-    for f in "plumcraft-$VERSION-windows-x86_64.zip" "PlumCraft-$VERSION-windows-x86_64-setup.exe"; do
+    # PATH from the registry: an ssh session doesn't get the user's (a per-user .NET SDK is on it)
+    # shellcheck disable=SC2016 # PowerShell's variables, not this shell's
+    win '$env:Path = [Environment]::GetEnvironmentVariable("Path","Machine")+";"+[Environment]::GetEnvironmentVariable("Path","User"); '"& 'C:\Program Files\Git\bin\bash.exe' -lc 'cd ~/$remote && packaging/windows-plummer.sh'"
+    for f in "Plummer-$VERSION-windows-x86_64.zip" "Plummer-$VERSION-windows-x86_64-setup.exe"; do
         wincp from "$remote/dist/$f" "$DIST/$f"
     done
     win "Remove-Item -Recurse -Force $remote"

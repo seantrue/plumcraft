@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared by packaging/macos.sh, linux.sh and windows.sh; sourced, not run.
+# Shared by packaging/linux.sh, windows-plummer.sh and release.sh; sourced, not run.
 
 set -euo pipefail
 
@@ -8,15 +8,14 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 DIST=${PLUMCRAFT_DIST:-$ROOT/dist}
 TARGET=${CARGO_TARGET_DIR:-$ROOT/target}
 # Where the release binaries land: cargo builds for CARGO_BUILD_TARGET (a triple such as
-# x86_64-apple-darwin) when it is set, into a directory of that name.
+# x86_64-pc-windows-msvc, which windows-plummer.sh sets) when it is set, into a directory of that name.
 # shellcheck disable=SC2034 # used by the scripts that source this
 RELEASE=$TARGET/${CARGO_BUILD_TARGET:+$CARGO_BUILD_TARGET/}release
-# Windows' executables end in .exe (windows.sh runs under Git for Windows' bash).
-case $(uname -s) in MINGW* | MSYS* | CYGWIN*) EXE=.exe ;; *) EXE='' ;; esac
-# The Python that runs third_party.py; windows.sh points it at a real one.
+# The Python that runs third_party.py; windows-plummer.sh points it at a real one.
 PYTHON=${PYTHON:-python3}
 
-# What an image holds. The engines sit beside the editor, where it looks for them.
+# What the egui editor's image (Linux only) holds. The engines sit beside the editor, where it looks
+# for them. Plummer's Windows image lists its own (windows-plummer.sh).
 BINARIES=(plumcraft-editor plumcraft plumcraft-text-engine plumcraft-array-engine plumcraft-audio-engine plumcraft-craft-engine)
 CRATES=(plumcraft-editor plumcraft plumcraft-text plumcraft-array plumcraft-audio plumcraft-craft)
 
@@ -38,7 +37,7 @@ build_binaries() {
 copy_binaries() {
     local name
     for name in "${BINARIES[@]}"; do
-        cp "$RELEASE/$name$EXE" "$1/$name$EXE"
+        cp "$RELEASE/$name" "$1/$name"
     done
 }
 

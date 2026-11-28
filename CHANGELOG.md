@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Packaging: the egui editor is built for Linux only, and Windows' installer is Plummer's.** `packaging/windows-plummer.sh` and `plummer.iss` make `Plummer-VERSION-windows-x86_64-setup.exe` (per user by default, Start menu, optional desktop icon, `.plum` opened by Plummer; unsigned, so SmartScreen warns) and a zip, with the core and the text, array, audio and craft engines beside `Plummer.exe`, which now has the app's icon. `packaging/windows.sh`, `plumcraft.iss`, `macos.sh`, `Info.plist.in` and `assets/app-icon/PlumCraft.icns` are gone; `release.sh` builds no egui image on a Mac (the Mac's release is `native/apple/release.sh`) and builds Plummer on `--windows-host`.
+
 ## 0.8.1 (2026-11-28)
 
 The crates and the Python text twin are 0.8.1. The Python SDK (`plumcraft-engine`) is not part of this release: 0.3.1, below, was released on its own on 2026-11-28, and the SDK's half of B180 (Vary Choices declaring `multichoice`) waits for its next release. A patch in name; two small breaks to the Rust interface of published crates are listed first.
