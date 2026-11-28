@@ -4,18 +4,18 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
+### B188. The Python SDK's `register` ignores `PLUMCRAFT_ENGINE_FOLDER`
+
+- Reported: 2026-11-28 (the controller proposed recording it; the maintainer answered "bug:")
+- Report: the editor's core reads the engine folder from `$PLUMCRAFT_ENGINE_FOLDER` when set (`crates/editor-core/src/engines.rs`), and scripts point it at scratch. `plumcraft-engine register` and `unregister` do not: `folder()` in `python/src/plumcraft_engine/register.py` takes `--folder` or else `~/.config/plumcraft/engines`. A script or test that sets the variable and runs `register` writes to the person's real folder.
+- Context: seen on 2026-11-28. An agent, briefed by the controller to set the variable, ran `register` in two external engines' worktrees; it wrote one new manifest and replaced or wrote another in the maintainer's real engine folder. The brief was the controller's error.
+- Issue: none
+
 ### B187. Tests read commonkit's policy file from the real store's folder
 
 - Reported: 2026-11-28 (an agent, running the C ABI tests for B185)
 - Report: the Rust tests print that commonkit read its policy file from the real cache folder, though a scratch store root was given: the policy lookup does not follow the root. Seen before the B185 change too.
 - Context: commonkit, by way of `crates/ffi` tests. Not confirmed by the controller. A fix belongs in commonkit.
-- Issue: none
-
-### B186. On the Mac a value's Share opens on the graph's window, not the pop-out it was pressed in
-
-- Reported: 2026-11-28 (an agent, launching Share for B184)
-- Report: the pop-out's Share opens the system's picker anchored on the graph window.
-- Context: `native/apple/PlumCraftMac/App/Asks.swift`. Seen in a scripted launch.
 - Issue: none
 
 ### B184. No Send To on the iPad or the Mac
@@ -26,6 +26,7 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Open question: which Send To: the application's own list of places to send a result (the spike's), or something the egui editor shows that the native shells do not?
 - Decided, 2026-11-28 (note 24 section 23, card 1): Share… is Send To; launch-test it on the Mac and iPad, fix what that finds, close this.
 - Progress, 2026-11-28 (branch `fix/b185-b184-trust-share`): launched for a graph and for a value. iPad simulator: the sheet came up with the graph's `.plum` and the value's file, and closed with nothing picked; one fix (the sheet is presented from the top-most view, so it shows over a pop-out). Mac: the picker came up with the right file both times, but a scripted launch could not close it (the app is never brought to the front), so cancelling is not shown there; B186 found. Open until a person has cancelled a share on the Mac.
+- Progress, 2026-11-28 (branch fix/b180-b186-b184): launched the scripted Mac copy (`claude-debug/b180-b186/mac-launch.sh`). The picker was closed with nothing picked through `NSSharingServicePicker.close()` (the person check's new `share-close` step), whose documented effect is the delegate being told nothing was picked, the path a person's dismissal takes in the app. After it, for a value's share and for each of two graphs' shares: the share ask was cancelled and none was pending, the app held no picker, `value.share` was enabled, and Share opened again. Found by reading while writing the check, and fixed: a cancelled value share left its copy of the value behind (now removed; each share gets a folder of its own, after the first version raced in parallel kittests, where two pop-outs numbered 1 shared one folder); a share ask the core ended first left the picker on screen (now closed; not launched). Test: `kittest_popout_bar::a_cancelled_value_share_leaves_nothing_behind`. Not shown: a person's Escape or click away on the real picker; the scripted copy is never in front, and accessibility could not reach the picker. Still open until the maintainer has dismissed a Share picker on the Mac once with Escape or a click away and seen the app sound (Share works again).
 - Issue: none
 
 ### B181. An application's iPad build does not carry the icons
@@ -41,16 +42,6 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Cause: the application's own iPad icon picture was the Mac's (a rounded tile on a clear surround, with alpha); iOS wants an opaque full-bleed square. Nothing in Plummer or the core: Plummer's own icon is opaque. In the simulator the old picture showed small inside a white square; what the device showed was not seen.
 - Fix: in the application's repository (its picture remade with `native/apple/Icons/full-bleed.swift`), committed on a branch there 2026-11-28, checked in the simulator, not yet on the device. Stays open until the maintainer has seen it on the iPad.
 - Issue: none
-
-### B180. A value-list node's multichoice port shows a text box instead of checkboxes
-
-- Reported: 2026-11-27
-- Report: "bug: select for choices should give drop down or check boxes", then "In picking media (PEN,CONTE,etc) in MARK nodes", then "Add as a bug for ../plumcraft"
-- Context: seen in the research software's pack, on a node whose pick-one port (`ENUM` with `choices`, 16 of them, plus `fills` and `shows` maps: choosing a value fills and shows other fields) chooses a drawing medium. The catalogue declares the choices, so the editor should offer a dropdown; what it shows instead hasn't been reported. Running a node once per choice is done today by wiring a value-list node with a `multichoice` port into the port (`crates/ui/src/param_widgets.rs:119`, `params_view.rs:471`). Private detail: `claude-debug/bugs-private.md`, P3.
-- Open question: what the editor shows for the port now (a text field, or a dropdown that doesn't open), in which app (egui, Mac, Windows, iPad) and view (parameter panel or the node's face); and whether the wish is one pick (dropdown) or several at once (checkboxes, one run per pick).
-- Answer (the maintainer, 2026-11-27): "Shows a text box in Vary Choices, requires checkboxes". So the text box is on the value-list node (the research software's Vary Choices: a `STRING` port with `widget: "multichoice"` and no choices of its own, which take the choices of the port it is wired into), not on the pick-one port itself; the wish is checkboxes, several picks at once.
-- Open question: which app (egui, Mac, Windows, iPad) and view (parameter panel or the node's face). Still to check: whether the node was wired when it showed the text box (unwired it has no choices to offer).
-- Issue: #236
 
 ### B178. CI: the gate job sometimes fails in its cache clean-up after every check has passed
 
@@ -317,6 +308,30 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Issue: none
 
 ## Fixed
+
+### B186. On the Mac a value's Share opens on the graph's window, not the pop-out it was pressed in
+
+- Reported: 2026-11-28 (an agent, launching Share for B184)
+- Report: the pop-out's Share opens the system's picker anchored on the graph window.
+- Context: `native/apple/PlumCraftMac/App/Asks.swift`. Seen in a scripted launch.
+- Cause: confirmed by reading (the fault itself was seen in the earlier launch's picture): the Mac's share ask was answered by the presenter of the graph's document, which anchored the picker on its own window's content; the core's share ask did not say which pop-out it came from. Found by reading, not launched: with several graphs open, File › Share… while a pop-out was in front followed the last graph window in front, not the pop-out's document (the menu bar did not follow a pop-out becoming key); fixed, but that case was not launched.
+- Fixed: 2026-11-28, branch fix/b180-b186-b184: the core's `value.share` ask names its `popout`; the Mac opens the picker by that pop-out's Share button (else on its window); a pop-out in front makes its document the menu bar's. Launched (the scripted Mac copy, `claude-debug/b180-b186/mac-launch.sh`): the picker on the pop-out's window by its button; with two graphs open, each graph's Share on its own window. Test: `kittest_popout_bar::a_value_share_names_its_pop_out`.
+- Issue: none
+
+
+### B180. A value-list node's multichoice port shows a text box instead of checkboxes
+
+- Reported: 2026-11-27
+- Report: "bug: select for choices should give drop down or check boxes", then "In picking media (PEN,CONTE,etc) in MARK nodes", then "Add as a bug for ../plumcraft"
+- Context: seen in the research software's pack, on a node whose pick-one port (`ENUM` with `choices`, 16 of them, plus `fills` and `shows` maps: choosing a value fills and shows other fields) chooses a drawing medium. The catalogue declares the choices, so the editor should offer a dropdown; what it shows instead hasn't been reported. Running a node once per choice is done today by wiring a value-list node with a `multichoice` port into the port (`crates/ui/src/param_widgets.rs:119`, `params_view.rs:471`). Private detail: `claude-debug/bugs-private.md`, P3.
+- Open question: what the editor shows for the port now (a text field, or a dropdown that doesn't open), in which app (egui, Mac, Windows, iPad) and view (parameter panel or the node's face); and whether the wish is one pick (dropdown) or several at once (checkboxes, one run per pick).
+- Answer (the maintainer, 2026-11-27): "Shows a text box in Vary Choices, requires checkboxes". So the text box is on the value-list node (the research software's Vary Choices: a `STRING` port with `widget: "multichoice"` and no choices of its own, which take the choices of the port it is wired into), not on the pick-one port itself; the wish is checkboxes, several picks at once.
+- Open question: which app (egui, Mac, Windows, iPad) and view (parameter panel or the node's face). Still to check: whether the node was wired when it showed the text box (unwired it has no choices to offer).
+- Settled by looking, 2026-11-28: every app showed a text box. The core gave a multichoice port without choices of its own no choices (the scene's widget took only the port's), so the Mac, iPad and Windows faces and parameter panels drew a text field; egui's parameter panel had chips only when wired, and egui's face drew a text box (and, for a multichoice with its own choices, a single-pick dropdown). PlumCraft's own Vary Choices did not even declare `widget: "multichoice"`. Which app the maintainer used is still not known; all of them had it.
+- Cause: the core's widget for a `multichoice` port took only the port's own choices; the choices of the input it feeds were looked up only in egui's parameter panel.
+- Fixed: 2026-11-28, branch fix/b180-b186-b184: the core fills them (`scene::fed_port`), says when there are none (`noChoices`); checkboxes in egui (face dropdown and panel), the Mac (a popover from the row, and the inspector), the iPad (a checkmark list in a popover, pushed from the inspector) and Windows (source only, not built); Vary Choices declares `multichoice` in both SDKs. Launched: the Mac (scripted copy: a tick sets the picks, the popover stays, Escape closes it; pictures `claude-debug/b180-b186/b180-mac-*.png`) and the iPad simulator (UI test `testVaryChoicesIsCheckmarksOfTheInputItFeeds`); egui by kittest. Not launched: the iPad's parameters inspector row, Windows.
+- Issue: #236
+
 
 ### B183. `plumcraft-engine new --sdk pypi` writes a README that describes a path or git SDK
 

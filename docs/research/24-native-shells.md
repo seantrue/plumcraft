@@ -1334,3 +1334,18 @@ The maintainer: "What is left on the roadmap to native app parity with the egui 
 | 8. Which egui-only views the native apps must have | Find in text and PDF first; the rest when an engine needs them |
 | 9. Windows packaging and updates | MSIX for Windows; notarize and TestFlight when the feature gaps close; updates later |
 | 10. What counts as launched | A kittest or conformance case counts for the core's behaviour; drawing still needs a person check or UI test |
+
+## 24. The installers: six decisions (2026-11-28)
+
+The maintainer: "Build new installer for mac and ipad, build installer for windows." Six cards were put on the checklist page (which app; Mac signing; what the iPad installer is; what the Windows installer is; version; open bugs first). The answer, verbatim:
+
+`Decisions: 1C; 2A "You can run the notorization (you have before), for both plummer and the app"; 3A; 4 "You have already built installers on Windows. Follow that process."; 5B; 6C "Fix 184,186,180"`
+
+| Card | Decided |
+|---|---|
+| 1. Which app | C: both Plummer and the application built on it |
+| 2. Mac signing | A: a releasable Developer ID signature, notarized, for both |
+| 3. What the iPad installer is | A: a development build installed on the maintainer's iPad |
+| 4. What the Windows installer is | The existing Windows installer process (`packaging/windows.sh`, Inno Setup) |
+| 5. Version | B: bump to 0.8.1, merge the dev branch to main, tag, build from main |
+| 6. Open bugs first | C: fix B184, B186 and B180 first (branch `fix/b180-b186-b184`) |

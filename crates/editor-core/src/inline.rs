@@ -283,8 +283,12 @@ pub fn parse(w: &Widget, label: &str, input: &Input) -> Result<Parsed, String> {
             };
             let picks: Vec<String> = picks.into_iter().map(|p| p.trim().to_owned()).filter(|p| !p.is_empty()).collect();
             if !w.choices.is_empty() {
+                // a pick the value already holds stays though it is no longer a choice (the
+                // checkboxes keep it, marked, while others are toggled: B180)
+                let held: Vec<String> = w.value.as_str().unwrap_or_default().split(',').map(|p| p.trim().to_owned()).collect();
                 for p in &picks {
                     match w.choices.iter().find(|c| choice_matches(c, &Value::String(p.clone()))) {
+                        None if held.contains(p) => {}
                         None => return Err(format!("{label}: {} isn't one of its choices", short(p))),
                         Some(c) if c.disabled.is_some() => {
                             return Err(format!("{label}: {} can't be picked here: {}", c.label, c.disabled.as_deref().unwrap_or_default()));
@@ -404,6 +408,7 @@ mod tests {
             path_mode: None,
             color_format: None,
             hover: None,
+            no_choices: None,
         }
     }
 
@@ -460,6 +465,10 @@ mod tests {
         assert_eq!(parse(&m, "tags", &text("upper , ,")).unwrap().value, json!("upper"));
         assert!(parse(&m, "tags", &text("upper, nope")).is_err());
         assert!(parse(&m, "tags", &text("off")).is_err());
+        // B180: a pick the value holds already stays, though it is no longer a choice
+        m.value = json!("gone, upper");
+        assert_eq!(parse(&m, "tags", &Input::Value(json!(["gone", "upper"]))).unwrap().value, json!("gone, upper"));
+        assert!(parse(&m, "tags", &text("gone, nope")).is_err());
         let mut h = c.clone();
         h.kind = "color".into();
         h.color_format = Some("hex".into());

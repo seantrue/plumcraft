@@ -14,9 +14,12 @@
 //   screenshot               the canvas drawn offscreen, as a PNG at the path asked; `window:
 //                            "document"` the whole content of its window (the status line too),
 //                            the canvas drawn into its place
-//   share                    NSSharingServicePicker with the file, under the toolbar (File ›
-//                            Share…, the core's `graph.share`, N4 slice 3); answered when a
-//                            service is picked, cancelled when the picker closes without one
+//   share                    NSSharingServicePicker with the file: a value's (the core's
+//                            `value.share`, its `popout`) by the Share button of the pop-out it
+//                            was pressed in, on that window (B186); the graph's (File › Share…,
+//                            `graph.share`, N4 slice 3) under its window's toolbar. Answered when
+//                            a service is picked, cancelled when the picker closes without one;
+//                            closed when the core ends the ask first (B184)
 
 import AppKit
 import PlumCraftCanvas
@@ -49,6 +52,12 @@ final class AskPresenter {
 
     /// The pending asks changed: close a sheet whose ask ended; show the next.
     func update(_ asks: [Ask]) {
+        if let open = sharePicker, !asks.contains(where: { $0.ask == open.ask }) {
+            // the core ended the share ask (a script answered it, the document is closing): the
+            // picker goes, its delegate's nil choice finding nothing to cancel
+            sharePicker = nil
+            open.picker.close()
+        }
         if let s = showing, !asks.contains(where: { $0.ask == s }) {
             // the core ended the ask (a script answered it, or it was withdrawn): its sheet goes
             showing = nil
@@ -352,24 +361,54 @@ final class AskPresenter {
         }
     }
 
-    /// The share ask: the system's picker for the file, shown from the window's top right.
+    /// The share ask: the system's picker for the file, by the control it was pressed with.
     private func share(_ a: Ask) {
-        guard let path = a.params["file"].string, let content = window?.contentView else {
+        guard let path = a.params["file"].string, let (view, r) = shareAnchor(a) else {
             return answer(a, ["error": "nothing to share"])
         }
         let picker = NSSharingServicePicker(items: [URL(fileURLWithPath: path)])
         let d = ShareDelegate { [weak self] chosen in
             guard let self else { return }
-            if let chosen { answer(a, ["notice": .string("Shared with \(chosen)")]) } else { cancel(a) }
+            let pending = sharePicker?.ask == a.ask
+            sharePicker = nil
             sharing = nil
+            Status.shared.set("sharing", .null)
+            // closed by the core (the ask ended first): nothing left to answer
+            guard pending else { return }
+            if let chosen { answer(a, ["notice": .string("Shared with \(chosen)")]) } else { cancel(a) }
         }
         sharing = d
         picker.delegate = d
-        let r = NSRect(x: content.bounds.maxX - 60, y: content.bounds.maxY - 4, width: 1, height: 1)
-        picker.show(relativeTo: r, of: content, preferredEdge: .minY)
+        sharePicker = (a.ask, picker)
+        Status.shared.set("sharing", ["ask": .uint(a.ask), "window": .int(Int64(view.window?.windowNumber ?? 0)),
+                                       "popout": a.params["popout"], "byButton": .bool(r == view.bounds)])
+        picker.show(relativeTo: r, of: view, preferredEdge: .minY)
+    }
+
+    /// Where the share picker opens (B186): a value's by the Share button of the pop-out it was
+    /// pressed in (else that pop-out's window, top right), the graph's under this document's
+    /// toolbar, top right.
+    private func shareAnchor(_ a: Ask) -> (NSView, NSRect)? {
+        let topRight = { (c: NSView) in (c, NSRect(x: c.bounds.maxX - 60, y: c.bounds.maxY - 4, width: 1, height: 1)) }
+        if let id = a.params["popout"].uint64 {
+            if let b = ShareAnchor.view(popout: id) { return (b, b.bounds) }
+            if let c = NSApp.windows.first(where: { $0.identifier?.rawValue == "core-popout:\(id)" })?.contentView { return topRight(c) }
+        }
+        return window?.contentView.map(topRight)
     }
 
     private var sharing: ShareDelegate?
+    /// The share picker on screen, and its ask.
+    private var sharePicker: (ask: UInt64, picker: NSSharingServicePicker)?
+
+    /// Close the share picker as a person dismissing it does (`NSSharingServicePicker.close`: its
+    /// delegate is told nothing was picked): the person check's `share-close` (B184), since a
+    /// scripted launch, never in front, can't reach the system's picker with a key or a click.
+    func closeSharePicker() -> Bool {
+        guard let open = sharePicker else { return false }
+        open.picker.close()
+        return true
+    }
 
     /// Open a file in another app, or the system's default for it, or reveal it in Finder.
     private func openExternal(_ a: Ask) {

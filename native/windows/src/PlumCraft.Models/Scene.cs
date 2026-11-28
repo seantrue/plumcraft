@@ -487,8 +487,37 @@ public sealed record Widget
     public string? PathMode { get; init; }
     public string? ColorFormat { get; init; }
     public string? Hover { get; init; }
+    /// <summary>`multichoice` with nothing to pick from (B180): the core's words, shown by the field.</summary>
+    public string? NoChoices { get; init; }
 
     [JsonIgnore] public WidgetWord? KindWord => Words.Of<WidgetWord>(Kind);
+
+    /// <summary>Several picks (B180): the picks a `multichoice` holds, in the order they were made.</summary>
+    [JsonIgnore]
+    public List<string> Picks
+    {
+        get
+        {
+            var t = Value.ValueKind switch
+            {
+                JsonValueKind.String => Value.GetString() ?? "",
+                JsonValueKind.Array => string.Join(",", Value.EnumerateArray().Select(PickText)),
+                _ => "",
+            };
+            return t.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
+        }
+    }
+
+    /// <summary>`picks` with `choice` ticked or not, as egui's checkboxes make them: those kept in their
+    /// order, a new pick last (Vary Choices runs them in that order).</summary>
+    public static List<string> Toggled(List<string> picks, string choice, bool on)
+    {
+        if (on) return picks.Contains(choice) ? [.. picks] : [.. picks, choice];
+        return picks.Where(x => x != choice).ToList();
+    }
+
+    /// <summary>A choice's pick as the picks spell it (its value's text).</summary>
+    public static string PickText(JsonElement v) => v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : v.GetRawText();
 }
 
 public sealed record Choice

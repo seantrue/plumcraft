@@ -3,8 +3,8 @@
  "engine": {
   "id": "text",
   "name": "Text",
-  "version": "0.8.0",
-  "salt": "py:plumcraft-text+0.8.0"
+  "version": "0.8.1",
+  "salt": "py:plumcraft-text+0.8.1"
  },
  "wire_types": [
   {
@@ -1394,7 +1394,8 @@
      "name": "values",
      "type": "STRING",
      "default": "",
-     "tooltip": "Blank: every choice the wired input offers. Or some of them, comma-separated, as the dropdown spells them"
+     "tooltip": "Blank: every choice the wired input offers. Or some of them, comma-separated, as the dropdown spells them",
+     "widget": "multichoice"
     }
    ],
    "outputs": [

@@ -182,6 +182,11 @@ public sealed class Inspector : Grid
                 ts.Toggled += async (_, _) => await Params.SetAsync(key, value: Jsonv.Of(ts.IsOn));
                 made = ts;
                 break;
+            case WidgetWord.Multichoice when w.Choices.Count > 0:
+                // several picks (B180): a check box a choice, the core's (its own, or the input's it is wired
+                // into); each tick sets the picks
+                made = Picks.Make(w, async p => await Params.SetAsync(key, value: Jsonv.Of(string.Join(", ", p))));
+                break;
             case WidgetWord.Choice:
                 var cb = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
                 foreach (var c in w.Choices)
@@ -269,6 +274,12 @@ public sealed class Inspector : Grid
             TextAlignment = number ? TextAlignment.Right : TextAlignment.Left, HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         if (number) f.FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        // several picks with nothing to pick from yet (B180): the field says so
+        if (w.NoChoices is { } none)
+        {
+            f.PlaceholderText = "no choices yet: type them, comma-separated";
+            ToolTipService.SetToolTip(f, none);
+        }
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(f, p.Input.Label);
         var key = p.Input.Key;
         async Task Commit()

@@ -410,7 +410,8 @@
           "default": "",
           "name": "values",
           "tooltip": "Blank: every choice the wired input offers. Or some of them, comma-separated, as the dropdown spells them",
-          "type": "STRING"
+          "type": "STRING",
+          "widget": "multichoice"
         }
       ],
       "outputs": [

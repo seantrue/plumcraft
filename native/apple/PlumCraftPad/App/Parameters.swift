@@ -374,6 +374,28 @@ final class ParametersList: UITableViewController, UITextFieldDelegate, UITextVi
             s.isOn = w.value.bool ?? w.default.bool ?? false
             s.addAction(UIAction { [weak s] _ in Task { await params.set(port: key, value: .bool(s?.isOn ?? false)) } }, for: .valueChanged)
             made = s
+        case .multichoice? where !w.choices.isEmpty:
+            // several picks (B180): what is picked, and a tap pushes the list with a checkmark a
+            // choice, the core's (its own, or the input's it is wired into)
+            let picked = w.picks
+            let n = w.choices.filter { picked.contains(Widget.pickText($0)) }.count
+            var c = UIButton.Configuration.gray()
+            c.title = picked.isEmpty ? PicksController.blank : "\(n) of \(w.choices.count) picked"
+            c.subtitle = picked.isEmpty ? nil : picked.joined(separator: ", ")
+            c.titleLineBreakMode = .byTruncatingTail
+            c.subtitleLineBreakMode = .byTruncatingTail
+            c.image = UIImage(systemName: "chevron.right")
+            c.imagePlacement = .trailing
+            c.imagePadding = 6
+            let b = UIButton(configuration: c)
+            b.accessibilityIdentifier = "edit.\(key)"
+            let label = r.label
+            b.addAction(UIAction { [weak self] _ in
+                let list = PicksController(widget: w, title: label)
+                list.onChange = { p in Task { await params.set(port: key, value: .string(p.joined(separator: ", "))) } }
+                self?.navigationController?.pushViewController(list, animated: true)
+            }, for: .touchUpInside)
+            made = b
         case .choice?:
             var c = UIButton.Configuration.gray()
             c.title = w.choices.first { $0.value.same(w.value) }?.label ?? (w.value.string ?? w.value.text)
@@ -461,6 +483,8 @@ final class ParametersList: UITableViewController, UITextFieldDelegate, UITextVi
         let f = UITextField()
         f.text = FieldEditorHost.fieldText(w)
         f.placeholder = w.blank ? "blank" : p.row.label
+        // several picks with nothing to pick from yet (B180): the field says so
+        if w.noChoices != nil { f.placeholder = "no choices yet: type them, comma-separated" }
         f.borderStyle = .roundedRect
         f.autocorrectionType = .no
         f.autocapitalizationType = .none

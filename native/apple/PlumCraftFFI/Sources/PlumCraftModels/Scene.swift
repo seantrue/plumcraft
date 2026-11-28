@@ -511,6 +511,8 @@ public struct Widget: Codable, Hashable, Sendable {
     public var pathMode: String?
     public var colorFormat: String?
     public var hover: String?
+    /// `multichoice` with nothing to pick from (B180): the core's words, shown by the field.
+    public var noChoices: String?
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -532,7 +534,24 @@ public struct Widget: Codable, Hashable, Sendable {
         pathMode = try c.decodeIfPresent(String.self, forKey: .pathMode)
         colorFormat = try c.decodeIfPresent(String.self, forKey: .colorFormat)
         hover = try c.decodeIfPresent(String.self, forKey: .hover)
+        noChoices = try c.decodeIfPresent(String.self, forKey: .noChoices)
     }
+
+    /// Several picks (B180): the picks a `multichoice` holds, in the order they were made.
+    public var picks: [String] {
+        let t = value.array.map { $0.map { $0.string ?? $0.text }.joined(separator: ",") } ?? value.string ?? ""
+        return t.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// `picks` with `choice` ticked or not, as egui's checkboxes make them: those kept in their
+    /// order, a new pick last (Vary Choices runs them in that order).
+    public static func toggled(_ picks: [String], _ choice: String, on: Bool) -> [String] {
+        if on { return picks.contains(choice) ? picks : picks + [choice] }
+        return picks.filter { $0 != choice }
+    }
+
+    /// A choice's pick as the picks spell it (its value's text).
+    public static func pickText(_ c: Choice) -> String { c.value.string ?? c.value.text }
 }
 
 public struct Choice: Codable, Hashable, Sendable {

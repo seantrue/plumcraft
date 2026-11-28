@@ -84,4 +84,10 @@ public protocol FieldEditing: AnyObject {
     func pressEscape()
     /// The colour picker closed on `color`.
     func commitColor(_ color: CGColor)
+    /// Several picks (B180): tick or untick the choice with this label, as a click or a tap on
+    /// its checkbox would.
+    func tick(_ label: String, on: Bool)
+    /// The open picks' checkboxes: each choice's label, ticked or not, whether it can be; nil
+    /// when none are open.
+    var picksShown: [(label: String, on: Bool, enabled: Bool)]? { get }
 }

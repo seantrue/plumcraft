@@ -980,7 +980,7 @@ fn core_part<H: Holder>(h: &mut H, id: &str, params: &Value) -> Result<Value, St
         "value.copy" => crate::export::copy_text(&d.session, &d.media_service, params),
         "value.export" => crate::export::export(&d.session, &d.media_service, params),
         "value.share" => {
-            let r = crate::export::export(&d.session, &d.media_service, params)?;
+            let r = crate::export::export_for_share(&d.session, &d.media_service, params)?;
             Ok(json!({"file": r["file"], "subject": r["name"]}))
         }
         "value.saveAs" => {
