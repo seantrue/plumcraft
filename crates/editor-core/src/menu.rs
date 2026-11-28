@@ -61,6 +61,8 @@ pub const SAVE_RESULT: &str = "Save Result…";
 pub const SAVE_HELP: &str = "Save this result as a file, with the workflow's name and graph hash where the format has room";
 pub const CONTACT_SHEET: &str = "Contact Sheet…";
 pub const SHEET_HELP: &str = "Save every item of the list on one picture";
+/// A Share Result's button (FR9), the Save Result… beside it named as its sibling.
+pub const SHARE_RESULT: &str = "Share Result…";
 
 /// The Edit menu's Align › edges, as `edit.align`'s `edge`.
 pub const ALIGN_EDGES: [(&str, &str); 6] = [
@@ -1157,6 +1159,17 @@ fn node_menu(parts: &Parts<'_>, facts: &Facts, id: &NodeId) -> Vec<Item> {
         if items > 1 {
             out.push(Item::run("run.save", CONTACT_SHEET, json!({"node": id, "port": port, "sheet": true, "ask": true})).hover(SHEET_HELP));
         }
+    }
+    // a Share Result's Share Result… (FR9): disabled, with the reason, where the shell has no
+    // share sheet or nothing is wired in to share
+    if node.kind == plumcraft_proto::share::KIND {
+        let why =
+            if facts.no_share { Some(crate::canvas_cmds::SHARE_UNAVAILABLE.to_owned()) } else { plumcraft_session::share::problem_in(graph, catalog, id) };
+        let item = Item::run("node.share", SHARE_RESULT, json!({"node": id, "ask": true})).hover(crate::scene::SHARE_HELP);
+        out.push(match why {
+            Some(why) => item.disabled(Some(why)),
+            None => item,
+        });
     }
     // detach from a bundle
     if plumcraft_session::bundle_cmds::has_bundle(graph, catalog, id)

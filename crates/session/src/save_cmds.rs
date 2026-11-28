@@ -101,16 +101,21 @@ pub fn format_in<'a>(formats: &[&'a SaveFormat], path: &Path) -> Option<&'a Save
 /// The formats `node`'s output `port` saves as, its default first (spec 7.1, 15: the node's own
 /// list, or every format whose media takes the port's). Empty for a node not in the graph.
 pub fn formats_for<'a>(s: &'a Session, node: &NodeId, port: &str) -> Vec<&'a SaveFormat> {
-    let Some(kind) = s.graph().node(node).map(|n| n.kind.clone()) else { return Vec::new() };
+    formats_in(s.graph(), s.catalog(), node, port)
+}
+
+/// [`formats_for`] in `graph` with `catalog`.
+pub fn formats_in<'a>(graph: &plumcraft_graph::Graph, catalog: &'a SchemaReply, node: &NodeId, port: &str) -> Vec<&'a SaveFormat> {
+    let Some(kind) = graph.node(node).map(|n| n.kind.clone()) else { return Vec::new() };
     // a Convert's value is its last step's (spec 7.3): that step's output saves it
     if kind == plumcraft_proto::convert::KIND
-        && let Some((step_kind, step_output)) = s.graph().convert_path(s.catalog(), node).and_then(|p| p.last().map(|l| (l.kind, l.output)))
-        && let Some(def) = s.catalog().node(step_kind)
+        && let Some((step_kind, step_output)) = graph.convert_path(catalog, node).and_then(|p| p.last().map(|l| (l.kind, l.output)))
+        && let Some(def) = catalog.node(step_kind)
     {
-        return s.catalog().save_formats_for(def, step_output);
+        return catalog.save_formats_for(def, step_output);
     }
-    let Some(def) = s.catalog().node(&kind) else { return Vec::new() };
-    s.catalog().save_formats_for(def, port)
+    let Some(def) = catalog.node(&kind) else { return Vec::new() };
+    catalog.save_formats_for(def, port)
 }
 
 /// The extension a bare name gets among `formats`: the first's first.

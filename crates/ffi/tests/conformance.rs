@@ -238,7 +238,8 @@ impl Driver for Ports {
         self.0.report_geometry(faces)
     }
     fn has(&self, capability: &str) -> bool {
-        matches!(capability, "engine:ports" | "ports_installed" | "saves")
+        // `share`: its config leaves platform.share on (FR9: a Share Result's share ask is raised)
+        matches!(capability, "engine:ports" | "ports_installed" | "saves" | "share")
     }
     fn pause(&mut self) {
         self.0.pause();

@@ -324,6 +324,9 @@ public final class CanvasView: NSView, NSMenuItemValidation {
         var tip: String?
         if h.ok, h.kind == .node || h.kind == .pin, let f = model.faces[h.node]?.item {
             for case .error(let text, let full, _) in f.footer { tip = full.isEmpty ? text : full }
+            // a Share Result's button (FR9): why it can't share, else what it does
+            if tip == nil, h.part == HotHit.NodePart.footer.rawValue, h.index >= 0, Int(h.index) < f.footer.count,
+               case .share(_, let hover, _) = f.footer[Int(h.index)] { tip = hover }
             // else an input's own words, as Windows shows them on its pin (B164: what a wire into
             // it takes from a list joined from several runs is said there)
             if tip == nil {
