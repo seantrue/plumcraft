@@ -60,13 +60,15 @@ struct Codec {
     from: &'static str,
     to: &'static str,
     lossless: bool,
+    /// The input's and the output's tooltips.
+    tips: (&'static str, &'static str),
 }
 
 pub fn nodes() -> Vec<Box<dyn Node>> {
     let pair = |file: &'static str, from: &'static str, to: &'static str| -> [Codec; 2] {
         [
-            Codec { id: from, display: "", description: "", from: file, to: TEXT, lossless: true },
-            Codec { id: to, display: "", description: "", from: TEXT, to: file, lossless: true },
+            Codec { id: from, display: "", description: "", from: file, to: TEXT, lossless: true, tips: ("", "") },
+            Codec { id: to, display: "", description: "", from: TEXT, to: file, lossless: true, tips: ("", "") },
         ]
     };
     let [from_txt, to_txt] = pair(TXT, "text.from_txt", "text.to_txt");
@@ -76,13 +78,39 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
         Codec {
             display: "TXT to Text",
             description: "A TXT file (as WordCraft or PdfCraft exports one) as text: UTF-8, a byte-order mark dropped.",
+            tips: ("A TXT file, its bytes UTF-8 text", "The file's text, without a byte-order mark"),
             ..from_txt
         },
-        Codec { display: "Text to TXT", description: "Text as a TXT file, UTF-8. The inverse of TXT to Text.", ..to_txt },
-        Codec { display: "Markdown to Text", description: "A Markdown file as its text, the markup kept: UTF-8, a byte-order mark dropped.", ..from_md },
-        Codec { display: "Text to Markdown", description: "Text as a Markdown file, UTF-8. The inverse of Markdown to Text.", ..to_md },
-        Codec { display: "HTML to Text", description: "An HTML file as its source text, the markup kept: UTF-8, a byte-order mark dropped.", ..from_html },
-        Codec { display: "Text to HTML", description: "Text (HTML source) as an HTML file, UTF-8. The inverse of HTML to Text.", ..to_html },
+        Codec {
+            display: "Text to TXT",
+            description: "Text as a TXT file, UTF-8. The inverse of TXT to Text.",
+            tips: ("The text to store", "A TXT file holding the text as UTF-8"),
+            ..to_txt
+        },
+        Codec {
+            display: "Markdown to Text",
+            description: "A Markdown file as its text, the markup kept: UTF-8, a byte-order mark dropped.",
+            tips: ("A Markdown file, its bytes UTF-8 text", "The file's text, markup and all"),
+            ..from_md
+        },
+        Codec {
+            display: "Text to Markdown",
+            description: "Text as a Markdown file, UTF-8. The inverse of Markdown to Text.",
+            tips: ("The Markdown text to store", "A Markdown file holding the text as UTF-8"),
+            ..to_md
+        },
+        Codec {
+            display: "HTML to Text",
+            description: "An HTML file as its source text, the markup kept: UTF-8, a byte-order mark dropped.",
+            tips: ("An HTML file, its bytes UTF-8 text", "The file's HTML source, tags and all"),
+            ..from_html
+        },
+        Codec {
+            display: "Text to HTML",
+            description: "Text (HTML source) as an HTML file, UTF-8. The inverse of HTML to Text.",
+            tips: ("The HTML source to store", "An HTML file holding the source as UTF-8"),
+            ..to_html
+        },
         Codec {
             id: "text.from_csv",
             display: "CSV to Table",
@@ -90,6 +118,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             from: CSV,
             to: TABLE,
             lossless: false,
+            tips: ("A CSV file, its first row naming the columns", "The table, a column for each CSV column"),
         },
         Codec {
             id: "text.to_csv",
@@ -98,6 +127,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             from: TABLE,
             to: CSV,
             lossless: false,
+            tips: ("The table to write", "A CSV file, the column names on its first line"),
         },
     ];
     all.into_iter().map(|c| Box::new(c) as Box<dyn Node>).collect()
@@ -115,8 +145,14 @@ impl Node for Codec {
             display: self.display.into(),
             category: vec!["Text".into(), "Files".into()],
             description: self.description.into(),
-            inputs: vec![Port { name: input.clone(), ty: self.from.into(), socket: Some(Socket::Socket), ..Default::default() }],
-            outputs: vec![Port { name: output.clone(), ty: self.to.into(), ..Default::default() }],
+            inputs: vec![Port {
+                name: input.clone(),
+                ty: self.from.into(),
+                socket: Some(Socket::Socket),
+                tooltip: Some(self.tips.0.into()),
+                ..Default::default()
+            }],
+            outputs: vec![Port { name: output.clone(), ty: self.to.into(), tooltip: Some(self.tips.1.into()), ..Default::default() }],
             family: "text".into(),
             converts: vec![Converts { input: Some(input), output: Some(output), ..Converts::new(self.from, self.to, self.lossless) }],
             ..Default::default()

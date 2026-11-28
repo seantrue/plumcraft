@@ -44,6 +44,9 @@ pub const WAV: &str = "WAV";
 pub const FLAC: &str = "FLAC";
 pub const AIFF: &str = "AIFF";
 
+/// What the `audio` family's nodes do, as the editor shows it with a node's help.
+pub const FAMILY: &str = "Nodes that make, load, edit, measure and save sound, on SoundCraft's offline DSP and file formats.";
+
 /// The SoundCraft revision this engine is built on; part of the memo salt, so a DSP upgrade
 /// never reuses an old result.
 pub const SOUNDCRAFT_REV: &str = "40f593a360d67f21022c4206df1781952db37e54";
@@ -93,6 +96,7 @@ pub fn engine() -> Engine {
     for n in nodes() {
         e = e.with_node(n);
     }
+    e = e.with_family("audio", "Audio", FAMILY);
     // Save Result: SoundCraft's encoders in place of the SDK's WAV, and FLAC and AIFF beside it
     for f in io::save_formats() {
         e = e.with_save_format(f);
@@ -157,22 +161,23 @@ pub(crate) fn op(def: NodeDef, run: fn(&Inputs, &mut Cx) -> Result<Outputs, Node
     Box::new(Op { def, run })
 }
 
-/// An audio socket.
-pub(crate) fn audio_in(name: &str) -> Port {
-    Port { name: name.into(), ty: AUDIO.into(), socket: Some(Socket::Socket), ..Default::default() }
+/// An audio socket and what it takes.
+pub(crate) fn audio_in(name: &str, tip: &str) -> Port {
+    Port { name: name.into(), ty: AUDIO.into(), socket: Some(Socket::Socket), tooltip: Some(tip.into()), ..Default::default() }
 }
 
-pub(crate) fn output(name: &str, ty: &str) -> Port {
-    Port { name: name.into(), ty: ty.into(), ..Default::default() }
+/// An output and what it gives.
+pub(crate) fn output(name: &str, ty: &str, tip: &str) -> Port {
+    Port { name: name.into(), ty: ty.into(), tooltip: Some(tip.into()), ..Default::default() }
 }
 
-/// A FLOAT widget with its range and a unit for the tooltip.
-pub(crate) fn float(name: &str, label: &str, default: f64, min: f64, max: f64, unit: &str) -> Port {
+/// A FLOAT widget with its range, and a tooltip that says what it does in its unit.
+pub(crate) fn float(name: &str, label: &str, default: f64, min: f64, max: f64, tip: &str) -> Port {
     Port {
         name: name.into(),
         ty: FLOAT.into(),
         label: Some(label.into()),
-        tooltip: (!unit.is_empty()).then(|| unit.to_owned()),
+        tooltip: Some(tip.into()),
         default: json!(default),
         min: Some(min),
         max: Some(max),
@@ -180,11 +185,12 @@ pub(crate) fn float(name: &str, label: &str, default: f64, min: f64, max: f64, u
     }
 }
 
-pub(crate) fn int(name: &str, label: &str, default: i64, min: i64, max: i64) -> Port {
+pub(crate) fn int(name: &str, label: &str, default: i64, min: i64, max: i64, tip: &str) -> Port {
     Port {
         name: name.into(),
         ty: INT.into(),
         label: Some(label.into()),
+        tooltip: Some(tip.into()),
         default: json!(default),
         min: Some(min as f64),
         max: Some(max as f64),
@@ -192,15 +198,16 @@ pub(crate) fn int(name: &str, label: &str, default: i64, min: i64, max: i64) -> 
     }
 }
 
-pub(crate) fn boolean(name: &str, label: &str, default: bool) -> Port {
-    Port { name: name.into(), ty: BOOL.into(), label: Some(label.into()), default: json!(default), ..Default::default() }
+pub(crate) fn boolean(name: &str, label: &str, default: bool, tip: &str) -> Port {
+    Port { name: name.into(), ty: BOOL.into(), label: Some(label.into()), tooltip: Some(tip.into()), default: json!(default), ..Default::default() }
 }
 
-pub(crate) fn choice(name: &str, label: &str, choices: &[&str], default: &str) -> Port {
+pub(crate) fn choice(name: &str, label: &str, choices: &[&str], default: &str, tip: &str) -> Port {
     Port {
         name: name.into(),
         ty: ENUM.into(),
         label: Some(label.into()),
+        tooltip: Some(tip.into()),
         default: json!(default),
         choices: Some(choices.iter().map(|c| Value::from(*c)).collect()),
         ..Default::default()

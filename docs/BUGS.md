@@ -316,6 +316,14 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 
 ## Fixed
 
+### B190. The text and audio engines' ports have no real help text
+
+- Reported: 2026-11-28
+- Report: "COntinue the audit to ensure help is available everywhere it makes sense."; asked about these two engines, the maintainer chose "4A": "Write them now, with a test like the array engine's that fails when a port has none".
+- Context: the hover-help audit of 2026-11-28 (B189, note 24 section 25) found the text engine's ports with no tooltip at all (`crates/text`: `widget()` and `socket()` set none, and its plain nodes had no description) and the audio engine's tooltips only units ("dB", "Hz"), one real tip among them; the SDK's building blocks (Vary, sequences, files) had none on their outputs, and no in-repo engine declared its family.
+- Fixed: 2026-11-28, branch fix/engine-port-help: every input, parameter and output of the text and audio engines (SoundCraft's effects included, from a table of what each parameter does, with its unit), of the SDK's building blocks in Rust and Python, and the array engine's 33 two-word tips, now say what the port is; every node has a description and the `text`, `audio` and `array` families are declared (`Engine::with_family`, and `families` in the Python SDK). The Python text twin says the same words. Tests: `plumcraft_engine::help::gaps` (no description, no tooltip, a tooltip that repeats the port's name or label or has under three words, an undeclared family), run by `every_node_and_port_has_help` in the text, audio and array engines' catalogue tests; `the_python_twin_has_the_same_help`; `fx::tests::every_parameter_has_a_meaning_with_its_unit`. Not launched in an app: catalogue text only.
+- Issue: none
+
 ### B186. On the Mac a value's Share opens on the graph's window, not the pop-out it was pressed in
 
 - Reported: 2026-11-28 (an agent, launching Share for B184)

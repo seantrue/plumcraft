@@ -84,5 +84,8 @@ pub fn engine() -> Engine {
     for n in nodes() {
         e = e.with_node(n);
     }
-    e.with_building_blocks()
+    e.with_family("array", "Array", FAMILY).with_building_blocks()
 }
+
+/// What the `array` family's nodes do, as the editor shows it with a node's help.
+pub const FAMILY: &str = "Nodes that make, transform and measure arrays: pictures, signals and grids of numbers, and the files they come from and go to.";

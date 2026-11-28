@@ -28,7 +28,12 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
                 int_in("sample_rate", 48_000, 1.0, 384_000.0, "Samples a second"),
                 bool_in("normalize", true, "Centre the samples and scale the loudest to full scale"),
             ],
-            outputs: vec![Port { name: "audio".into(), ty: core_types::AUDIO.into(), tooltip: Some("The sound".into()), ..Default::default() }],
+            outputs: vec![Port {
+                name: "audio".into(),
+                ty: core_types::AUDIO.into(),
+                tooltip: Some("The array's values as a sound".into()),
+                ..Default::default()
+            }],
             run: to_audio,
         }),
         Box::new(Op {
@@ -40,7 +45,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
                 name: "audio".into(),
                 ty: core_types::AUDIO.into(),
                 socket: Some(Socket::Socket),
-                tooltip: Some("A sound".into()),
+                tooltip: Some("The sound to read the samples of".into()),
                 ..Default::default()
             }],
             outputs: vec![array_out("array", "(frames, channels) float32")],

@@ -171,7 +171,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
                     "0-1",
                     "0-1: values outside are clipped; stretch: each channel's own min..max first; as is (impressionist method): unchanged",
                 ),
-                int_in("bins", 65536, 16.0, 1_048_576.0, "Histogram bins"),
+                int_in("bins", 65536, 16.0, 1_048_576.0, "How many bins the values are counted in"),
                 enum_in(
                     "method",
                     &["yapocis", "impressionist"],
@@ -188,7 +188,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             group: "Math",
             description: "Counts of one channel's values in equal bins over low..high (the kernel library's histogram), as a table of bin centre and count; View Array plots it. Values outside low..high count in the end bins, as the kernel library counts them.",
             inputs: vec![
-                array_in("array", "One channel"),
+                array_in("array", "One channel to count the values of"),
                 int_in("bins", 256, 2.0, 65536.0, "How many bins"),
                 float_in("low", 0.0, -1e9, 1e9, "The bottom of the first bin"),
                 float_in("high", 1.0, -1e9, 1e9, "The top of the last bin"),
@@ -204,7 +204,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             inputs: vec![
                 array_in("array", "Values in 0-1"),
                 array_in("target", "Values in 0-1; one channel, or as many as array"),
-                int_in("bins", 256, 16.0, 65536.0, "Histogram bins"),
+                int_in("bins", 256, 16.0, 65536.0, "How many bins the values are counted in"),
             ],
             outputs: vec![array_out("matched", "array with target's tones")],
             run: histogram_match,

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Help on every port of the text and audio engines** (B190): every input, parameter and output says what it is and does, with its unit and range where they matter; SoundCraft's effects carry a sentence for each parameter in place of a bare unit. Every node is described, and the SDK's building blocks (Vary, sequences, files) have help on their outputs in both SDKs. The array engine's two-word tips say more, and the `text`, `audio` and `array` families are declared, so the editor can show a family's name and purpose with a node's help.
+- **Additions to published interfaces, no breaks:** `plumcraft_engine::help::gaps` lists what a catalogue's help lacks (engines in this repository test with it; it is not a conformance case); `Engine::with_family` declares a family; `plumcraft_text::FAMILY` and `plumcraft_array::FAMILY`. The Python SDK: `Engine.families` and `with_family`, and an output's `Annotated[T, Port(label=..., tooltip=...)]`.
+
 ## 0.8.1 (2026-11-28)
 
 The crates and the Python text twin are 0.8.1. The Python SDK (`plumcraft-engine`) is not part of this release: 0.3.1, below, was released on its own on 2026-11-28, and the SDK's half of B180 (Vary Choices declaring `multichoice`) waits for its next release. A patch in name; two small breaks to the Rust interface of published crates are listed first.

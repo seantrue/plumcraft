@@ -28,6 +28,7 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
         name: "path".into(),
         ty: STRING.into(),
         label: Some("File".into()),
+        tooltip: Some("The audio file to read, on the engine's machine (at most 1 GiB)".into()),
         default: json!(""),
         path: Some(PathHint {
             mode: "open".into(),
@@ -41,22 +42,23 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
         &["Output"],
         "Writes the audio as a WAV file on the engine's machine and returns its path. Refuses to replace a file unless `overwrite` is on.",
         vec![
-            audio_in("audio"),
+            audio_in("audio", "The audio to write"),
             // A plain STRING, not a PathHint: the executor and the HTTP host treat every PathHint
             // port as a source to read and upload, which a file being written is not.
             Port {
                 name: "path".into(),
                 ty: STRING.into(),
                 label: Some("File (.wav)".into()),
+                tooltip: Some("Where to write the file: a name ending in .wav, in a folder that exists".into()),
                 default: json!(""),
                 // A save path: never read, keyed by content or uploaded (PathHint::is_source).
                 path: Some(PathHint { mode: "save".into(), ..Default::default() }),
                 ..Default::default()
             },
-            choice("bits", "Sample format", DEPTHS, "float32"),
-            boolean("overwrite", "Overwrite", false),
+            choice("bits", "Sample format", DEPTHS, "float32", BITS),
+            boolean("overwrite", "Overwrite", false, "Replace a file already at the path; off, an existing file is an error"),
         ],
-        vec![output("path", STRING)],
+        vec![output("path", STRING, "The path of the file written")],
     );
     save.flags.output_node = true;
     // Writing a file is a side effect: never served from the memo.
@@ -69,7 +71,7 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                 &["Sources"],
                 "Decodes an audio file: WAV/BWF/RF64, AIFF, FLAC, MP3, Ogg Vorbis, AAC/ALAC, CAF, Matroska. Keyed by the file's content.",
                 vec![path],
-                vec![output("audio", AUDIO)],
+                vec![output("audio", AUDIO, "The decoded audio, at the file's own sample rate and channels")],
             ),
             load,
         ),
@@ -81,8 +83,8 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                     "WAV to Audio",
                     &["Sources"],
                     "Decodes a WAV value, such as SoundCraft's bounce, to audio. The inverse of Audio to WAV.",
-                    vec![Port { name: "wav".into(), ty: WAV.into(), socket: Some(plumcraft_proto::catalogue::Socket::Socket), ..Default::default() }],
-                    vec![output("audio", AUDIO)],
+                    vec![file_in("wav", WAV, "A WAV file as a value, such as SoundCraft's bounce")],
+                    vec![output("audio", AUDIO, "The decoded audio")],
                 ),
                 WAV,
                 AUDIO,
@@ -97,8 +99,8 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                     "Audio to WAV",
                     &["Output"],
                     "Encodes audio as a WAV value. The inverse of WAV to Audio.",
-                    vec![audio_in("audio"), choice("bits", "Bits", DEPTHS, "float32")],
-                    vec![output("wav", WAV)],
+                    vec![audio_in("audio", "The audio to encode"), choice("bits", "Bits", DEPTHS, "float32", BITS)],
+                    vec![output("wav", WAV, "The audio as a WAV file")],
                 ),
                 AUDIO,
                 WAV,
@@ -112,8 +114,8 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                     "FLAC to Audio",
                     &["Sources"],
                     "Decodes a FLAC value, such as SoundCraft's Bounce FLAC, to audio. The inverse of Audio to FLAC.",
-                    vec![Port { name: "flac".into(), ty: FLAC.into(), socket: Some(plumcraft_proto::catalogue::Socket::Socket), ..Default::default() }],
-                    vec![output("audio", AUDIO)],
+                    vec![file_in("flac", FLAC, "A FLAC file as a value, such as SoundCraft's Bounce FLAC")],
+                    vec![output("audio", AUDIO, "The decoded audio")],
                 ),
                 FLAC,
                 AUDIO,
@@ -128,8 +130,11 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                     "Audio to FLAC",
                     &["Output"],
                     "Encodes audio as a FLAC value, 24 or 16 bits. The inverse of FLAC to Audio.",
-                    vec![audio_in("audio"), choice("bits", "Bits", FLAC_DEPTHS, "int24")],
-                    vec![output("flac", FLAC)],
+                    vec![
+                        audio_in("audio", "The audio to encode"),
+                        choice("bits", "Bits", FLAC_DEPTHS, "int24", "Whole-number samples of 24 or 16 bits (float audio loses its fractions)"),
+                    ],
+                    vec![output("flac", FLAC, "The audio as a FLAC file")],
                 ),
                 AUDIO,
                 FLAC,
@@ -144,8 +149,8 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                     "AIFF to Audio",
                     &["Sources"],
                     "Decodes an AIFF value, such as SoundCraft's Bounce AIFF, to audio. The inverse of Audio to AIFF.",
-                    vec![Port { name: "aiff".into(), ty: AIFF.into(), socket: Some(plumcraft_proto::catalogue::Socket::Socket), ..Default::default() }],
-                    vec![output("audio", AUDIO)],
+                    vec![file_in("aiff", AIFF, "An AIFF file as a value, such as SoundCraft's Bounce AIFF")],
+                    vec![output("audio", AUDIO, "The decoded audio")],
                 ),
                 AIFF,
                 AUDIO,
@@ -160,8 +165,8 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                     "Audio to AIFF",
                     &["Output"],
                     "Encodes audio as an AIFF value. The inverse of AIFF to Audio.",
-                    vec![audio_in("audio"), choice("bits", "Bits", DEPTHS, "float32")],
-                    vec![output("aiff", AIFF)],
+                    vec![audio_in("audio", "The audio to encode"), choice("bits", "Bits", DEPTHS, "float32", BITS)],
+                    vec![output("aiff", AIFF, "The audio as an AIFF file")],
                 ),
                 AUDIO,
                 AIFF,
@@ -176,8 +181,11 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                     "Audio to Array",
                     &["Output"],
                     "The samples as a (frames, channels) float32 array, its columns named (mono; left, right; ch1, ch2, …), and the sample rate beside it. The inverse of Array to Audio, given that rate.",
-                    vec![audio_in("audio")],
-                    vec![output("array", ARRAY), output("sample_rate", INT)],
+                    vec![audio_in("audio", "The audio to read the samples of")],
+                    vec![
+                        output("array", ARRAY, "The samples as float32, a row for each frame and a column for each channel"),
+                        output("sample_rate", INT, "The audio's sample rate, in Hz"),
+                    ],
                 ),
                 plumcraft_proto::convert::Converts::new(AUDIO, ARRAY, false).to_shape(plumcraft_proto::convert::SERIES),
             ),
@@ -191,20 +199,34 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                     &["Sources"],
                     "An array as audio: (frames, channels), or 1-D for mono, of any number type, each value a sample (-1 to 1 is full scale). The inverse of Audio to Array.",
                     vec![
-                        Port { name: "array".into(), ty: ARRAY.into(), socket: Some(plumcraft_proto::catalogue::Socket::Socket), ..Default::default() },
+                        file_in("array", ARRAY, "A (frames, channels) array, or 1-D for mono; -1 to 1 is full scale"),
                         Port {
                             socket: Some(plumcraft_proto::catalogue::Socket::Both),
-                            tooltip: Some("Wire Audio to Array's sample_rate to give the audio back as it was".into()),
-                            ..int("sample_rate", "Sample rate", 48_000, i64::from(MIN_RATE), i64::from(MAX_RATE))
+                            ..int(
+                                "sample_rate",
+                                "Sample rate",
+                                48_000,
+                                i64::from(MIN_RATE),
+                                i64::from(MAX_RATE),
+                                "The sample rate to play the samples at, in Hz; wire Audio to Array's sample_rate to give the audio back as it was",
+                            )
                         },
                     ],
-                    vec![output("audio", AUDIO)],
+                    vec![output("audio", AUDIO, "The samples as audio")],
                 ),
                 plumcraft_proto::convert::Converts::new(ARRAY, AUDIO, true).from_shape(plumcraft_proto::convert::SERIES),
             ),
             from_array,
         ),
     ]
+}
+
+/// How the WAV and AIFF nodes store a sample.
+const BITS: &str = "How each sample is stored: float32 keeps it exactly; int24, int16 and int32 are whole numbers";
+
+/// A socket for a value of type `ty` (a file, an array).
+fn file_in(name: &str, ty: &str, tip: &str) -> Port {
+    Port { name: name.into(), ty: ty.into(), socket: Some(plumcraft_proto::catalogue::Socket::Socket), tooltip: Some(tip.into()), ..Default::default() }
 }
 
 /// Names for `n` channels.

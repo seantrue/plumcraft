@@ -435,6 +435,31 @@ fn socket(name: &str, ty: &str) -> Port {
     Port { name: name.into(), ty: ty.into(), socket: Some(Socket::Socket), ..Default::default() }
 }
 
+/// The document a node works on, as an input.
+fn doc_in(m: &Manifest) -> Port {
+    Port { tooltip: Some(format!("The {} document to work on", m.name)), ..socket("doc", &m.doc.wire) }
+}
+
+/// The document after a node's step, as an output.
+fn doc_out(m: &Manifest) -> Port {
+    Port { name: "doc".into(), ty: m.doc.wire.clone(), tooltip: Some(format!("The {} document after this step", m.name)), ..Default::default() }
+}
+
+/// The craft's answer to a node's command, as an output.
+fn result_out(m: &Manifest) -> Port {
+    Port { name: "result".into(), ty: JSON.into(), tooltip: Some(format!("What {} answered, as JSON", m.name)), ..Default::default() }
+}
+
+/// A manifest's `[[node.output]]`: what it holds, said from where it comes.
+fn spec_out(m: &Manifest, spec: &NodeSpec, o: &crate::manifest::OutSpec) -> Port {
+    let tip = match (&o.from, spec.kind) {
+        (Some(from), _) => format!("The {from} part of {}'s answer, as {}", m.name, o.ty),
+        (None, Kind::Export) => format!("The document exported as {}", o.ty),
+        (None, _) => format!("{}'s whole answer, as {}", m.name, o.ty),
+    };
+    Port { name: o.name.clone(), ty: o.ty.clone(), tooltip: Some(tip), ..Default::default() }
+}
+
 fn select_ports(default: &str) -> [Port; 2] {
     [
         Port {
@@ -497,16 +522,17 @@ fn curated(m: &Manifest, spec: &NodeSpec, cat: &Catalogue, shared: &Arc<Shared>,
                 path: Some(PathHint { mode: "open".into(), filters: Vec::new() }),
                 ..Default::default()
             });
-            inputs.push(Port { optional: true, ..socket("image", IMAGE) });
+            let opens = |what: &str| Some(format!("{what} for {} to open, in place of a file", m.name));
+            inputs.push(Port { optional: true, tooltip: opens("A picture"), ..socket("image", IMAGE) });
             if m.doc.opens_svg {
-                inputs.push(Port { optional: true, ..socket("svg", SVG) });
+                inputs.push(Port { optional: true, tooltip: opens("An SVG"), ..socket("svg", SVG) });
             }
             if m.doc.opens_pdf {
-                inputs.push(Port { optional: true, ..socket("pdf", PDF) });
+                inputs.push(Port { optional: true, tooltip: opens("A PDF"), ..socket("pdf", PDF) });
             }
         }
         Kind::New => {}
-        Kind::Transform | Kind::Query | Kind::Export => inputs.push(socket("doc", &m.doc.wire)),
+        Kind::Transform | Kind::Query | Kind::Export => inputs.push(doc_in(m)),
     }
     if let Some(sel) = &spec.select {
         inputs.extend(select_ports(sel));
@@ -574,20 +600,20 @@ fn curated(m: &Manifest, spec: &NodeSpec, cat: &Catalogue, shared: &Arc<Shared>,
     let mut outputs: Vec<Port> = Vec::new();
     match spec.kind {
         Kind::Open | Kind::New | Kind::Transform => {
-            outputs.push(Port { name: "doc".into(), ty: m.doc.wire.clone(), ..Default::default() });
-            outputs.push(Port { name: "result".into(), ty: JSON.into(), ..Default::default() });
+            outputs.push(doc_out(m));
+            outputs.push(result_out(m));
         }
         Kind::Query => {}
         Kind::Export => {}
     }
     for o in &spec.outputs {
-        outputs.push(Port { name: o.name.clone(), ty: o.ty.clone(), ..Default::default() });
+        outputs.push(spec_out(m, spec, o));
     }
     if spec.kind == Kind::Export {
-        outputs.push(Port { name: "result".into(), ty: JSON.into(), ..Default::default() });
+        outputs.push(result_out(m));
     }
     if spec.kind == Kind::Query && spec.outputs.is_empty() {
-        outputs.push(Port { name: "result".into(), ty: JSON.into(), ..Default::default() });
+        outputs.push(result_out(m));
     }
     // An export node's own action: `action`, or `command` with the export action's path key.
     let export_action = match (spec.kind, &spec.action, &spec.command) {
@@ -867,7 +893,7 @@ fn generated(m: &Manifest, g: &manifest::GenerateSpec, entry: &Value, id: &str, 
     let texts: BTreeMap<String, String> =
         grammar::doc_keys(prose).map(|k| k.keys.iter().map(|(n, _, t)| ((*n).to_owned(), (*t).to_owned())).collect()).unwrap_or_default();
     let defaults = entry.get("defaults").and_then(Value::as_object).cloned().unwrap_or_default();
-    let mut inputs = vec![socket("doc", &m.doc.wire)];
+    let mut inputs = vec![doc_in(m)];
     inputs.extend(select_ports(&g.select));
     let mut widgets = Vec::new();
     for (key, default) in &defaults {
@@ -917,10 +943,7 @@ fn generated(m: &Manifest, g: &manifest::GenerateSpec, entry: &Value, id: &str, 
         category: category.into_iter().filter(|s| !s.is_empty()).collect(),
         description: format!("{} {{effect: {eid}}}: {}", g.command, prose.chars().take(400).collect::<String>()),
         inputs,
-        outputs: vec![
-            Port { name: "doc".into(), ty: m.doc.wire.clone(), ..Default::default() },
-            Port { name: "result".into(), ty: JSON.into(), ..Default::default() },
-        ],
+        outputs: vec![doc_out(m), result_out(m)],
         family: m.id.clone(),
         memo: memo(true, false),
         x: BTreeMap::from([(format!("{}.command", m.id), Value::from(g.command.as_str())), (format!("{}.effect", m.id), Value::from(eid))]),
@@ -945,7 +968,7 @@ fn generated(m: &Manifest, g: &manifest::GenerateSpec, entry: &Value, id: &str, 
 fn hatch(m: &Manifest, r: &manifest::RunNodeSpec, cat: &Catalogue, shared: &Arc<Shared>) -> CraftNode {
     let matches = |id: &str, pats: &[String]| pats.iter().any(|p| id == p || (p.ends_with('.') && id.starts_with(p.as_str())));
     let allowed: Vec<String> = cat.commands.keys().filter(|id| matches(id, &r.allow) && !matches(id, &r.deny)).cloned().collect();
-    let mut inputs = vec![socket("doc", &m.doc.wire)];
+    let mut inputs = vec![doc_in(m)];
     inputs.extend(select_ports("all"));
     inputs.push(Port {
         name: "command".into(),
@@ -970,10 +993,7 @@ fn hatch(m: &Manifest, r: &manifest::RunNodeSpec, cat: &Catalogue, shared: &Arc<
         category: vec![m.name.clone(), "Advanced".into()],
         description: format!("Run any allowlisted {} command on the document; its memo scope is none", m.name),
         inputs,
-        outputs: vec![
-            Port { name: "doc".into(), ty: m.doc.wire.clone(), ..Default::default() },
-            Port { name: "result".into(), ty: JSON.into(), ..Default::default() },
-        ],
+        outputs: vec![doc_out(m), result_out(m)],
         family: m.id.clone(),
         memo: memo(false, false),
         ..Default::default()
