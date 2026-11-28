@@ -35,7 +35,6 @@ Entries are numbered `FR<n>`, not `F<n>`: in this project `F1` to `F85` already 
 - Issue: #239
 - Done: 2026-11-28, branch `feat/239-share-node` (the maintainer: "build 9"). A core node, `core.share`, named Share Result in the palette (Building blocks › Share) as the sibling of Save Result…. Any value wires in; no engine runs it (a run leaves it out). Its face has a format row (Save Result…'s formats for the value, its default first) and a Share Result… line, also in its menu; pressed, the engine writes the value in that format (`output.save`) and the share sheet opens on the file by the node's line; cancelled, the file goes. With no share sheet (egui, Windows) the line is disabled with the reason and the node warns. Command `node.share`. Launched on the Mac (scripted copy, a person's tap) and the iPad simulator (a UI test's tap); the egui warning by kittest. Not done: Windows not built here (needs no change: it reads the face and shows the warning, without the disabled line); the Mac and iPad parameters inspectors have no Share Result… button (the face and the menu have it), and their format row was not looked at.
 
-
 ### FR8. Every graph is a `.plum` file
 
 - Reported: 2026-11-28
