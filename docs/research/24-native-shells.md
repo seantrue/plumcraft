@@ -1376,3 +1376,5 @@ The ten display gaps:
 - the iPad canvas shows no help at all;
 - the Windows face's rows show no help;
 - the View As picker shows no help on the Mac and the iPad.
+
+**Built (2026-11-28, branch `fix/b189-hover-help`; B189).** All ten, with one rule (`docs/shell-interface.md` 8.10) and the info button and Node Help… (12.25). Choices the maintainer did not make: the info button sits in the header left of the more-button (⋮), the header widened by it, never on a collapsed group's face, drawn only where there is no hover (the iPad); its tap is the core's (`node.help`, a new command with a menu item, not the parameters inspector, so the content is help rather than controls); the Mac and Windows have no button, only Node Help… in the node's menu and Node ›; a face's caption shows its row's help without the core's hit test changing (a shell's `FaceTips` finds the part); `Widget.hover` is kept but read by no shell; a Save Result… line gained `hover`. Windows' half is written, not compiled.

@@ -4,13 +4,6 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
-### B189. A parameter row's hover help shows over the field's name only, not over its value
-
-- Reported: 2026-11-28
-- Report: "The hover text only ops over the field name (used to happen over value)" and "COntinue the audit to ensure help is available everywhere it makes sense."
-- Context: seen in an application built on the Mac shell, on PlumCraft 0.8.1, first reported as help missing from one node's parameter row. Not yet known: whether it is the Mac shell only, since when, and whether the face's rows and the parameters panel differ. A read-only audit of where help is shown in each shell is under way.
-- Issue: none
-
 ### B188. The Python SDK's `register` ignores `PLUMCRAFT_ENGINE_FOLDER`
 
 - Reported: 2026-11-28 (the controller proposed recording it; the maintainer answered "bug:")
@@ -315,6 +308,16 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Issue: none
 
 ## Fixed
+
+### B189. A parameter row's hover help shows over the field's name only, not over its value
+
+- Reported: 2026-11-28
+- Report: "The hover text only ops over the field name (used to happen over value)" and "COntinue the audit to ensure help is available everywhere it makes sense."
+- Context: seen in an application built on the Mac shell, on PlumCraft 0.8.1, first reported as help missing from one node's parameter row. Not yet known: whether it is the Mac shell only, since when, and whether the face's rows and the parameters panel differ. A read-only audit of where help is shown in each shell is under way.
+- Cause: confirmed by reading and by launching. The Mac's parameters popover set the core's help (`parameters.get`'s row `help`) as the tooltip of the row's name only; the control built after it (every widget kind) got none (`native/apple/PlumCraftMac/App/Parameters.swift`). The audit of every shell found nine more gaps: the Windows inspector's controls the same; the Mac face's caption (the core hits a caption as the face's body, and the Mac looked a row up only for a row hit or an input pin), its output pins and its titles; the iPad's titles and canvas (no hover at all) and its inspector's help shown only for a row's own value; the palette (the core sent no description); an inherited row, whose `hover` the core replaced with the bundle sentence; Windows' face rows (pins only); View As on the Mac and iPad.
+- Fixed: 2026-11-28, branch fix/b189-hover-help. One rule in `docs/shell-interface.md` 8.10: a row's `hover` covers its pin, caption and value; `Widget.hover` is read by no shell; empty help is no tooltip. Core: `palette.items` carries `description` and `hover` (egui's palette uses the core's words); an inherited row keeps its port's help before the bundle sentence; empty or blank help is skipped (`scene::port_tip`); the Save Result… footer line has `hover`; new `node.help` (Node Help…, in the node's menu and Node ›), `help.get`, `view.windows.help`, and the face part `info` (a tap is `node.help`). Shells: `FaceTips` on the Mac, the iPad and Windows finds the part under the pointer from the shell's own layout, so a click or drag on a caption is unchanged (tested). The iPad (decision 2B): every inspector row's help under it, pointer and Pencil tooltips on the canvas and palette (`UIToolTipInteraction`), an info button (ⓘ, left of ⋮) on each node opening a popover of the core's help. Node Help… on the Mac (a popover), Windows (a window) and egui (a window).
+- Launched: the Mac (the scripted copy, `claude-debug/b189/mac-launch.sh`, 21 checks passed): the tooltip over a value control of every widget kind in the parameters popover (gap 1), over a face's caption, value and pin (gap 3), an output's label and pin (gap 4), a node's title (gap 5), each palette row (gap 6), and Node Help…; the canvas's tooltip read back through accessibility too. Weaker than a picture: no system tooltip window was captured (the pointer itself was never moved, so AppKit showed none); the popover's controls were read in the app, as accessibility could not reach a popover of an app never brought to the front. The iPad simulator (UI test `testTheInfoButtonAndEveryRowsHelp`): the info button and its popover, help under a wired row and under the node's own rows; pointer and Pencil hover could not be driven in the simulator. Gap 7 (inherited rows) by core test only (no engine here has a bundle). Gap 10 (View As `.help`) written, not launched. Windows (gaps 2 and 9, its palette and Node Help…): written, not compiled.
+- Issue: none
 
 ### B190. The text and audio engines' ports have no real help text
 
