@@ -150,7 +150,8 @@ pub fn inactive_note(port: &Port, value_of: impl Fn(&str) -> Option<Value>) -> O
 /// both called `audio` that can't be wired together then say why at a glance.
 pub fn typed_label(label: &str, ty: &str) -> String {
     let norm = |s: &str| s.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect::<String>();
-    let scalar = matches!(ty, "FLOAT" | "INT" | "BOOL" | "STRING" | "ENUM" | "ANY" | "");
+    // a Share Result's input takes any value (FR9): its type says nothing a person needs
+    let scalar = matches!(ty, "FLOAT" | "INT" | "BOOL" | "STRING" | "ENUM" | "ANY" | "") || ty == plumcraft_proto::share::TYPE;
     let shown = shown_type(ty);
     if scalar || norm(label) == norm(shown) { label.to_owned() } else { format!("{label} · {shown}") }
 }

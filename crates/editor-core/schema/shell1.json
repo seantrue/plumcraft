@@ -775,6 +775,31 @@
           "type": "object"
         },
         {
+          "description": "A Share Result's button (FR9): `node.share {node, ask: true}`, which the core runs on a tap\nof the line. `faded`: it can't share now (no share sheet in this shell, nothing wired in):\ndrawn dimmed, and `hover` says why (fields every footer item already has, so a shell that\ndoesn't know this kind still reads it).",
+          "properties": {
+            "faded": {
+              "type": "boolean"
+            },
+            "hover": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "share",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "label",
+            "hover",
+            "faded"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The text the node made, a few lines: a tap watches it.",
           "properties": {
             "faded": {
