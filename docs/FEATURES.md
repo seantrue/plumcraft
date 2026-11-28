@@ -6,16 +6,6 @@ Entries are numbered `FR<n>`, not `F<n>`: in this project `F1` to `F85` already 
 
 ## Open
 
-### FR9. A node for "Share file"
-
-- Reported: 2026-11-28
-- Report: "feat: add a node for \"Share file\""
-- Context: said after B184's work, where Share… (the system's share sheet, standing in for Send To) was launched on the Mac and iPad as a menu and pop-out command. No node shares anything today; a result reaches the share sheet only by a person pressing Share….
-- Design (the maintainer, 2026-11-28, to four questions: when it shares, what it takes, where it lives, what it does with no share sheet): "1 yes, 2 any value, core node, warning on \"share result\" for unsupported". The AI's reading of "1 yes": the suggestion made with question 1, a button on the node as a result node's Save Result… works, not a share on every run.
-- Open question: the format a value is exported in: its own default, or one the node names?
-- Answer (the maintainer, 2026-11-28): "FR9 - same format as \"Save ...\" node." So the node offers the formats a result node's Save Result… offers for the value, with the same default. Not approved to build yet.
-- Issue: #239
-
 ### FR6. Every port offers the full range of visualizations directly, with no change to the graph
 
 - Reported: 2026-11-25
@@ -33,6 +23,17 @@ Entries are numbered `FR<n>`, not `F<n>`: in this project `F1` to `F85` already 
 - Issue: none
 
 ## Done
+
+### FR9. A node for "Share file"
+
+- Reported: 2026-11-28
+- Report: "feat: add a node for \"Share file\""
+- Context: said after B184's work, where Share… (the system's share sheet, standing in for Send To) was launched on the Mac and iPad as a menu and pop-out command. No node shares anything today; a result reaches the share sheet only by a person pressing Share….
+- Design (the maintainer, 2026-11-28, to four questions: when it shares, what it takes, where it lives, what it does with no share sheet): "1 yes, 2 any value, core node, warning on \"share result\" for unsupported". The AI's reading of "1 yes": the suggestion made with question 1, a button on the node as a result node's Save Result… works, not a share on every run.
+- Open question: the format a value is exported in: its own default, or one the node names?
+- Answer (the maintainer, 2026-11-28): "FR9 - same format as \"Save ...\" node." So the node offers the formats a result node's Save Result… offers for the value, with the same default. Not approved to build yet.
+- Issue: #239
+- Done: 2026-11-28, branch `feat/239-share-node` (the maintainer: "build 9"). A core node, `core.share`, named Share Result in the palette (Building blocks › Share) as the sibling of Save Result…. Any value wires in; no engine runs it (a run leaves it out). Its face has a format row (Save Result…'s formats for the value, its default first) and a Share Result… line, also in its menu; pressed, the engine writes the value in that format (`output.save`) and the share sheet opens on the file by the node's line; cancelled, the file goes. With no share sheet (egui, Windows) the line is disabled with the reason and the node warns. Command `node.share`. Launched on the Mac (scripted copy, a person's tap) and the iPad simulator (a UI test's tap); the egui warning by kittest. Not done: Windows not built here (needs no change: it reads the face and shows the warning, without the disabled line); the Mac and iPad parameters inspectors have no Share Result… button (the face and the menu have it), and their format row was not looked at.
 
 ### FR8. Every graph is a `.plum` file
 

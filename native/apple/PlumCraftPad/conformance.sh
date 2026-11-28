@@ -143,7 +143,8 @@ echo "the iPad app in the simulator on the text engine with array beside it: con
 set +e
 # `saves` only with the test engine (PAD_PORTS=1): the cases that need it also need that engine,
 # a process on the Mac (decision 2 kept it Mac-only; over HTTP the app starts nothing)
-timeout 600 "$runner" --port "$port" --token-file "$t/token" --doc "$doc" --measured --engine text --engine array --engine audio --has manifests \
+# `share`: the app answers the share ask with the share sheet (a Share Result shares, FR9)
+timeout 600 "$runner" --port "$port" --token-file "$t/token" --doc "$doc" --measured --engine text --engine array --engine audio --has manifests --has share \
   ${ports_has[@]+"${ports_has[@]}"} --cases "$root/crates/editor-core/fixtures/conformance/cases.json" --half "$half"
 code=$?
 set -e

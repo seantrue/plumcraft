@@ -299,9 +299,10 @@ pub enum Then {
     MaskFolder { stroke: Value },
     /// Nothing follows; a failure goes to the status bar.
     Notice,
-    /// A value's Share (B184): as [`Then::Notice`]; cancelled (the picker closed with nothing
-    /// picked), the copy of the value `value.share` wrote for it is removed.
-    Shared { file: PathBuf },
+    /// A value's Share (B184) or a Share Result's (FR9): as [`Then::Notice`]; cancelled (the
+    /// picker closed with nothing picked), the copies `value.share` or `node.share` wrote for it
+    /// are removed.
+    Shared { files: Vec<PathBuf> },
 }
 
 /// An ask's continuation: what follows, and the preference key under which the folder of a
@@ -633,7 +634,7 @@ pub fn invoke_with(h: &mut impl Host, id: &str, params: &Value, by: By) {
                     r["popout"] = p.clone();
                 }
                 let then = match r.get("file").and_then(Value::as_str) {
-                    Some(f) => Then::Shared { file: PathBuf::from(f) },
+                    Some(f) => Then::Shared { files: vec![PathBuf::from(f)] },
                     None => Then::Notice,
                 };
                 raise(h, Kind::Share, r, by, Cont::new(then));
@@ -696,6 +697,15 @@ pub fn invoke_with(h: &mut impl Host, id: &str, params: &Value, by: By) {
             }
         }
         // File › Share… (N4 slice 3): the graph's file to the platform's share sheet
+        // a Share Result's Share Result… (FR9): the engine writes the file, and the share ask
+        // follows once it has (the document's save pump, `share_written`)
+        "node.share" => {
+            let mut p = params.clone();
+            p["ask"] = json!(by.name());
+            if let Err(e) = h.run(id, &p) {
+                h.say(e);
+            }
+        }
         "graph.share" => match h.run(id, &json!({})) {
             Ok(r) => {
                 raise(h, Kind::Share, r, by, Cont::new(Then::Notice));
@@ -896,23 +906,36 @@ pub fn cancel(h: &mut impl Host, id: AskId) -> Result<(), String> {
     let (ask, cont) = h.asks().cancel(id).map_err(|r| r.to_string())?;
     match cont.then {
         Then::Prompt(p) => prompt_cancelled(h, &p),
-        Then::Shared { file } => remove_shared_copy(&file),
+        Then::Shared { files } => remove_shared_copies(&files),
         _ => {}
     }
     let _ = ask;
     Ok(())
 }
 
-/// A share cancelled (B184): the copy `value.export` wrote for it goes, and its folder when that
-/// is left empty. Only a file in an `export` folder's own folder (`<root>/export/<pid>-<id>/`), which
-/// is where `value.export` writes; anything else is left alone.
-fn remove_shared_copy(file: &Path) {
-    let Some(dir) = file.parent() else { return };
-    if dir.parent().and_then(Path::file_name).is_none_or(|n| n != "export") {
-        return;
+/// A share cancelled (B184), or a Share Result's save failed (FR9): the copies written for it go,
+/// and each one's folder when that is left empty. Only a file in an `export` folder's own folder
+/// (`<root>/export/<pid>-<id>/`), which is where `value.export` and `node.share` write; anything
+/// else is left alone.
+pub fn remove_shared_copies(files: &[PathBuf]) {
+    for file in files {
+        let Some(dir) = file.parent() else { continue };
+        if dir.parent().and_then(Path::file_name).is_none_or(|n| n != "export") {
+            continue;
+        }
+        let _ = std::fs::remove_file(file);
+        let _ = std::fs::remove_dir(dir);
     }
-    let _ = std::fs::remove_file(file);
-    let _ = std::fs::remove_dir(dir);
+}
+
+/// A Share Result's file written (FR9, `node.share`): the share ask with it, for `by`, the
+/// picker opening by the node's Share Result… button (`node`). A list's items are `files`, every
+/// one shared; `file` is the first.
+pub fn share_written(h: &mut impl Host, files: Vec<PathBuf>, node: &str, by: By) {
+    let Some(first) = files.first() else { return };
+    let subject = first.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let p = json!({"file": first, "files": files, "subject": subject, "node": node});
+    raise(h, Kind::Share, p, by, Cont::new(Then::Shared { files }));
 }
 
 fn prompt_cancelled(h: &mut impl Host, p: &Prompt) {

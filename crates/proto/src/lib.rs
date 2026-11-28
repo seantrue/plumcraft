@@ -41,6 +41,7 @@ pub mod run;
 #[cfg(feature = "schema")]
 pub mod schema;
 pub mod session;
+pub mod share;
 pub mod slice;
 pub mod time;
 

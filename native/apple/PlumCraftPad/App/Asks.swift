@@ -537,22 +537,29 @@ final class AskPresenter: NSObject, UIDocumentPickerDelegate, PHPickerViewContro
             guard let path = p["path"].string else { return answer(a, ["error": "nothing to open"]) }
             shareSheet(a, file: URL(fileURLWithPath: path), done: "Opened")
         default:
-            // the contract's `file` (graph.share's), or `path`
+            // the contract's `file` (graph.share's), or `path`; a Share Result's list, `files` (FR9)
             guard let path = p["file"].string ?? p["path"].string else { return answer(a, ["error": "nothing to share"]) }
-            shareSheet(a, file: URL(fileURLWithPath: path), done: "Shared")
+            let files = (p["files"].array ?? []).compactMap(\.string).map { URL(fileURLWithPath: $0) }
+            shareSheet(a, file: URL(fileURLWithPath: path), also: files.count > 1 ? Array(files.dropFirst()) : [], done: "Shared")
         }
     }
 
     /// The share sheet with `file`; the answer once the person is done with it.
-    private func shareSheet(_ a: Ask, file: URL, done word: String) {
+    private func shareSheet(_ a: Ask, file: URL, also: [URL] = [], done word: String) {
         guard let host, FileManager.default.fileExists(atPath: file.path) else { return answer(a, ["error": "the file isn't there"]) }
-        let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        let sheet = UIActivityViewController(activityItems: [file] + also, applicationActivities: nil)
         // over whatever the graph shows now (B184: a value's Share from its pop-out's sheet was
         // presented from the graph, which was already presenting the pop-out, and never showed)
         var top: UIViewController = host
         while let p = top.presentedViewController, !p.isBeingDismissed { top = p }
-        sheet.popoverPresentationController?.sourceView = top.view
-        sheet.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1)
+        // a Share Result's by its Share Result… line (FR9), while nothing is presented over the graph
+        if top === host, let node = a.params["node"].string, let c = canvas, let r = c.canvas.shareRect(face: node), c.bounds.intersects(r) {
+            sheet.popoverPresentationController?.sourceView = c
+            sheet.popoverPresentationController?.sourceRect = r
+        } else {
+            sheet.popoverPresentationController?.sourceView = top.view
+            sheet.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1)
+        }
         sheet.completionWithItemsHandler = { [weak self] _, completed, _, error in
             Task { @MainActor in
                 StatusFile.shared.set("sharing", .null)
@@ -563,7 +570,8 @@ final class AskPresenter: NSObject, UIDocumentPickerDelegate, PHPickerViewContro
             }
         }
         top.present(sheet, animated: true)
-        StatusFile.shared.set("sharing", ["file": .string(file.lastPathComponent)])
+        StatusFile.shared.set("sharing", ["file": .string(file.lastPathComponent), "node": a.params["node"],
+                                          "byNode": .bool(sheet.popoverPresentationController?.sourceView === canvas && canvas != nil)])
     }
 
     /// `ui.screenshot`: the canvas as it draws itself.

@@ -24,7 +24,8 @@
 //! measurements), `manifests` (its engines folder is the suite's), `install` (its platform can
 //! install engines and its core asks Install Engine… with the core's form: a shell with no
 //! install window of its own; decision 5, N4 person gate), `saves` (its shell can write the
-//! case's `$scratch` folder, below: Save Result's files). A case a driver can't run is skipped, and the outcome says so.
+//! case's `$scratch` folder, below: Save Result's files), `share` (its shell answers the `share` ask with
+//! a share sheet, `platform.share`: a Share Result shares, FR9). A case a driver can't run is skipped, and the outcome says so.
 //!
 //! A step is one of:
 //!
@@ -723,7 +724,8 @@ mod tests {
             if r["ok"] == true { Ok(()) } else { Err(format!("geometry.set: {r}")) }
         }
         fn has(&self, capability: &str) -> bool {
-            matches!(capability, "engine:ports" | "saves")
+            // `share`: the document shares (Document::share, on by default; FR9)
+            matches!(capability, "engine:ports" | "saves" | "share")
         }
     }
 
