@@ -239,7 +239,7 @@ public sealed class Editors
             case WidgetWord.Multichoice when w.Choices.Count > 0:
                 // B180: a check box a choice, in a flyout from the row; each tick is a row.set and the flyout
                 // stays; closing it (a click away, Escape) closes the editor
-                var anchor = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+                var anchor = new Microsoft.UI.Xaml.Controls.Border { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
                 var picks = Picks.Make(w, async p =>
                 {
                     committing = true;

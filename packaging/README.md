@@ -8,7 +8,8 @@ without a checkout, as `plumcraft-audio` isn't on crates.io.
 |---|---|---|
 | `macos.sh` | macOS | `PlumCraft-VERSION-macos-ARCH.dmg` |
 | `linux.sh` | Linux | `plumcraft-VERSION-linux-ARCH.tar.gz`, `.deb` |
-| `windows.sh` | Windows, under Git for Windows' bash | `PlumCraft-VERSION-windows-x86_64-setup.exe`, `plumcraft-VERSION-windows-x86_64.zip` |
+| `windows.sh` | Windows, under Git for Windows' bash | The earlier egui Windows installer, no longer part of a release: `PlumCraft-VERSION-windows-x86_64-setup.exe`, `plumcraft-VERSION-windows-x86_64.zip` |
+| `windows-plummer.sh` | Windows, under Git for Windows' bash | Windows' release image, Plummer (the native shell, `native/windows`): `Plummer-VERSION-windows-x86_64-setup.exe`, `Plummer-VERSION-windows-x86_64.zip` |
 | `release.sh` | macOS or Linux | The gate, this machine's images (on a Mac, both DMGs: `arm64` and `x86_64`), a Linux and a Windows host's if named, `SHA256SUMS`, and a GitHub release if asked |
 
 All of them write to `dist/`. Each script's header lists its options.
@@ -44,9 +45,39 @@ not run, and needs an Intel Mac to check.
 Install a Rust toolchain, `pkg-config` and ALSA's headers (Debian: `libasound2-dev`). The `.deb`
 needs `dpkg-deb`, and is skipped with a warning without it.
 
-## Windows
+## Windows: Plummer
 
-Install the MSVC Rust toolchain, uv and Inno Setup 6 (`winget install JRSoftware.InnoSetup`), and
+The maintainer: "Only build egui for the Linux version. Windows is C# only." Windows' release image
+is Plummer, the native shell (C#, WinUI 3, `native/windows`), from `windows-plummer.sh`; the egui
+editor is built for Linux only.
+
+Install the MSVC Rust toolchain with `x86_64-pc-windows-msvc`, the .NET 10 SDK (`DOTNET=` if
+`dotnet` isn't on PATH), uv and Inno Setup 6, and clone with real links (`git clone -c
+core.symlinks=true …`). Then, in Git for Windows' bash, `packaging/windows-plummer.sh`. It builds
+the core as a DLL (`plumcraft-ffi`) and the engine programs the Mac app carries (text, array, audio,
+craft), release with no debug info, publishes the app Release and self-contained for `win-x64` (the
+.NET runtime and the Windows App SDK in its folder) with the workspace version, and lays out one
+folder, `Plummer\`: `Plummer.exe` and its files, `plumcraft_ffi.dll` and the four
+`plumcraft-*-engine.exe` beside it, where the core looks for them, and `licences\`. It checks that
+those programs are x86-64 and that `Plummer.exe` carries the version. Without Inno Setup it makes
+the zip only, with a warning.
+
+The installer (`plummer.iss`) installs for the user by default, with no administrator needed, or
+for everyone if chosen, into a `Plummer` folder of its own: its own AppId, so it and the egui
+editor's can be installed side by side. It adds a Start menu entry, optionally a desktop icon, and
+opens `.plum` graphs with Plummer (a task, on by default; Plummer opens each file named on its
+command line in a window). The uninstaller removes all of them. `licences\THIRD-PARTY.txt` holds the
+Rust crates' licences (`third_party.py`) and the NuGet packages' (`nuget_notices.py`: the .NET
+runtime, the Windows App SDK, Win2D and the rest, each package's own texts); the Windows App SDK's
+and Win2D's terms are also in `licences\` as the core's acknowledgements carry them. Neither the
+installer nor Plummer is signed yet, so SmartScreen warns whoever downloads them.
+
+A silent install for one user, with no shortcuts and no file type (as the checks use):
+`Plummer-VERSION-windows-x86_64-setup.exe /VERYSILENT /CURRENTUSER /DIR=FOLDER /NOICONS /TASKS=""`.
+
+## Windows: the earlier egui installer
+
+No longer part of a release. Install the MSVC Rust toolchain, uv and Inno Setup 6 (`winget install JRSoftware.InnoSetup`), and
 clone with real links (`git clone -c core.symlinks=true …`, `docs/guide.md`). Then, in Git for
 Windows' bash, `packaging/windows.sh`. Without Inno Setup it makes the zip only, with a warning.
 
