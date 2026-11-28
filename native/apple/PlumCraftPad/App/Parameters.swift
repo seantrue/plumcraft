@@ -5,7 +5,7 @@
 // wide window (an iPhone turned, B135) a column of readable width at the trailing edge with the
 // canvas live beside it (ReadableColumn decides, and turning the phone moves it between the two);
 // an inset-grouped
-// list by the core's sections. Each row: its label (the core's help below it when it has some),
+// list by the core's sections. Each row: its label (the core's help below it, every row, B189),
 // a native control for its kind (a slider and a field for a number with a range, a switch, a
 // pull-down menu for a choice, a field for text, a text view for several lines, a colour well),
 // Show on Face (the eye, `node.face`) and ↺ (`row.set {reset}`). A wired or inherited input says
@@ -330,14 +330,21 @@ final class ParametersList: UITableViewController, UITextFieldDelegate, UITextVi
         let stack = UIStackView(arrangedSubviews: [line])
         stack.axis = .vertical
         stack.spacing = 2
-        if r.source.raw == "own", let tip = p.help.split(separator: "\n\n").first, r.hover != nil || p.help.contains("·") {
+        // B189 (decision 2B): every row's help under it, whatever its source (its own value, a
+        // wire, a bundle, a socket): the core's first paragraph (the port's words, else its type
+        // and range); the whole of it on pointer or Pencil hover and to VoiceOver
+        if let tip = p.help.components(separatedBy: "\n\n").first?.trimmingCharacters(in: .whitespacesAndNewlines), !tip.isEmpty {
             let help = UILabel()
-            help.text = String(tip)
+            help.text = tip
             help.font = .preferredFont(forTextStyle: .caption1)
+            help.adjustsFontForContentSizeCategory = true
             help.textColor = .secondaryLabel
             help.numberOfLines = 2
+            help.accessibilityIdentifier = "help.\(r.key)"
             stack.addArrangedSubview(help)
         }
+        HoverTip.set(on: cell, p.help)
+        cell.accessibilityHint = p.help
         stack.translatesAutoresizingMaskIntoConstraints = false
         cell.contentView.addSubview(stack)
         let m = cell.contentView.layoutMarginsGuide
