@@ -34,6 +34,10 @@
 //   view-as:WINDOW|ITEM      in the window whose title has WINDOW (a pop-out's `s.stack`), View As
 //                            (`viewer-as`) pressed through accessibility and its item ITEM pressed
 //                            in the menu it shows, as VoiceOver or a click does (FR6 slice 3)
+//   share-close              the share picker open on the window's document closed as a person
+//                            dismissing it closes it (NSSharingServicePicker.close: its delegate is
+//                            told nothing was picked), B184; a scripted copy is never in front, so
+//                            the system's picker can't be reached with a key or a click
 //   popout-share             the first pop-out's Share, as its bar's button sends it (the core's
 //                            `value.share` for the person, B186), where accessibility can't reach the
 //                            SwiftUI bar (a locked screen)
@@ -153,6 +157,9 @@ enum PersonSteps {
             guard let c = w.popouts?.open.values.min(by: { $0.popout.id < $1.popout.id }) else { return ["ok": false, "error": "no pop-out open"] }
             await c.popout.takeOut("value.share")
             return ["ok": true, "popout": .uint(c.popout.id)]
+        case "share-close":
+            let closed = w.asks?.closeSharePicker() ?? false
+            return closed ? ["ok": true] : ["ok": false, "error": "no share picker open on this document"]
         case "panel-cancel":
             // the save or open panel cancelled from inside the app, when accessibility can't
             // press its Cancel (the screen locked): never left open, never Save or Open

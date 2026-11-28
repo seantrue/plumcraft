@@ -299,6 +299,9 @@ pub enum Then {
     MaskFolder { stroke: Value },
     /// Nothing follows; a failure goes to the status bar.
     Notice,
+    /// A value's Share (B184): as [`Then::Notice`]; cancelled (the picker closed with nothing
+    /// picked), the copy of the value `value.share` wrote for it is removed.
+    Shared { file: PathBuf },
 }
 
 /// An ask's continuation: what follows, and the preference key under which the folder of a
@@ -629,7 +632,11 @@ pub fn invoke_with(h: &mut impl Host, id: &str, params: &Value, by: By) {
                 if let Some(p) = params.get("popout").filter(|p| p.is_u64()) {
                     r["popout"] = p.clone();
                 }
-                raise(h, Kind::Share, r, by, Cont::new(Then::Notice));
+                let then = match r.get("file").and_then(Value::as_str) {
+                    Some(f) => Then::Shared { file: PathBuf::from(f) },
+                    None => Then::Notice,
+                };
+                raise(h, Kind::Share, r, by, Cont::new(then));
             }
             Err(e) => h.say(e),
         },
@@ -887,11 +894,25 @@ pub fn answer(h: &mut impl Host, id: AskId, value: &Value) -> Result<(), String>
 /// Cancel ask `id`: nothing follows (a cancelled prompt is its Cancel button).
 pub fn cancel(h: &mut impl Host, id: AskId) -> Result<(), String> {
     let (ask, cont) = h.asks().cancel(id).map_err(|r| r.to_string())?;
-    if let Then::Prompt(p) = cont.then {
-        prompt_cancelled(h, &p);
+    match cont.then {
+        Then::Prompt(p) => prompt_cancelled(h, &p),
+        Then::Shared { file } => remove_shared_copy(&file),
+        _ => {}
     }
     let _ = ask;
     Ok(())
+}
+
+/// A share cancelled (B184): the copy `value.export` wrote for it goes, and its folder when that
+/// is left empty. Only a file in an `export` folder's own folder (`<root>/export/<pid>-<id>/`), which
+/// is where `value.export` writes; anything else is left alone.
+fn remove_shared_copy(file: &Path) {
+    let Some(dir) = file.parent() else { return };
+    if dir.parent().and_then(Path::file_name).is_none_or(|n| n != "export") {
+        return;
+    }
+    let _ = std::fs::remove_file(file);
+    let _ = std::fs::remove_dir(dir);
 }
 
 fn prompt_cancelled(h: &mut impl Host, p: &Prompt) {

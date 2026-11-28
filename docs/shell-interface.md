@@ -878,7 +878,7 @@ An ask is `{ask: u64, doc, kind, modal, params}` in the feed. The shell shows th
 | `text` | `{purpose, title, label, text, placeholder, hint?, validate?}` | `{text}` |
 | `clipboard.set` | `{text, kind: "workflow" \| "text"}` | `{}` |
 | `clipboard.get` | `{kinds}` | `{text}` or cancel |
-| `share` | `{path, subject, target?}`; as built `{file, subject, popout?}`: `popout` is the pop-out a value's Share was pressed in (`value.share`), whose window the picker opens on, by its Share button (B186, built 2026-11-28) | `{notice}` ("Copied", "Sent") or `{error}` |
+| `share` | `{path, subject, target?}`; as built `{file, subject, popout?}`: `popout` is the pop-out a value's Share was pressed in (`value.share`), whose window the picker opens on, by its Share button (B186, built 2026-11-28) | `{notice}` ("Copied", "Sent") or `{error}`. A value's share cancelled (the picker closed with nothing picked) removes the copy `value.share` wrote for it (B184, built 2026-11-28) |
 | `open.external` | `{path?, url?, app?}` | `{}` or `{error}` |
 | `screenshot` | `{path, offscreen}` | `{path, width, height, source}` |
 
