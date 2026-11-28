@@ -624,7 +624,11 @@ pub fn invoke_with(h: &mut impl Host, id: &str, params: &Value, by: By) {
             Err(e) => h.say(e),
         },
         "value.share" => match h.run(id, params) {
-            Ok(r) => {
+            Ok(mut r) => {
+                // B186: the pop-out it was pressed in, so the picker opens on that window
+                if let Some(p) = params.get("popout").filter(|p| p.is_u64()) {
+                    r["popout"] = p.clone();
+                }
                 raise(h, Kind::Share, r, by, Cont::new(Then::Notice));
             }
             Err(e) => h.say(e),

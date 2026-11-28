@@ -34,6 +34,9 @@
 //   view-as:WINDOW|ITEM      in the window whose title has WINDOW (a pop-out's `s.stack`), View As
 //                            (`viewer-as`) pressed through accessibility and its item ITEM pressed
 //                            in the menu it shows, as VoiceOver or a click does (FR6 slice 3)
+//   popout-share             the first pop-out's Share, as its bar's button sends it (the core's
+//                            `value.share` for the person, B186), where accessibility can't reach the
+//                            SwiftUI bar (a locked screen)
 //   open:PATH                open PATH as the Finder and Open Recent do
 //   dock-reopen              what a click on the Dock icon does with no window showing
 
@@ -146,6 +149,10 @@ enum PersonSteps {
             }
             await onRunLoop { b.performClick(nil) }
             return ["ok": true]
+        case "popout-share":
+            guard let c = w.popouts?.open.values.min(by: { $0.popout.id < $1.popout.id }) else { return ["ok": false, "error": "no pop-out open"] }
+            await c.popout.takeOut("value.share")
+            return ["ok": true, "popout": .uint(c.popout.id)]
         case "panel-cancel":
             // the save or open panel cancelled from inside the app, when accessibility can't
             // press its Cancel (the screen locked): never left open, never Save or Open

@@ -147,3 +147,16 @@ fn pin_as_a_and_b_compare_the_pop_outs_value() {
     click(&mut h, popouts::PIN_B);
     assert_eq!(pinned(&h, WatchRole::PinB), popped);
 }
+
+/// B186, the core's part, in a shell that shares: a value's Share names the pop-out it was
+/// pressed in, so the picker opens on that window.
+#[test]
+fn a_value_share_names_its_pop_out() {
+    let (mut h, _, id) = rig();
+    h.state_mut().doc.share = true;
+    let ctx = h.ctx.clone();
+    let r = h.state_mut().control_now(&ctx, "ui.invoke", &json!({"command": "value.share", "params": {"popout": id}}));
+    assert_eq!(r["ok"], json!(true), "{r}");
+    let ask = h.state().doc.asks.first(plumcraft_editor_core::asks::Kind::Share).cloned().expect("the share ask");
+    assert_eq!(ask.params["popout"], json!(id), "the pop-out it was pressed in");
+}
