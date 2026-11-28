@@ -25,8 +25,9 @@
 // TARGET is `node=ID` (a face's centre), `head=ID` (its header), `out=ID.K` and `in=ID.K` (its
 // K-th output or input pin), `wire=ID` (a point on the wire), `at=X,Y` (graph units) or
 // `rel=DX,DY` (view points from the press, or from the view's centre with no press), `row=ID.K`
-// (the K-th input row's widget), `browse=ID.K` (a path row's Browse button, B133) or `more=ID` (its
-// more-button).
+// (the K-th input row's widget), `browse=ID.K` (a path row's Browse button, B133), `more=ID` (its
+// more-button), `save=ID` (a result's Save Result… line) or `share=ID` (a Share Result's Share
+// Result… line, FR9).
 
 import CoreGraphics
 import Foundation
@@ -158,6 +159,10 @@ public struct CanvasSteps {
         case "save":
             // the footer's Save Result… line, where the canvas measured it
             let r = try? await canvas.link.locate(["node": .string(v), "part": "save"])
+            return r.map { view($0.at) }
+        case "share":
+            // a Share Result's Share Result… line (FR9), where the canvas measured it
+            let r = try? await canvas.link.locate(["node": .string(v), "part": "share"])
             return r.map { view($0.at) }
         case "out", "in":
             guard let dot = v.lastIndex(of: "."), let i = Int(v[v.index(after: dot)...]) else { return nil }

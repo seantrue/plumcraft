@@ -324,6 +324,8 @@ public enum FaceRenderer {
                 }
                 continue
             case .fields, .save, .editor: ink = C.accent
+            // a Share Result's button (FR9): a link while it can share, dim with its reason when not
+            case .share(_, _, let faded): ink = faded ? C.textFaint : C.accent
             default: break
             }
             if let p = plan.progress {

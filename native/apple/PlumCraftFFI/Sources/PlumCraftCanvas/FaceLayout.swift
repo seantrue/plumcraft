@@ -281,6 +281,7 @@ extension FaceLayout {
                 lines = stage.map { [$0] } ?? []
             case .error(let text, _, _): lines = Self.wrap(text, fonts.small, textW, 3)
             case .save(_, let sheet): lines = [sheet ? "Save Result…   Contact Sheet…" : "Save Result…"]
+            case .share(let label, _, _): lines = [label]
             case .excerpt(let text, _, _):
                 mono = true
                 lines = Self.wrap(text, fonts.mono, textW, 3)

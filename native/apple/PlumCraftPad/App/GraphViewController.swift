@@ -985,8 +985,10 @@ final class GraphViewController: UIViewController, UIAdaptivePresentationControl
                 let saveAt: JSONValue = f.footer.firstIndex(where: { if case .save = $0 { true } else { false } })
                     .flatMap { k in L.footerParts.indices.contains(k) ? L.footerParts[k] : nil }
                     .map { r in pt(CGPoint(x: f.pos.x + r.minX + r.width / 4, y: f.pos.y + r.midY)) } ?? .null
+                // a Share Result's Share Result… line, its middle (FR9)
+                let shareAt: JSONValue = v.canvas.shareRect(face: f.id).map { r in [.double(Double(r.midX)), .double(Double(r.midY))] } ?? .null
                 let box: JSONValue = .array([pt(CGPoint(x: f.pos.x, y: f.pos.y)), pt(CGPoint(x: f.pos.x + L.size.width, y: f.pos.y + L.size.height))])
-                points[f.id] = ["center": pt(c), "out": .array(outs), "in": .array(ins), "more": more, "box": box, "save": saveAt,
+                points[f.id] = ["center": pt(c), "out": .array(outs), "in": .array(ins), "more": more, "box": box, "save": saveAt, "share": shareAt,
                                 "title": pt(CGPoint(x: f.pos.x + L.size.width * 0.4, y: f.pos.y + 14))]
             }
             s["points"] = .object(points)
