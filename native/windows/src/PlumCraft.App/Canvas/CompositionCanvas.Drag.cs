@@ -275,6 +275,9 @@ public sealed partial class CompositionCanvas
 
     // ---------------- lookups for the drag and the editors ----------------
 
+    /// <summary>A face's layout as drawn (face coordinates), for its tooltips (B189).</summary>
+    public FaceLayout? LayoutOf(ulong nid) => faces.TryGetValue(nid, out var e) ? e.Layout : null;
+
     /// <summary>A face's input row's widget, graph units (where its field editor goes).</summary>
     public MRect? RowRect(string face, int row)
     {

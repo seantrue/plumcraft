@@ -213,6 +213,10 @@ public sealed record PaletteItem
     public string? Port { get; init; }
     /// <summary>The engine choosing it starts (N4 slice 1).</summary>
     public string? Starts { get; init; }
+    /// <summary>What the kind does (B189), absent when it has no description.</summary>
+    public string? Description { get; init; }
+    /// <summary>The entry's tooltip: the description and the id (the id alone without one).</summary>
+    public string? Hover { get; init; }
 }
 
 /// <summary>palette.items: what the open palette offers, in category order.</summary>

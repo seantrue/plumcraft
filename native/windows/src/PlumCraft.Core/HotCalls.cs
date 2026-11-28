@@ -8,7 +8,7 @@ namespace PlumCraft.Core;
 public enum HitKind : uint { None = 0, Node = 1, Pin = 2, Wire = 3, Bend = 4, Tag = 5, Frame = 6, Group = 7 }
 
 /// <summary>A face's part (kind node), by plumcraft.h's numbers.</summary>
-public enum NodePart : uint { Body = 1, Header, Title, Chevron, Icon, Menu, Enter, Row, Preview, Footer }
+public enum NodePart : uint { Body = 1, Header, Title, Chevron, Icon, Menu, Enter, Row, Preview, Footer, Info }
 
 /// <summary>plum_drag's kind: what the drag's begin decided it is.</summary>
 public enum DragKind : uint { Move = 1, Wire = 2, Marquee = 3, Bend = 4, Frame = 5, Resize = 6, Group = 7, Scrub = 8 }
@@ -21,7 +21,7 @@ public partial struct PlumHit
     public readonly HitKind? KindOf => Kind <= 7 ? (HitKind)Kind : null;
 
     /// <summary>A face's part, when a face was hit.</summary>
-    public readonly NodePart? PartOf => Kind == 1 && Part is >= 1 and <= 10 ? (NodePart)Part : null;
+    public readonly NodePart? PartOf => Kind == 1 && Part is >= 1 and <= 11 ? (NodePart)Part : null;
 
     /// <summary>A pin's side: true for an output.</summary>
     public readonly bool IsOutput => Kind == 2 && Part == 2;

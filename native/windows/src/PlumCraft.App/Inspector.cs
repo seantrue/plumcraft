@@ -135,6 +135,10 @@ public sealed class Inspector : Grid
         if (p.Help.Length > 0) ToolTipService.SetToolTip(label, p.Help);
         g.Children.Add(label);
         var control = p.Editable ? Editor(p) : Source(p);
+        // B189: the row's help over its value too, every part of every kind of control (a slider and its
+        // field, a combo box, a switch, a swatch, each pick, a text box), not only over its name; a part with
+        // words of its own keeps them
+        GiveHelp(control, p.Editable ? p.Help : (p.Input.Hover ?? p.Help));
         control.VerticalAlignment = VerticalAlignment.Center;
         g.Children.Add(control.At(1));
         var reset = Ui.GlyphButton(Ui.G.Reset, $"Reset to the default: {(p.Default is { } d && d.ValueKind != JsonValueKind.Null ? (d.ValueKind == JsonValueKind.String ? d.GetString() : d.GetRawText()) : "blank")}",
@@ -156,6 +160,26 @@ public sealed class Inspector : Grid
         face.Click += async (_, _) => await Params.ShowOnFaceAsync(r.Key, !p.OnFace);
         g.Children.Add(face.At(3));
         return g;
+    }
+
+    /// <summary>`help` as the tooltip of `e` and of every element inside it that has none of its own (B189); empty
+    /// help is no tooltip.</summary>
+    static void GiveHelp(DependencyObject e, string? help)
+    {
+        if (string.IsNullOrWhiteSpace(help)) return;
+        if (e is FrameworkElement fe && ToolTipService.GetToolTip(fe) is null) ToolTipService.SetToolTip(fe, help);
+        switch (e)
+        {
+            case Panel panel:
+                foreach (var c in panel.Children) GiveHelp(c, help);
+                break;
+            case Border b when b.Child is { } child:
+                GiveHelp(child, help);
+                break;
+            case ContentControl cc when cc.Content is DependencyObject content:
+                GiveHelp(content, help);
+                break;
+        }
     }
 
     /// <summary>Where a value that isn't the node's own comes from: a wire, a bundle, a socket.</summary>

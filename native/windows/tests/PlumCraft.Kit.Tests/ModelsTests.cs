@@ -458,3 +458,21 @@ public class DocumentChanges
         Assert.Null(DocumentState.From(Shell.Decode<Changed>(Jsonv.Parse("""{"doc": 2, "domain": "engine", "gen": 1, "connected": true}"""))));
     }
 }
+
+/// <summary>B189: hover help everywhere: a node's help open (`view.windows.help`), a palette entry's
+/// description and tooltip, a Save Result… line's words, all decoded strictly.</summary>
+public class HoverHelp
+{
+    [Fact]
+    public void TheHelpWindowThePalettesWordsAndTheSaveLinesDecode()
+    {
+        var w = Shell.Decode<DocumentWindows>(Jsonv.Parse("""{"help": "n1", "parameters": "n2"}"""), Shell.Strict);
+        Assert.Equal("n1", w.Help);
+        var p = Shell.Decode<PaletteItems>(Jsonv.Parse("""{"items": [{"kind": "text.upper", "label": "Upper case", "category": "Text", "description": "Makes text upper case.", "hover": "Makes text upper case.\n\ntext.upper"}, {"kind": "bare", "label": "bare", "category": "Other", "hover": "bare"}], "total": 2, "query": ""}"""), Shell.Strict);
+        Assert.Equal("Makes text upper case.", p.Items[0].Description);
+        Assert.Null(p.Items[1].Description);
+        Assert.Equal("bare", p.Items[1].Hover);
+        var f = Shell.Decode<Footer>(Jsonv.Parse("""{"kind": "save", "port": "text", "sheet": false, "hover": "Save this result as a file"}"""), Shell.Strict);
+        Assert.Equal("Save this result as a file", f.Hover);
+    }
+}

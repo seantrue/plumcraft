@@ -112,8 +112,9 @@ public sealed class CanvasView : Grid
         // (B50: slice 2 released capture first, and the loss it raised dropped every mouse click)
         PointerCaptureLost += (s, e) => { if (!releasing) OnCanceled(s, e); };
         PointerExited += (_, _) => { Pointer = null; Canvas.Hover(null); PinTip(null, default); };
-        // a pin's own words on hover (its row's `hover`: "Type: x.ports.tune", 8.4), as a tooltip; the
-        // service would open it over any part of the canvas, so it opens only over a pin
+        // what the part of a face under the pointer is, on hover (B189, FaceTips: a row's caption, value and
+        // pin its row's `hover`, an output its own, the title what the node is, a footer line its own), as a
+        // tooltip; the service would open it over any part of the canvas, so it opens only where there are words
         ToolTipService.SetToolTip(this, pinTip);
         pinTip.Opened += (_, _) => { if (tipText is null) pinTip.IsOpen = false; };
         PointerWheelChanged += OnWheel;
@@ -460,13 +461,17 @@ public sealed class CanvasView : Grid
     DispatcherTimer? tipTimer;
     string? tipText;
 
-    /// <summary>The tooltip of the pin hit at view point `at`: its row's hover, shown after a moment as a
-    /// tooltip is; none off a pin.</summary>
+    /// <summary>The tooltip at view point `at` (B189, FaceTips): the words for the part of the face hit there,
+    /// else, anywhere on a face, the node's error whole; shown after a moment as a tooltip is; none off a face.</summary>
     void PinTip(PlumHit? h, Vector2 at)
     {
         string? text = null;
-        if (h is { Kind: 2 } p && Model.Faces[p.Node]?.Item is { } f)
-            text = p.IsOutput ? f.Outputs.ElementAtOrDefault((int)p.Pin)?.Hover : f.Inputs.ElementAtOrDefault((int)p.Pin)?.Hover;
+        if (h is { Ok: true } p && (p.Kind == 1 || p.Kind == 2) && Model.Faces[p.Node]?.Item is { } f)
+        {
+            var g = Graph(at);
+            if (Canvas.LayoutOf(p.Node) is { } L) text = FaceTips.Tip(f, L, g.X - f.Pos.X, g.Y - f.Pos.Y, p);
+            text ??= f.Footer.FirstOrDefault(x => x.Kind == "error") is { } err ? (string.IsNullOrEmpty(err.Full) ? err.Text : err.Full) : null;
+        }
         if (string.IsNullOrWhiteSpace(text)) text = null;
         if (text == tipText) return;
         tipText = text;
