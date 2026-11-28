@@ -4,6 +4,13 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
+### B189. A parameter row's hover help shows over the field's name only, not over its value
+
+- Reported: 2026-11-28
+- Report: "The hover text only ops over the field name (used to happen over value)" and "COntinue the audit to ensure help is available everywhere it makes sense."
+- Context: seen in an application built on the Mac shell, on PlumCraft 0.8.1, first reported as help missing from one node's parameter row. Not yet known: whether it is the Mac shell only, since when, and whether the face's rows and the parameters panel differ. A read-only audit of where help is shown in each shell is under way.
+- Issue: none
+
 ### B188. The Python SDK's `register` ignores `PLUMCRAFT_ENGINE_FOLDER`
 
 - Reported: 2026-11-28 (the controller proposed recording it; the maintainer answered "bug:")
