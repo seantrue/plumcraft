@@ -238,10 +238,26 @@ pub fn file_bytes(d: &Display, media: &MediaService) -> Result<(Vec<u8>, &'stati
 /// `value.export {popout}`: the value written to a file of its own under the editor's cache, to
 /// share or drag out: `{file, name, bytes}`.
 pub fn export(session: &Session, media: &MediaService, params: &Value) -> Result<Value, String> {
+    export_in(session, media, params, None)
+}
+
+/// As [`export`], into a folder of its own (`<pid>-<id>-s<n>`): a share's copy (B184), which a
+/// cancelled share removes, so it is never another document's pop-out's (their ids repeat) or
+/// another share's.
+pub fn export_for_share(session: &Session, media: &MediaService, params: &Value) -> Result<Value, String> {
+    static SHARES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    export_in(session, media, params, Some(SHARES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))
+}
+
+fn export_in(session: &Session, media: &MediaService, params: &Value, share: Option<u64>) -> Result<Value, String> {
     crate::control::check_fields(params, &["popout"])?;
     let (id, d) = popout_value(session, params)?;
     let (data, ext) = file_bytes(&d, media)?;
-    let dir: PathBuf = session.docs.root.join("export").join(format!("{}-{id}", std::process::id()));
+    let folder = match share {
+        Some(n) => format!("{}-{id}-s{n}", std::process::id()),
+        None => format!("{}-{id}", std::process::id()),
+    };
+    let dir: PathBuf = session.docs.root.join("export").join(folder);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let name = format!("{}.{ext}", file_stem(session, &d));
     let path = dir.join(&name);

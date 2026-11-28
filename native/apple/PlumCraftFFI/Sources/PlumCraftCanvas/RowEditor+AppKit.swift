@@ -9,6 +9,10 @@
 //                                            substitution (values are often code)
 //   several lines                            NSTextView in a scroll view: Return is a new line,
 //                                            ⌘Return commits; Escape, Tab as above
+//   several choices, with choices to pick    a popover from the row with a checkbox a choice (B180:
+//                                            PicksView): each tick is a `row.set` and the popover
+//                                            stays; a click away or Escape closes it. With none to
+//                                            pick (not wired yet) the field above, which says so
 //   a choice                                 NSPopUpButton with the core's choices (a disabled one
 //                                            greyed with its reason): its menu opens at once for a
 //                                            person's click; opened by Tab or a script, it waits for
@@ -26,7 +30,7 @@ import PlumCraftKit
 import PlumCraftModels
 
 @MainActor
-public final class FieldEditorHost: NSObject, FieldEditing, NSTextFieldDelegate, NSTextViewDelegate {
+public final class FieldEditorHost: NSObject, FieldEditing, NSTextFieldDelegate, NSTextViewDelegate, NSPopoverDelegate {
     public unowned let canvasView: CanvasView
     public let editor: RowEditor
     /// The control over the row while an editor is open.
@@ -38,6 +42,9 @@ public final class FieldEditorHost: NSObject, FieldEditing, NSTextFieldDelegate,
     /// A person clicked a row a moment ago: a pop-up's menu or the colour panel may open at once.
     var clickedAt: Date?
     var colorObserver: NSObjectProtocol?
+    /// Several picks' popover and its checkboxes, while open (B180).
+    var picksPopover: NSPopover?
+    public private(set) var picksView: PicksView?
 
     init(canvasView: CanvasView, editor: RowEditor) {
         self.canvasView = canvasView
@@ -69,6 +76,31 @@ public final class FieldEditorHost: NSObject, FieldEditing, NSTextFieldDelegate,
         let w = o.widget
         var made: NSView
         switch o.kind {
+        case .multichoice? where !w.choices.isEmpty:
+            // B180: a checkbox a choice, in a popover pointing at the row (a clear view over it)
+            let picks = PicksView(widget: w)
+            let editor = self.editor
+            picks.onChange = { p in Task { await editor.commit(value: .string(p.joined(separator: ", ")), then: .stay) } }
+            let box = NSView()
+            picks.translatesAutoresizingMaskIntoConstraints = false
+            box.addSubview(picks)
+            NSLayoutConstraint.activate([
+                picks.topAnchor.constraint(equalTo: box.topAnchor, constant: 10),
+                picks.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 12),
+                picks.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -12),
+                picks.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -10),
+            ])
+            let vc = NSViewController()
+            vc.view = box
+            let pop = NSPopover()
+            pop.contentViewController = vc
+            pop.contentSize = NSSize(width: picks.wanted.width + 24, height: picks.wanted.height + 20)
+            pop.behavior = .semitransient
+            pop.animates = false
+            pop.delegate = self
+            picksPopover = pop
+            picksView = picks
+            made = NSView()
         case .choice?:
             let b = NSPopUpButton(frame: .zero, pullsDown: false)
             b.font = font
@@ -121,6 +153,11 @@ public final class FieldEditorHost: NSObject, FieldEditing, NSTextFieldDelegate,
             f.cell?.isScrollable = true
             f.delegate = self
             f.placeholderString = w.blank ? "blank" : nil
+            if let none = w.noChoices {
+                // several picks with nothing to pick from yet (B180): the field says so
+                f.placeholderString = "no choices yet: type them, comma-separated"
+                f.toolTip = none
+            }
             f.setAccessibilityLabel(o.label)
             made = f
         }
@@ -143,7 +180,9 @@ public final class FieldEditorHost: NSObject, FieldEditing, NSTextFieldDelegate,
         control = made
         finishing = false
         openedText = currentText()
-        if let s = scroll, let t = s.documentView as? NSTextView {
+        if let pop = picksPopover {
+            pop.show(relativeTo: made.bounds, of: made, preferredEdge: .maxY)
+        } else if let s = scroll, let t = s.documentView as? NSTextView {
             canvasView.window?.makeFirstResponder(t)
             t.selectAll(nil)
         } else {
@@ -200,6 +239,11 @@ public final class FieldEditorHost: NSObject, FieldEditing, NSTextFieldDelegate,
     func remove() {
         if let o = colorObserver { NotificationCenter.default.removeObserver(o) }
         colorObserver = nil
+        if let pop = picksPopover {
+            picksPopover = nil
+            picksView = nil
+            pop.close()
+        }
         guard let c = control else { return }
         control = nil
         scroll = nil
@@ -262,6 +306,21 @@ public final class FieldEditorHost: NSObject, FieldEditing, NSTextFieldDelegate,
         b.selectItem(at: k)
         picked(b)
     }
+
+    /// The picks' popover closed (a click away, Escape): the editor closes; every tick was set.
+    public func popoverDidClose(_ n: Notification) {
+        guard picksPopover != nil else { return }
+        picksPopover = nil
+        picksView = nil
+        finishing = true
+        Task { await editor.close() }
+    }
+
+    /// Tick or untick a choice in the open picks, as a click would (scripts).
+    public func tick(_ label: String, on: Bool) { picksView?.tick(label, on: on) }
+
+    /// The open picks' checkboxes (scripts): nil when none are open.
+    public var picksShown: [(label: String, on: Bool, enabled: Bool)]? { picksView?.shown }
 
     @objc func toggled(_ b: NSButton) {
         finishing = true

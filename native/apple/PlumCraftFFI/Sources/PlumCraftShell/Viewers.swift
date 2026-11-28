@@ -271,6 +271,10 @@ public struct ViewerBar: SwiftUI.View {
                 .labelStyle(.iconOnly).help("Copy the value").accessibilityIdentifier("viewer-copy")
             Button { Task { await p.takeOut("value.share") } } label: { Label("Share…", systemImage: "square.and.arrow.up") }
                 .labelStyle(.iconOnly).help("Share the value").accessibilityIdentifier("viewer-share")
+                #if os(macOS)
+                // B186: where the button is, for the share picker to open by it
+                .background(ShareAnchor.Marker(popout: p.id))
+                #endif
             Button { Task { await p.takeOut("value.saveAs") } } label: { Label("Save As…", systemImage: "square.and.arrow.down") }
                 .labelStyle(.iconOnly).help("Save the value to a file").accessibilityIdentifier("viewer-save")
     }
@@ -2094,3 +2098,39 @@ struct SelectedOnlyButton: SwiftUI.View {
         Task { await p.command("viewer.table", ["selectedOnly": .bool(v)]) }
     }
 }
+
+#if os(macOS)
+import AppKit
+
+/// Where each pop-out's Share button is (B186): the Mac's share picker opens by the button it
+/// was pressed with, on that pop-out's window, not on the graph's. A clear view behind the
+/// button, kept by pop-out id while it is on screen.
+@MainActor
+public enum ShareAnchor {
+    private final class Box { weak var view: NSView? }
+    private static var views: [UInt64: Box] = [:]
+
+    /// The Share button's view for pop-out `id`, while it is in a window.
+    public static func view(popout id: UInt64) -> NSView? {
+        guard let v = views[id]?.view, v.window != nil else { return nil }
+        return v
+    }
+
+    struct Marker: NSViewRepresentable {
+        let popout: UInt64
+        func makeNSView(context: Context) -> NSView {
+            let v = NSView()
+            ShareAnchor.keep(v, popout)
+            return v
+        }
+        func updateNSView(_ v: NSView, context: Context) { ShareAnchor.keep(v, popout) }
+    }
+
+    static func keep(_ v: NSView, _ id: UInt64) {
+        let b = Box()
+        b.view = v
+        views[id] = b
+        views = views.filter { $0.value.view != nil }
+    }
+}
+#endif

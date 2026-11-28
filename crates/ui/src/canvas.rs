@@ -1188,7 +1188,32 @@ impl<'a> NodeViewer<'a> {
                     self.input_menu(&r, &at, port);
                     let key = (node_id.clone(), row.key.clone());
                     let start = ui.cursor().min;
-                    if let Some(value) = widgets::port_widget(ui, port, &key, &current, self.edits, blank) {
+                    // several picks (B180): the core's choices (its own, or the input it is
+                    // wired into) as checkboxes in a dropdown; none yet: the text, and why
+                    let picks = face.widget.as_ref().filter(|w| w.kind == "multichoice");
+                    let set = match picks {
+                        Some(w) if !w.choices.is_empty() => {
+                            let choices: Vec<Value> = w.choices.iter().map(|c| c.value.clone()).collect();
+                            let mut from = port.clone();
+                            from.disabled_choices = Some(
+                                w.choices
+                                    .iter()
+                                    .filter_map(|c| c.disabled.clone().map(|d| (c.value.as_str().map_or_else(|| c.value.to_string(), str::to_owned), d)))
+                                    .collect(),
+                            );
+                            let id = egui::Id::new(("plumcraft-face-picks", &node_id, &row.key));
+                            crate::param_widgets::multichoice_face(ui, id, self.tokens, &from, &choices, &current, "None picked: every choice")
+                        }
+                        Some(w) => {
+                            let typed = widgets::port_widget(ui, port, &key, &current, self.edits, blank);
+                            if let Some(words) = &w.no_choices {
+                                ui.label(egui::RichText::new("no choices yet").small().color(self.tokens.text_dim)).on_hover_text(words);
+                            }
+                            typed
+                        }
+                        None => widgets::port_widget(ui, port, &key, &current, self.edits, blank),
+                    };
+                    if let Some(value) = set {
                         self.actions.push(("node.set", json!({"node": node_id, "port": row.key, "value": value})));
                     }
                     self.field_rects.push(Rect::from_min_max(start, ui.min_rect().max));

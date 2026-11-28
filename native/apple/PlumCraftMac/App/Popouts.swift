@@ -161,6 +161,12 @@ final class PopoutWindowController: NSWindowController, NSWindowDelegate {
         window?.close()
     }
 
+    /// The pop-out in front: the menu bar is its document's (B186: File › Share… from a pop-out
+    /// shares, and opens by, the graph it belongs to, not the last graph window in front).
+    func windowDidBecomeKey(_ n: Notification) {
+        MenuBar.shared.show(popout.model)
+    }
+
     func windowWillClose(_ n: Notification) {
         if !closingFromCore {
             // the person closed it: the core's pop-out goes too

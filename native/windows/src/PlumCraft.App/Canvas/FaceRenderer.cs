@@ -233,6 +233,22 @@ public static class FaceRenderer
                 ds.DrawLine(c + new Vector2(-3, -1.5f), c + new Vector2(0, 1.5f), C.TextDim, 1.2f);
                 ds.DrawLine(c + new Vector2(0, 1.5f), c + new Vector2(3, -1.5f), C.TextDim, 1.2f);
                 break;
+            case WidgetWord.Multichoice:
+                {
+                    // several picks (B180): what is picked, a chevron when there are choices to tick; nothing
+                    // picked says what that means, and nothing to pick from says so (as the Apple faces)
+                    var picked = w.Picks;
+                    var shown = picked.Count > 0 ? string.Join(", ", picked) : w.Choices.Count > 0 ? "none picked: every choice" : w.NoChoices is null ? "" : "no choices yet";
+                    var room = w.Choices.Count > 0 ? rect.Width - 20 : rect.Width - 10;
+                    T.Draw(ds, shown, TextStyle.Small, picked.Count > 0 ? ink : C.TextFaint, new WRect(rect.X + 6, rect.Y, Math.Max(room, 1), rect.Height));
+                    if (w.Choices.Count > 0)
+                    {
+                        var m = new Vector2((float)(rect.X + rect.Width) - 8, (float)(rect.Y + rect.Height / 2));
+                        ds.DrawLine(m + new Vector2(-3, -1.5f), m + new Vector2(0, 1.5f), C.TextDim, 1.2f);
+                        ds.DrawLine(m + new Vector2(0, 1.5f), m + new Vector2(3, -1.5f), C.TextDim, 1.2f);
+                    }
+                    break;
+                }
             case WidgetWord.Multiline:
                 var lines = value.Split('\n').SelectMany(l => { var x = T.Wrap(l, TextStyle.Mono, (float)rect.Width - 10, 3); return x.Count == 0 ? [""] : x; }).Take(3).ToList();
                 for (int i = 0; i < lines.Count; i++) T.Draw(ds, lines[i], TextStyle.Mono, ink, new WRect(rect.X + 5, rect.Y + 2 + i * 14, rect.Width - 10, 14));

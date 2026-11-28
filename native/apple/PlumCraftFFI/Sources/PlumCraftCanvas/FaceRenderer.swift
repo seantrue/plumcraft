@@ -273,6 +273,18 @@ public enum FaceRenderer {
                 let c = CGPoint(x: rect.maxX - 8, y: rect.midY)
                 ctx.move(to: CGPoint(x: c.x - 3, y: c.y - 1.5)); ctx.addLine(to: CGPoint(x: c.x, y: c.y + 1.5)); ctx.addLine(to: CGPoint(x: c.x + 3, y: c.y - 1.5))
                 ctx.setStrokeColor(C.textDim); ctx.setLineWidth(1.2); ctx.strokePath()
+            case .multichoice?:
+                // several picks (B180): what is picked, a chevron when there are choices to tick;
+                // nothing picked says what that means, and nothing to pick from says so
+                let picked = w.picks
+                let shown = picked.isEmpty ? (w.choices.isEmpty ? (w.noChoices == nil ? "" : "no choices yet") : "none picked: every choice") : picked.joined(separator: ", ")
+                let room = w.choices.isEmpty ? rect.width - 10 : rect.width - 20
+                text(shown, F.small, picked.isEmpty ? C.textFaint : ink, x: rect.minX + 6, baseline: rect.midY + 4, max: room, in: ctx)
+                if !w.choices.isEmpty {
+                    let c = CGPoint(x: rect.maxX - 8, y: rect.midY)
+                    ctx.move(to: CGPoint(x: c.x - 3, y: c.y - 1.5)); ctx.addLine(to: CGPoint(x: c.x, y: c.y + 1.5)); ctx.addLine(to: CGPoint(x: c.x + 3, y: c.y - 1.5))
+                    ctx.setStrokeColor(C.textDim); ctx.setLineWidth(1.2); ctx.strokePath()
+                }
             case .multiline?:
                 // its own lines kept, each wrapped, three at most
                 let lines = value.split(separator: "\n", omittingEmptySubsequences: false).flatMap { l -> [String] in
