@@ -1363,7 +1363,7 @@ impl<'a> NodeViewer<'a> {
             }
             // A result that has run: save it; a list of them also as one
             // labelled contact sheet.
-            Footer::Save { port, sheet } => {
+            Footer::Save { port, sheet, .. } => {
                 ui.horizontal(|ui| {
                     if ui.small_button(SAVE_RESULT).on_hover_text(SAVE_HELP).clicked() {
                         self.actions.push(save_action(&node.id, port, false));

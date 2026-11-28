@@ -83,6 +83,8 @@ pub struct PartsReport {
     pub menu: Option<[f64; 4]>,
     pub enter: Option<[f64; 4]>,
     pub preview: Option<[f64; 4]>,
+    /// The info button, where a shell draws one (the iPad's, B189): a tap is `node.help`.
+    pub info: Option<[f64; 4]>,
     pub footer: Option<Vec<Option<[f64; 4]>>>,
 }
 

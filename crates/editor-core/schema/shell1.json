@@ -756,6 +756,10 @@
         {
           "description": "Save Result… (and Contact Sheet… with `sheet`): `run.save {node, port, sheet, ask: true}`.",
           "properties": {
+            "hover": {
+              "description": "What the line does (B189): the Save Result… help, and Contact Sheet…'s with `sheet`.",
+              "type": "string"
+            },
             "kind": {
               "const": "save",
               "type": "string"
@@ -770,7 +774,8 @@
           "required": [
             "kind",
             "port",
-            "sheet"
+            "sheet",
+            "hover"
           ],
           "type": "object"
         },
@@ -2154,6 +2159,19 @@
             "null"
           ]
         },
+        "info": {
+          "description": "The info button, where a shell draws one (the iPad's, B189): a tap is `node.help`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "menu": {
           "items": {
             "format": "double",
@@ -3214,6 +3232,13 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "help": {
+          "description": "The node whose help is shown (`node.help`, B189): a native shell shows `help.get` in a\npopover or window of its own, and closes it with `node.help {}`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "messages": {
           "description": "The Messages window is open (`view.messages`, N4 slice 5): a native shell shows the\nstatus bar's messages in full (`messages.get`) in a window or sheet of its own, and closes it\nwith `view.messages {open: false}`.",

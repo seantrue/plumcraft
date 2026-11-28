@@ -756,7 +756,13 @@ fn node_items(session: &Session, facts: &Facts) -> Vec<Item> {
     };
     params.shortcut = Some(Shortcut::primary("I"));
     params.hover = Some("Every input of the node, shown on its face or not".into());
-    vec![Item::submenu("node.add", "Add", add), search, params]
+    // Node › Node Help… (B189): the node's description and every port's help
+    let mut help = match facts.selected.as_slice() {
+        [one] if facts.selected_groups.is_empty() => Item::run("node.help", "Node Help…", json!({"node": one})),
+        _ => Item::new("node.help", "Node Help…", Some("node.help"), None).disabled(Some("select one node to read its help".into())),
+    };
+    help.hover = Some("What the node does and what each of its inputs and outputs is for".into());
+    vec![Item::submenu("node.add", "Add", add), search, params, help]
 }
 
 /// Nested menus of node types by category path, under a menu per engine first when several
@@ -1077,7 +1083,10 @@ fn node_menu(parts: &Parts<'_>, facts: &Facts, id: &NodeId) -> Vec<Item> {
     let catalog = parts.catalog;
     let Some(node) = graph.node(id) else { return Vec::new() };
     let def = catalog.node(&node.kind);
-    let mut out = vec![Item::run("node.parameters", "Edit Parameters…", json!({"node": id})).hover("Every input of this node in a window of its own")];
+    let mut out = vec![
+        Item::run("node.parameters", "Edit Parameters…", json!({"node": id})).hover("Every input of this node in a window of its own"),
+        Item::run("node.help", "Node Help…", json!({"node": id})).hover("What this node does and what each of its inputs and outputs is for"),
+    ];
     // the application's editor, while the value it edits isn't on a wire
     if let Some(d) = def
         && let Some(ed) = &d.editor

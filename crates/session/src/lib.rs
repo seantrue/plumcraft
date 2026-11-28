@@ -639,6 +639,7 @@ impl Session {
                     self.views.editors.clear();
                     // and its parameters inspector was on one of its nodes (N4 slice 3)
                     self.views.parameters = None;
+                    self.views.help = None;
                     viewer_cmds::clear(self);
                     doc_edits::clear(self);
                 } else {
@@ -647,6 +648,9 @@ impl Session {
                     viewer_cmds::prune(self);
                     if self.views.parameters.as_ref().is_some_and(|n| self.graph.node(n).is_none()) {
                         self.views.parameters = None;
+                    }
+                    if self.views.help.as_ref().is_some_and(|n| self.graph.node(n).is_none()) {
+                        self.views.help = None;
                     }
                     doc_edits::prune(self);
                 }

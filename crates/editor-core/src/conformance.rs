@@ -148,11 +148,15 @@ impl Half {
 /// `reports` is [`Driver::reports`]; `rows` (N4 slice 2: rows' widgets and the header's parts
 /// are measured, so a tap or a drag can aim at them) a driver the suite gives its measurements
 /// to, or one whose shell reports them (the Apple shells; not the egui editor, whose own widgets
-/// take the clicks on its rows).
+/// take the clicks on its rows); `info` a driver the suite gives its measurements to, or one
+/// whose shell draws a face's info button (B189).
 fn has(d: &dyn Driver, capability: &str) -> bool {
     match capability {
         "reports" => d.reports(),
         "rows" => d.reports() || d.has("rows"),
+        // B189: a face's info button: the suite's measurements carry one, or the shell draws it
+        // (the iPad's)
+        "info" => d.reports() || d.has("info"),
         _ => d.has(capability),
     }
 }
