@@ -229,6 +229,10 @@ final class ParametersViewController: NSViewController, NSTextFieldDelegate {
         label.textColor = r.inactive == nil ? .labelColor : .tertiaryLabelColor
         label.widthAnchor.constraint(equalToConstant: 120).isActive = true
         let control = p.editable ? editor(p) : source(p)
+        // B189: the row's help over its value too, every part of every kind of control (a
+        // slider and its field, a pop-up, a switch, a colour well, each pick, a text view), not
+        // only over its name; a part with words of its own keeps them
+        Self.giveHelp(control, p.editable ? p.help : (r.hover ?? p.help))
         control.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let face = NSButton(image: NSImage(systemSymbolName: p.onFace ? "eye" : "eye.slash", accessibilityDescription: p.onFace ? "Shown on the face" : "Hidden from the face") ?? NSImage(),
                             target: nil, action: nil)
@@ -255,6 +259,14 @@ final class ParametersViewController: NSViewController, NSTextFieldDelegate {
         h.widthAnchor.constraint(equalToConstant: 408).isActive = true
         h.setAccessibilityIdentifier("param.\(r.key)")
         return h
+    }
+
+    /// `help` as the tooltip of `v` and of every view inside it that has none of its own; empty
+    /// help is no tooltip (B189).
+    static func giveHelp(_ v: NSView, _ help: String?) {
+        guard let help, !help.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if v.toolTip == nil { v.toolTip = help }
+        for sub in v.subviews { giveHelp(sub, help) }
     }
 
     /// Where a value that isn't the node's own comes from: a wire, a bundle, a socket.

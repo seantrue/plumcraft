@@ -221,6 +221,10 @@ public struct PaletteItem: Codable, Hashable, Sendable, Identifiable {
     /// The engine choosing it starts (its kinds aren't in the catalogue until it is up; the add
     /// waits for it, N4 slice 1).
     public var starts: String?
+    /// What the kind does (B189), absent when it has no description.
+    public var description: String?
+    /// The entry's tooltip: the description and the id (the id alone without one).
+    public var hover: String?
     public var id: String { kind }
 }
 
@@ -869,5 +873,34 @@ public struct ParametersReply: Codable, Hashable, Sendable {
         public var `default`: JSONValue?
         public var reset: Bool
         public var help: String
+    }
+}
+
+/// `help.get` (B189, `node.help`): what a node does and what each of its ports is for, the
+/// iPad's info button's popover and Node Help… on the Mac.
+public struct NodeHelp: Codable, Hashable, Sendable {
+    public var node: String
+    public var title: String
+    public var open: Bool
+    public var about: About
+    public var inputs: [Port]
+    public var outputs: [Port]
+
+    public struct Port: Codable, Hashable, Sendable, Identifiable {
+        public var key: String
+        public var label: String
+        public var help: String
+        public var id: String { key }
+    }
+
+    /// The whole of it as plain text, a block per part (a Mac popover's, a test's).
+    public var text: String {
+        var parts: [String] = [about.name]
+        if !about.description.isEmpty { parts.append(about.description) }
+        if let f = about.family, !f.isEmpty { parts.append(f) }
+        for (title, ports) in [("Inputs", inputs), ("Outputs", outputs)] where !ports.isEmpty {
+            parts.append(title.uppercased() + "\n" + ports.map { "\($0.label): \($0.help)" }.joined(separator: "\n\n"))
+        }
+        return parts.joined(separator: "\n\n")
     }
 }

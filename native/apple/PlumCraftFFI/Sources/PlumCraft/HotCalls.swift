@@ -29,7 +29,7 @@ public struct HotHit: Sendable, Equatable {
 
     /// A face's part (kind node), by plumcraft.h's numbers.
     public enum NodePart: UInt32, Sendable {
-        case body = 1, header, title, chevron, icon, menu, enter, row, preview, footer
+        case body = 1, header, title, chevron, icon, menu, enter, row, preview, footer, info
     }
 
     public let status: Int32

@@ -412,6 +412,11 @@ public final class DocumentModel {
         try await core.request(ParametersReply.self, "parameters.get", ["node": .string(node)], doc: requestDoc)
     }
 
+    /// `help.get {node}` (B189): what a node does and what each of its ports is for.
+    public func help(node: String) async throws -> NodeHelp {
+        try await core.request(NodeHelp.self, "help.get", ["node": .string(node)], doc: requestDoc)
+    }
+
     /// `popout.get {id}` (N4 slice 3): a pop-out's value and its viewer's state.
     public func popout(id: UInt64) async throws -> PopoutValue {
         try await core.request(PopoutValue.self, "popout.get", ["id": .uint(id)], doc: requestDoc)

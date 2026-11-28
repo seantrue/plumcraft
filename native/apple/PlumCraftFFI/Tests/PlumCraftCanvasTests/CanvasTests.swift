@@ -272,6 +272,64 @@ func add(_ model: DocumentModel, _ kind: String, _ x: Double, _ y: Double) async
         #expect(h.kind == .pin && h.isOutput)
     }
 
+    /// B189: a pointer resting on a row's caption shows the row's help (the core hits a caption
+    /// as the face's body), on its value and pin the same, on an output its own, on the title what
+    /// the node is; and a tap or a drag on the caption does what it did: it selects the node or
+    /// moves it, never edits the row.
+    @Test func hoverTipsFollowTheFaceAndTheCaptionStillMovesTheNode() async throws {
+        let (core, model, canvas) = try await canvasOnCore("canvas-tips")
+        defer { core.close() }
+        let a = try await add(model, "text.widgets", 0, 0)
+        #expect(await settled(model, canvas, faces: 1))
+        let link = CanvasLink(model: model)
+        let nid = try #require(canvas.nid(of: a))
+        let L = try #require(canvas.faceLayout(nid: nid))
+        let f = try #require(model.faces[nid]?.item)
+        let k = try #require(L.widgets.firstIndex { $0 != nil })
+        let words = try #require(f.inputs[k].hover)
+        #expect(!words.isEmpty)
+        let row = L.inputRows[k]
+        let caption = CGPoint(x: 16, y: row.midY)
+        func at(_ p: CGPoint) -> Point { Point(f.pos.x + Double(p.x), f.pos.y + Double(p.y)) }
+        let h = link.hit(at(caption), slop: 1)
+        #expect(h.ok && h.kind == .node && h.part == HotHit.NodePart.body.rawValue, "a caption is the face's body to the core")
+        #expect(FaceTips.tip(f, L, at: caption, hit: h) == words, "the caption shows the row's help")
+        let w = try #require(L.widgets[k])
+        let value = CGPoint(x: w.midX, y: w.midY)
+        #expect(FaceTips.tip(f, L, at: value, hit: link.hit(at(value), slop: 1)) == words, "the value the same")
+        let pin = CGPoint(x: 0, y: L.inputPins[k])
+        let ph = link.hit(at(pin), slop: 3)
+        #expect(ph.kind == .pin && FaceTips.tip(f, L, at: pin, hit: ph) == words, "the pin the same")
+        if let o = L.outputRows.first, let out = f.outputs.first {
+            let p = CGPoint(x: o.midX, y: o.midY)
+            #expect(FaceTips.tip(f, L, at: p, hit: link.hit(at(p), slop: 1)) == out.hover, "an output its own")
+            let op = CGPoint(x: L.size.width, y: L.outputPins[0])
+            let oh = link.hit(at(op), slop: 3)
+            #expect(oh.kind == .pin && oh.isOutput && FaceTips.tip(f, L, at: op, hit: oh) == out.hover, "an output pin its own")
+        }
+        let t = try #require(L.parts["title"])
+        let title = CGPoint(x: (t.x0 + t.x1) / 2, y: (t.y0 + t.y1) / 2)
+        let about = try #require(FaceTips.tip(f, L, at: title))
+        #expect(about.hasPrefix(f.header.about.name) && about.contains(f.header.about.description), "\(about)")
+        // a tap on the caption selects the node and edits nothing
+        let tap = try await link.tap(at(caption), slop: 1)
+        #expect(!tap.commands.contains { $0.command == "row.edit" }, "\(tap.commands)")
+        #expect(await until { model.selection.nodes.contains(a) })
+        // a drag from the caption moves the node, as before
+        let start = f.pos
+        try await link.dragBegin(at(caption), slop: 1)
+        _ = link.dragMove(at(CGPoint(x: caption.x + 60, y: caption.y + 40)), slop: 1)
+        try await link.dragEnd(at(CGPoint(x: caption.x + 60, y: caption.y + 40)), slop: 1)
+        #expect(await until { (model.faces[nid]?.item.pos).map { abs($0.x - start.x - 60) < 0.5 && abs($0.y - start.y - 40) < 0.5 } ?? false },
+                "moved: \(String(describing: model.faces[nid]?.item.pos))")
+        // the iPad's info button: a part of its own, its tooltip what the node is; none on a group
+        let I = FaceLayout.make(f, info: true)
+        let info = try #require(I.info)
+        #expect(I.parts["info"] != nil && I.info!.maxX <= I.more!.minX && I.size.width >= L.size.width)
+        #expect(FaceTips.tip(f, I, at: CGPoint(x: info.midX, y: info.midY)) == about)
+        #expect(FaceLayout.make(f, info: false).info == nil)
+    }
+
     @Test func oneNodesChangeRedrawsOneFace() async throws {
         let (core, model, canvas) = try await canvasOnCore("canvas-one")
         defer { core.close() }

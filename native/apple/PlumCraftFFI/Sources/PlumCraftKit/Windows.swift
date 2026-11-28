@@ -61,6 +61,56 @@ public final class NameEditor {
     }
 }
 
+/// A node's help over the core (B189: `node.help` opens it, the scene's `view.windows.help` says
+/// which node, `help.get` gives the words): the iPad's info button's popover, Node Help… on the
+/// Mac. The words are the core's; a shell lays them out.
+@MainActor
+public final class NodeHelpModel {
+    public let model: DocumentModel
+    /// The node it is open on (the core's `view.windows.help`).
+    public private(set) var node: String?
+    public private(set) var help: NodeHelp?
+    public private(set) var error: String?
+    /// The node opened or changed (nil: closed), its help read.
+    public var onChange: ((NodeHelp?) -> Void)?
+
+    public init(model: DocumentModel) { self.model = model }
+
+    /// The windows changed: open, move to another node, or close.
+    public func follow(_ w: Windows) {
+        guard w.help != node else { return }
+        node = w.help
+        help = nil
+        guard let n = node else {
+            onChange?(nil)
+            return
+        }
+        Task {
+            do {
+                let h = try await model.help(node: n)
+                if node == n {
+                    help = h
+                    error = nil
+                    onChange?(h)
+                }
+            } catch {
+                self.error = "\(error)"
+            }
+        }
+    }
+
+    /// Open it on `node` (the info button, Node Help…): the core's command.
+    public func open(_ node: String) async {
+        _ = try? await model.run("node.help", ["node": .string(node)])
+    }
+
+    /// The person closed it: the core's window goes too.
+    public func close() async {
+        guard node != nil else { return }
+        _ = try? await model.run("node.help", [:])
+    }
+}
+
 /// The parameters inspector over the core (`node.parameters`, `parameters.get`, `row.set`,
 /// `node.face`): every input of one node, shown on its face or not.
 @MainActor

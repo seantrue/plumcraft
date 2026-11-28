@@ -102,6 +102,8 @@ public enum Conformance {
         case "reports": d.reports || d.has("reports")
         // rows' widgets and header parts measured (N4 slice 2): reported by the suite, or by the app
         case "rows": d.reports || d.has("rows")
+        // a face's info button (B189): in the suite's measurements, or drawn by the shell (the iPad)
+        case "info": d.reports || d.has("info")
         default: d.has(capability)
         }
     }
