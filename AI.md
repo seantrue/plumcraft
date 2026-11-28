@@ -20,6 +20,16 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-11-28 — Release 0.8.1 prepared (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
+
+**What the maintainer said.** The decision `5B`: bump to 0.8.1, merge the dev branch to `main`, tag, build from `main`; and, asked about the crates, "Publish crates (Recommended)".
+
+**What the AI did.** On `release/0.8.1` from the dev branch: bumped the workspace version, the 22 exact pins, `crates/array` and `crates/engine`'s own versions, the Python text twin and its golden schema to 0.8.1, and the Apple apps' local-build label (`Version.xcconfig`, which had stayed at 0.7.0 through 0.8.0); refreshed `Cargo.lock` with `cargo update --workspace` (only the workspace's own 27 entries changed); remade the acknowledgements (the list differs only by the version); turned `## Unreleased` into `## 0.8.1 (2026-11-28)`, adding B180, B186, the B184 cancelled-share fix, B177 and B179, marking the Windows parts not built, and placing the already-released Python SDK 0.3.1. The Python SDK's version is unchanged. ~25 lines of changelog; the rest is version strings.
+
+**Verification.** On the Mac: fmt clean; tier 1 (the whole workspace, since the root manifest changed) 1,805 of 1,808, the three known failures (`pack_wordcraft`, `params_coverage hidden_params_match_the_baseline`, `engine_kittest::reload_offers_a_manifest_installed_while_running`); Python 372 passed, 2 skipped, ruff clean; the schema test passed with no regeneration. `cargo publish --workspace --dry-run`: all 24 crates packaged, each built from its packaged files, every upload aborted by the dry run, no warnings; `plumcraft-audio`, `plumcraft-ffi` and `plumcraft-ports` are `publish = false`. Not run: the Linux gate, the native builds.
+
+**Defects.** The changelog's patch claim was checked by reading the diff from `plumcraft-v0.8.0` for public items, not by a tool: two small breaks were found and listed (`plumcraft_editor_core::scene::Widget` gained the public field `no_choices` and is not `#[non_exhaustive]`; `plumcraft_ui::params_view::fed_choices`, public, was removed for `fed_port`), both from the B180 fix. The `Unreleased` entry for B185 named Windows without saying it was never built; it says so now. The known `engine_kittest` failure reads the real user configuration folder, which a test should not.
+
 ### 2026-11-28 — B180 and B186 fixed, B184 launched on the Mac, before the installers (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 The maintainer, asked which open bugs to fix before new installers (note 24 section 24, card 6): "Fix 184,186,180". One commit per bug on `fix/b180-b186-b184`, not pushed.
