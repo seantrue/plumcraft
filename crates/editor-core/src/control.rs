@@ -305,9 +305,10 @@ pub fn gesture<S: Shell>(s: &mut S, params: &Value) -> Value {
 
 /// A command that asks first, so it is invoked (as `ui.invoke` does) wherever it comes from: a
 /// gesture, `command.run`, a menu item run as it is. The result node's Save Result…
-/// (`run.save {ask: true}`) and a path row's Browse (`row.browse`, B133).
+/// (`run.save {ask: true}`), a Share Result's Share Result… (`node.share {ask: true}`, FR9) and a
+/// path row's Browse (`row.browse`, B133).
 pub fn asks_first(command: &str, p: &Value) -> bool {
-    (command == "run.save" && p.get("ask").and_then(Value::as_bool) == Some(true)) || command == "row.browse"
+    (matches!(command, "run.save" | "node.share") && p.get("ask").and_then(Value::as_bool) == Some(true)) || command == "row.browse"
 }
 
 /// A method this shell has nothing to answer with.

@@ -16,7 +16,8 @@
 //                            the canvas drawn into its place
 //   share                    NSSharingServicePicker with the file: a value's (the core's
 //                            `value.share`, its `popout`) by the Share button of the pop-out it
-//                            was pressed in, on that window (B186); the graph's (File › Share…,
+//                            was pressed in, on that window (B186); a Share Result's (`node.share`,
+//                            its `node`, FR9) by its Share Result… line; the graph's (File › Share…,
 //                            `graph.share`, N4 slice 3) under its window's toolbar. Answered when
 //                            a service is picked, cancelled when the picker closes without one;
 //                            closed when the core ends the ask first (B184)
@@ -366,7 +367,9 @@ final class AskPresenter {
         guard let path = a.params["file"].string, let (view, r) = shareAnchor(a) else {
             return answer(a, ["error": "nothing to share"])
         }
-        let picker = NSSharingServicePicker(items: [URL(fileURLWithPath: path)])
+        // a Share Result's list shares every item (FR9: `files`); else the one file
+        let files = (a.params["files"].array ?? []).compactMap(\.string)
+        let picker = NSSharingServicePicker(items: (files.isEmpty ? [path] : files).map { URL(fileURLWithPath: $0) })
         let d = ShareDelegate { [weak self] chosen in
             guard let self else { return }
             let pending = sharePicker?.ask == a.ask
@@ -381,15 +384,21 @@ final class AskPresenter {
         picker.delegate = d
         sharePicker = (a.ask, picker)
         Status.shared.set("sharing", ["ask": .uint(a.ask), "window": .int(Int64(view.window?.windowNumber ?? 0)),
-                                       "popout": a.params["popout"], "byButton": .bool(r == view.bounds)])
+                                       "popout": a.params["popout"], "node": a.params["node"],
+                                       "byButton": .bool(r == view.bounds || (a.params["node"].string != nil && view === canvas)),
+                                       "anchor": [.double(r.minX), .double(r.minY), .double(r.width), .double(r.height)],
+                                       "file": .string(URL(fileURLWithPath: path).lastPathComponent)])
         picker.show(relativeTo: r, of: view, preferredEdge: .minY)
     }
 
     /// Where the share picker opens (B186): a value's by the Share button of the pop-out it was
-    /// pressed in (else that pop-out's window, top right), the graph's under this document's
-    /// toolbar, top right.
+    /// pressed in (else that pop-out's window, top right), a Share Result's by its Share Result…
+    /// line on the canvas (FR9), the graph's under this document's toolbar, top right.
     private func shareAnchor(_ a: Ask) -> (NSView, NSRect)? {
         let topRight = { (c: NSView) in (c, NSRect(x: c.bounds.maxX - 60, y: c.bounds.maxY - 4, width: 1, height: 1)) }
+        if let node = a.params["node"].string, let c = canvas, let r = c.canvas.shareRect(face: node), c.bounds.intersects(r) {
+            return (c, r)
+        }
         if let id = a.params["popout"].uint64 {
             if let b = ShareAnchor.view(popout: id) { return (b, b.bounds) }
             if let c = NSApp.windows.first(where: { $0.identifier?.rawValue == "core-popout:\(id)" })?.contentView { return topRight(c) }

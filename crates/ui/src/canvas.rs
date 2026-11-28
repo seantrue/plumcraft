@@ -302,6 +302,8 @@ pub fn structure(graph: &Graph, catalog: &SchemaReply, focus: Option<&GroupId>) 
         editors: &[],
         view: plumcraft_editor_core::scene::View::default(),
         geometry: None,
+        // the egui editor has no share sheet (FR9: a Share Result warns)
+        share: false,
     })
 }
 
@@ -1211,6 +1213,15 @@ impl<'a> NodeViewer<'a> {
                             }
                             typed
                         }
+                        // choices the core gives a port that has none of its own (FR9: a Share
+                        // Result's formats, Save Result's for the value wired in)
+                        None if let Some(w) =
+                            face.widget.as_ref().filter(|w| w.kind == "choice" && !w.choices.is_empty() && port.choices.as_ref().is_none_or(Vec::is_empty)) =>
+                        {
+                            let mut from = port.clone();
+                            from.choices = Some(w.choices.iter().map(|c| c.value.clone()).collect());
+                            widgets::port_widget(ui, &from, &key, &current, self.edits, blank)
+                        }
                         None => widgets::port_widget(ui, port, &key, &current, self.edits, blank),
                     };
                     if let Some(value) = set {
@@ -1278,7 +1289,11 @@ impl<'a> NodeViewer<'a> {
         let dim = self.tokens.text_dim;
         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
             let mut items = face.footer.iter().peekable();
-            while let Some(item) = items.next_if(|i| matches!(i, Footer::Fields { .. } | Footer::Convert { .. } | Footer::Editor { .. })) {
+            // a Share Result's button and its warning (FR9) come before the run's lines; an error
+            // the run made reads the same, wherever it falls
+            while let Some(item) = items
+                .next_if(|i| matches!(i, Footer::Fields { .. } | Footer::Convert { .. } | Footer::Editor { .. } | Footer::Share { .. } | Footer::Error { .. }))
+            {
                 match item {
                     Footer::Fields { text, hover, all } => {
                         let clicked = ui.small_button(egui::RichText::new(text).color(dim)).on_hover_text(hover).clicked();
@@ -1299,6 +1314,17 @@ impl<'a> NodeViewer<'a> {
                         if clicked {
                             self.actions.push(("node.editor", json!({"node": node.id})));
                         }
+                    }
+                    // FR9: disabled, with the reason, where there is no share sheet (this editor)
+                    Footer::Share { label, hover, faded } => {
+                        let b = ui.add_enabled(!faded, egui::Button::new(label).small());
+                        let b = if *faded { b.on_disabled_hover_text(format!("{hover} (node.share)")) } else { b.on_hover_text(hover) };
+                        if b.clicked() {
+                            self.actions.push(("node.share", json!({"node": node.id, "ask": true})));
+                        }
+                    }
+                    Footer::Error { text, full, paint: p } => {
+                        ui.add(egui::Label::new(egui::RichText::new(text).color(paint(p, self.tokens))).wrap()).on_hover_text(full);
                     }
                     _ => {}
                 }

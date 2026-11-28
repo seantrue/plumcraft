@@ -570,6 +570,12 @@ fn tap(f: &Facts<'_>, snap: &Snapshot, h: &Hit, at: Point, mods: Mods, out: &mut
                         out.push(("run.save", json!({"node": id, "port": port, "sheet": *sheet && right, "ask": true})));
                     }
                 }
+                // a Share Result's Share Result… line shares (FR9), as its menu item does: the
+                // engine writes the file and the share sheet opens on it
+                part::FOOTER if !mods.shift && !mods.primary && group.is_none() && matches!(snap.footer_tap(h.node, h.index), Some((FooterTap::Share, _))) => {
+                    out.push(select(id, mods));
+                    out.push(("node.share", json!({"node": id, "ask": true})));
+                }
                 _ => {
                     out.push(select(id, mods));
                     // a title, a preview or a footer's excerpt watches the node (when it has an

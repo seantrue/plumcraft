@@ -644,6 +644,15 @@ pub enum Footer {
         port: String,
         sheet: bool,
     },
+    /// A Share Result's button (FR9): `node.share {node, ask: true}`, which the core runs on a tap
+    /// of the line. `faded`: it can't share now (no share sheet in this shell, nothing wired in):
+    /// drawn dimmed, and `hover` says why (fields every footer item already has, so a shell that
+    /// doesn't know this kind still reads it).
+    Share {
+        label: String,
+        hover: String,
+        faded: bool,
+    },
     /// The text the node made, a few lines: a tap watches it.
     Excerpt {
         text: String,
@@ -823,6 +832,9 @@ pub struct Inputs<'a> {
     pub view: View,
     /// What the shell measured (N2 slice 3); none: every face its default size.
     pub geometry: Option<&'a crate::geometry::Measured>,
+    /// The shell answers the `share` ask with a share sheet (`platform.share`): a Share Result's
+    /// button works, else it is disabled and the node warns (FR9).
+    pub share: bool,
 }
 
 /// The editors the core itself has (B173): its general mask editor (`mask.stroke`, `node.editorData`)
@@ -1292,6 +1304,9 @@ fn node_face(cx: &Ctx<'_>, id: &NodeId, node: &plumcraft_graph::Node) -> Face {
     if i.graph.is_convert(id) {
         footer.push(Footer::Convert { lines: convert_lines(cx, id) });
     }
+    if node.kind == plumcraft_proto::share::KIND {
+        share_footer(cx, id, &mut footer);
+    }
     if let Some(d) = def
         && let Some(e) = cx.editor(d)
         && let Some(port) = d.editor.as_ref().map(|e| e.port.clone())
@@ -1434,7 +1449,9 @@ fn header(cx: &Ctx<'_>, id: &NodeId, def: Option<&NodeDef>, run: Option<&NodeRun
     let engine = if proxy.is_some() { None } else { def.and_then(|d| engine_mark(cx, id, d)) };
     let ht = || cx.tok("header_text");
     let mut status = Vec::new();
-    if proxy.is_none() && run.is_none_or(NodeRun::is_not_run) {
+    // a Share Result never runs (FR9): "not run" would be news that never changes
+    let never_runs = def.is_some_and(|d| d.id == plumcraft_proto::share::KIND);
+    if proxy.is_none() && !never_runs && run.is_none_or(NodeRun::is_not_run) {
         status.push(Status { text: run_text::NOT_RUN.into(), paint: ht(), strong: false, hover: Some(run_text::NOT_RUN_HOVER.into()) });
     } else if let Some(run) = run {
         if run_text::shows_stale(run) {
@@ -1597,6 +1614,9 @@ fn in_row(cx: &Ctx<'_>, node_id: &NodeId, row: &InputRow) -> InRow {
             }
             r.named = named();
             let mut w = widget(port, &current);
+            if row.key == plumcraft_proto::share::FORMAT && graph_node.is_some_and(|n| n.kind == plumcraft_proto::share::KIND) {
+                share_format_choices(cx, node_id, &mut w);
+            }
             if w.kind == "multichoice" && w.choices.is_empty() {
                 // B180: no choices of its own: the choices of the input it is wired into
                 match fed_port(i.graph, i.catalog, node_id) {
@@ -1739,6 +1759,45 @@ fn convert_lines(cx: &Ctx<'_>, id: &NodeId) -> Vec<Line> {
             lines
         }
         None => vec![Line { text: "wire both ends".into(), paint: dim(), hover: None }],
+    }
+}
+
+/// What a Share Result's Share Result… button says when it shares.
+pub const SHARE_HELP: &str = "Send the value wired in with the platform's share sheet, as a file in the format chosen";
+
+/// A Share Result's footer (FR9): its button, and, in a shell with no share sheet, the warning
+/// the maintainer asked for ("warning on \"share result\" for unsupported").
+fn share_footer(cx: &Ctx<'_>, id: &NodeId, out: &mut Vec<Footer>) {
+    let i = cx.i;
+    let why = if i.share { plumcraft_session::share::problem_in(i.graph, i.catalog, id) } else { Some(crate::canvas_cmds::SHARE_UNAVAILABLE.to_owned()) };
+    out.push(Footer::Share { label: crate::menu::SHARE_RESULT.into(), faded: why.is_some(), hover: why.unwrap_or_else(|| SHARE_HELP.into()) });
+    if !i.share {
+        let text = format!("{}: Share Result can't share here", crate::canvas_cmds::SHARE_UNAVAILABLE);
+        out.push(Footer::Error { text: text.clone(), full: text, paint: cx.tok("warning") });
+    }
+}
+
+/// A Share Result's format row (FR9): Save Result…'s formats for the value wired in, the node's
+/// own choice selected, else the default (the first).
+fn share_format_choices(cx: &Ctx<'_>, id: &NodeId, w: &mut Widget) {
+    let i = cx.i;
+    let formats = plumcraft_session::share::formats_in(i.graph, i.catalog, id);
+    w.choices = formats
+        .iter()
+        .map(|f| {
+            let ext = f.extensions.first().map(|e| format!(" (.{})", e.trim_start_matches('.'))).unwrap_or_default();
+            Choice { value: json!(f.id), label: format!("{}{ext}", f.label), disabled: None }
+        })
+        .collect();
+    let kept = w.value.as_str().filter(|v| formats.iter().any(|f| f.id == *v)).map(str::to_owned);
+    if let Some(first) = formats.first()
+        && kept.is_none()
+    {
+        w.value = json!(first.id);
+        w.blank = false;
+    }
+    if formats.is_empty() {
+        w.no_choices = Some("Wire a value in: its formats are the ones Save Result… offers".into());
     }
 }
 
@@ -2323,6 +2382,7 @@ mod tests {
             editors: &EDITORS,
             view: View::default(),
             geometry: None,
+            share: true,
         }
     }
 

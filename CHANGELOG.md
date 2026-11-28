@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking, small:** `plumcraft_editor_core::scene::Footer` has a new variant, `Share`, and `scene::Inputs` a new field, `share`, so a match on `Footer` needs an arm (or a wildcard) and code that builds `Inputs` with a literal must add it; `invoke::Then::Shared` holds `files` (a list) where it held `file`; `geometry::FooterTap` has a new variant, `Share`; `plumcraft_session::convert::Expanded` has a new field, `shares`.
+- **A Share Result node** (FR9, #239; the maintainer: "1 yes, 2 any value, core node, warning on \"share result\" for unsupported", and "same format as \"Save ...\" node"): a core node, `core.share`, in the palette under Building blocks › Share, beside Convert. It takes any value on its one input; its face has a format row, whose choices are the formats Save Result… offers for that value with the same default, and a Share Result… line (also in its menu). Pressed, the engine that made the value writes it in that format to a file of its own, and the system's share sheet opens on it by the node's line; a share cancelled leaves no file behind. A run leaves the node out: no engine knows it. Where there is no share sheet (the egui editor, Windows today) the button is disabled with the reason and the node shows a warning; a run is not failed by it. Launched on the Mac and the iPad simulator; Windows reads it with no change and shows the warning (not built here). New command `node.share`; the `share` ask carries `node` and `files`.
+
 ## 0.8.1 (2026-11-28)
 
 The crates and the Python text twin are 0.8.1. The Python SDK (`plumcraft-engine`) is not part of this release: 0.3.1, below, was released on its own on 2026-11-28, and the SDK's half of B180 (Vary Choices declaring `multichoice`) waits for its next release. A patch in name; two small breaks to the Rust interface of published crates are listed first.

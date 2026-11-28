@@ -707,10 +707,14 @@ pub struct SchemaReply {
 }
 
 impl SchemaReply {
-    /// The node type `id`. Core's own Convert node ([`crate::convert::KIND`]) is in every
-    /// catalogue, listed or not.
+    /// The node type `id`. Core's own nodes, Convert ([`crate::convert::KIND`]) and Share Result
+    /// ([`crate::share::KIND`]), are in every catalogue, listed or not.
     pub fn node(&self, id: &str) -> Option<&NodeDef> {
-        self.nodes.iter().find(|n| n.id == id).or_else(|| (id == crate::convert::KIND).then(crate::convert::def))
+        self.nodes.iter().find(|n| n.id == id).or_else(|| match id {
+            crate::convert::KIND => Some(crate::convert::def()),
+            crate::share::KIND => Some(crate::share::def()),
+            _ => None,
+        })
     }
 
     pub fn wire_type(&self, id: &str) -> Option<&WireType> {
@@ -749,9 +753,10 @@ impl SchemaReply {
         self.compat.clone().unwrap_or_else(Compat::defaults)
     }
 
-    /// Does an input of type `to` accept a wire of type `from`?
+    /// Does an input of type `to` accept a wire of type `from`? Core's Share Result input
+    /// ([`crate::share::TYPE`]) takes every type.
     pub fn accepts(&self, from: &str, to: &str) -> bool {
-        from == to || self.compat_rules().iter().any(|c| c.from == from && c.to == to)
+        from == to || to == crate::share::TYPE || self.compat_rules().iter().any(|c| c.from == from && c.to == to)
     }
 
     pub fn text(&self, key: &str) -> Option<&str> {

@@ -145,6 +145,13 @@ impl ParamsPanel {
         if let Some(a) = crate::bundle_view::detach_button(ui, cx.graph, cx.catalog, node) {
             actions.push(a);
         }
+        // a Share Result's button (FR9), as on its face: this editor has no share sheet
+        if def.id == plumcraft_proto::share::KIND {
+            let why = plumcraft_editor_core::canvas_cmds::SHARE_UNAVAILABLE;
+            ui.add_enabled(false, egui::Button::new(plumcraft_editor_core::menu::SHARE_RESULT)).on_disabled_hover_text(format!("{why} (node.share)"));
+            ui.label(RichText::new(format!("{why}: Share Result can't share here")).color(cx.tokens.warning));
+            ui.add_space(4.0);
+        }
         let rows = input_rows(def, node, cx.graph);
         if rows.is_empty() {
             ui.weak("This node has no inputs.");
@@ -385,6 +392,20 @@ impl ParamsPanel {
                 })
                 .inner;
             return typed;
+        }
+        // a Share Result's format (FR9): the formats Save Result… offers for the value wired in,
+        // the default first and picked while the node keeps none of them
+        if port.name == plumcraft_proto::share::FORMAT && cx.graph.node(node).is_some_and(|n| n.kind == plumcraft_proto::share::KIND) {
+            let formats = plumcraft_session::share::formats_in(cx.graph, cx.catalog, node);
+            let choices: Vec<Value> = formats.iter().map(|f| json!(f.id)).collect();
+            if choices.is_empty() {
+                ui.label(RichText::new("Wire a value in: its formats are the ones Save Result… offers").small().color(cx.tokens.text_dim));
+                return None;
+            }
+            let shown = if choices.contains(current) { current.clone() } else { choices[0].clone() };
+            let mut from = port.clone();
+            from.choices = Some(choices.clone());
+            return param_widgets::segmented(ui, cx.tokens, &from, &choices, &shown);
         }
         let choices = port.choices.clone().unwrap_or_default();
         if !choices.is_empty() {
