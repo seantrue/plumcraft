@@ -236,6 +236,21 @@ public sealed class Editors
                 cb.Loaded += (_, _) => { cb.Focus(FocusState.Programmatic); cb.IsDropDownOpen = true; };
                 el = cb;
                 break;
+            case WidgetWord.Multichoice when w.Choices.Count > 0:
+                // B180: a check box a choice, in a flyout from the row; each tick is a row.set and the flyout
+                // stays; closing it (a click away, Escape) closes the editor
+                var anchor = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+                var picks = Picks.Make(w, async p =>
+                {
+                    committing = true;
+                    await Rows.CommitValueAsync(Jsonv.Of(string.Join(", ", p)), RowEditor.Then.Stay);
+                    committing = false;
+                });
+                var pickFly = new Flyout { Content = picks };
+                pickFly.Closed += async (_, _) => { if (!committing && Rows.Open is not null) await Rows.CloseAsync(); };
+                anchor.Loaded += (_, _) => pickFly.ShowAt(anchor);
+                el = anchor;
+                break;
             case WidgetWord.Color:
                 var picker = new ColorPicker { IsAlphaEnabled = false, IsMoreButtonVisible = false };
                 if (FaceLayout.WidgetColor(w) is { } col) picker.Color = col;
@@ -266,6 +281,12 @@ public sealed class Editors
                     FontFamily = number || multi ? new FontFamily("Cascadia Mono, Consolas") : FontFamily.XamlAutoFontFamily,
                 };
                 if (number) tb.InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.Number) } };
+                // several picks with nothing to pick from yet (B180): the field says so
+                if (w.NoChoices is { } none)
+                {
+                    tb.PlaceholderText = "no choices yet: type them, comma-separated";
+                    ToolTipService.SetToolTip(tb, none);
+                }
                 tb.KeyDown += async (_, e) => await FieldKey(e, tb);
                 // focus lost within the window commits (another control, the canvas); the window losing the
                 // system's activation (another app, a screenshot) leaves the field open, as the Mac's does

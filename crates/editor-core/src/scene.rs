@@ -535,6 +535,29 @@ pub struct Widget {
     /// `color`: `rgb` (`r,g,b` in 0..1) or `hex`.
     pub color_format: Option<String>,
     pub hover: Option<String>,
+    /// `multichoice` with nothing to pick from (B180: a port with no choices of its own, not yet
+    /// wired into an input that has some): the words a shell shows instead of the checkboxes, by
+    /// the field that still takes the picks typed, comma-separated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_choices: Option<String>,
+}
+
+/// What a `multichoice` widget with nothing to pick from says (B180).
+pub const NO_CHOICES: &str = "No choices yet: wire this into an input that has choices, or type them, comma-separated";
+
+/// The input `node`'s outputs feed that has choices, for a `multichoice` port without its own
+/// (Vary Choices' `values`, B180): the first wired target that has some. Its port gives the
+/// choices and why any can't be picked.
+pub fn fed_port<'a>(graph: &Graph, catalog: &'a SchemaReply, node: &NodeId) -> Option<&'a Port> {
+    graph.wires.iter().filter(|w| w.from.node == *node).find_map(|w| {
+        let target = graph.node(&w.to.node)?;
+        let def = catalog.node(&target.kind)?;
+        plumcraft_graph::ports::input_ports(def, target)
+            .into_iter()
+            .find(|(k, _)| *k == w.to.port)
+            .map(|(_, p)| p)
+            .filter(|p| p.choices.as_ref().is_some_and(|c| !c.is_empty()))
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1573,7 +1596,15 @@ fn in_row(cx: &Ctx<'_>, node_id: &NodeId, row: &InputRow) -> InRow {
                 r.hover = Some(format!("{}{}(the default value)", tip.unwrap_or(""), if tip.is_some() { "\n\n" } else { "" }));
             }
             r.named = named();
-            r.widget = Some(widget(port, &current));
+            let mut w = widget(port, &current);
+            if w.kind == "multichoice" && w.choices.is_empty() {
+                // B180: no choices of its own: the choices of the input it is wired into
+                match fed_port(i.graph, i.catalog, node_id) {
+                    Some(fed) => w.choices = choices_of(fed),
+                    None => w.no_choices = Some(NO_CHOICES.into()),
+                }
+            }
+            r.widget = Some(w);
             let values = graph_node.map(|n| &n.values);
             r.inactive = widget_text::inactive_note(port, |k| values.and_then(|v| v.get(k).cloned()));
         }
@@ -1624,6 +1655,15 @@ fn out_row(cx: &Ctx<'_>, node: &NodeId, port: &Port, label: String) -> OutRow {
     }
 }
 
+/// A port's choices as a widget offers them, each with why it can't be picked here.
+fn choices_of(port: &Port) -> Vec<Choice> {
+    port.choices
+        .iter()
+        .flatten()
+        .map(|c| Choice { value: c.clone(), label: widget_text::choice_text(c), disabled: widget_text::disabled_reason(port, c).map(str::to_owned) })
+        .collect()
+}
+
 /// A port's widget as data.
 pub fn widget(port: &Port, current: &Value) -> Widget {
     let mut w = Widget {
@@ -1644,15 +1684,9 @@ pub fn widget(port: &Port, current: &Value) -> Widget {
         path_mode: None,
         color_format: None,
         hover: port.tooltip.clone().filter(|t| !t.is_empty()),
+        no_choices: None,
     };
-    let choices = |w: &mut Widget| {
-        w.choices = port
-            .choices
-            .iter()
-            .flatten()
-            .map(|c| Choice { value: c.clone(), label: widget_text::choice_text(c), disabled: widget_text::disabled_reason(port, c).map(str::to_owned) })
-            .collect();
-    };
+    let choices = |w: &mut Widget| w.choices = choices_of(port);
     if port.widget.as_deref() == Some(hints::MULTICHOICE) {
         w.kind = "multichoice".into();
         choices(&mut w);
@@ -2385,6 +2419,44 @@ mod tests {
 
     fn face<'s>(sc: &'s Scene, title: &str) -> &'s Face {
         sc.nodes.iter().find(|f| f.header.title.text == title).unwrap_or_else(|| panic!("no face {title}"))
+    }
+
+    /// B180: a multichoice port with no choices of its own (Vary Choices' `values`) offers the
+    /// choices of the input it is wired into, each disabled one with its reason; unwired, it says
+    /// there are none yet, and the face and the parameters agree.
+    #[test]
+    fn a_multichoice_without_choices_takes_those_of_the_input_it_feeds() {
+        let cat: SchemaReply = serde_json::from_value(json!({"nodes": [
+            {"id": "t.picks", "display": "Picks", "inputs": [{"name": "values", "type": "STRING", "default": "", "widget": "multichoice"}],
+             "outputs": [{"name": "values", "type": "STRING", "list": true}]},
+            {"id": "t.medium", "display": "Medium", "inputs": [
+                {"name": "medium", "type": "ENUM", "default": "pen", "choices": ["pen", "conte", "sumi"], "disabled_choices": {"sumi": "no ink here"}}],
+             "outputs": []}
+        ]}))
+        .unwrap();
+        let mut s = Session::new(cat);
+        let picks = add(&mut s, "t.picks", [0.0, 0.0]);
+        let medium = add(&mut s, "t.medium", [300.0, 0.0]);
+        let t = HashMap::new();
+        let widget = |s: &Session| {
+            let sc = build(&inputs(s, Selection::default(), None, &t));
+            face(&sc, "Picks").inputs.iter().find(|r| r.key == "values").and_then(|r| r.widget.clone()).expect("the values widget")
+        };
+        let w = widget(&s);
+        assert_eq!(w.kind, "multichoice");
+        assert!(w.choices.is_empty());
+        assert_eq!(w.no_choices.as_deref(), Some(NO_CHOICES), "unwired: it says there are no choices yet");
+        s.execute("wire.connect", &json!({"from": {"node": picks, "port": "values"}, "to": {"node": medium, "port": "medium"}})).unwrap();
+        let w = widget(&s);
+        let labels: Vec<&str> = w.choices.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(labels, ["pen", "conte", "sumi"], "the choices of the input it feeds");
+        assert_eq!(w.choices[2].disabled.as_deref(), Some("no ink here"));
+        assert!(w.no_choices.is_none());
+        // the parameters inspector's row is the face's
+        let i = inputs(&s, Selection::default(), None, &t);
+        let rows = param_rows(&i, &picks);
+        let pw = rows.iter().find(|(r, _)| r.key == "values").and_then(|(r, _)| r.widget.clone()).expect("the inspector's values widget");
+        assert_eq!(pw, w);
     }
 
     #[test]

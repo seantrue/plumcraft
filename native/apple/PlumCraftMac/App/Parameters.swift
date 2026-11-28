@@ -282,6 +282,12 @@ final class ParametersViewController: NSViewController, NSTextFieldDelegate {
             s.target = target { [weak s] in Task { await params.set(port: key, value: .bool(s?.state == .on)) } }
             s.action = #selector(ClosureTarget.fire)
             made = s
+        case .multichoice? where !w.choices.isEmpty:
+            // several picks (B180): a checkbox a choice, the core's (its own, or the input's it
+            // is wired into); each tick sets the picks
+            let picks = PicksView(widget: w, width: 250, maxHeight: 200)
+            picks.onChange = { p in Task { await params.set(port: key, value: .string(p.joined(separator: ", "))) } }
+            made = picks
         case .choice?:
             let b = NSPopUpButton(frame: .zero, pullsDown: false)
             b.autoenablesItems = false
@@ -370,6 +376,11 @@ final class ParametersViewController: NSViewController, NSTextFieldDelegate {
     private func textField(_ p: ParametersReply.Row, _ w: Widget) -> NSTextField {
         let f = NSTextField(string: FieldEditorHost.fieldText(w))
         f.placeholderString = w.blank ? "blank" : nil
+        if let none = w.noChoices {
+            // several picks with nothing to pick from yet (B180): the field says so
+            f.placeholderString = "no choices yet: type them, comma-separated"
+            f.toolTip = none
+        }
         f.usesSingleLineMode = true
         f.cell?.isScrollable = true
         f.lineBreakMode = .byClipping

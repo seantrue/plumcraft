@@ -1,6 +1,7 @@
 //! The parameter editor's widgets ([`crate::params_view`]), with the room a node lacks: a
-//! switch for on/off, a segmented row for a few choices, a searchable list for many, chips
-//! for several picks, and a "?" whose hover holds the help.
+//! switch for on/off, a segmented row for a few choices, a searchable list for many, a
+//! checkbox a choice for several picks (on a node's face, in a dropdown: B180), and a "?" whose
+//! hover holds the help.
 //!
 //! Each returns a value to commit (one `node.set`, one undo step), as [`crate::widgets`] do.
 
@@ -114,8 +115,8 @@ pub fn picks(text: &str) -> Vec<String> {
 
 /// Several picks from `choices` (`Port::widget` "multichoice"), kept as comma-separated text
 /// in the order they were picked (Vary Choices runs them in that order); a new pick goes last.
-/// Each choice is a chip that toggles; a pick that is no longer a choice stays, marked. No
-/// picks is blank, which `blank` describes ("every choice").
+/// Each choice is a checkbox (B180: "requires checkboxes"); a pick that is no longer a choice
+/// stays, marked. No picks is blank, which `blank` describes ("every choice").
 pub fn multichoice(ui: &mut egui::Ui, id: egui::Id, tokens: &Tokens, port: &Port, choices: &[Value], current: &Value, blank: &str) -> Option<Value> {
     let names: Vec<String> = choices.iter().map(choice_text).collect();
     let picked = picks(current.as_str().unwrap_or_default());
@@ -150,13 +151,17 @@ pub fn multichoice(ui: &mut egui::Ui, id: egui::Id, tokens: &Tokens, port: &Port
                         continue;
                     }
                     let Some(slot) = on.get_mut(i) else { continue };
-                    let chip = egui::Button::selectable(*slot, name.as_str()).corner_radius(9);
-                    let r = match disabled_reason(port, c) {
-                        None => ui.add(chip),
-                        Some(why) => ui.add_enabled(false, chip).on_disabled_hover_text(format!("Not available here: {why}")),
+                    let mut ticked = *slot;
+                    let why = disabled_reason(port, c);
+                    let r = {
+                        let b = egui::Checkbox::new(&mut ticked, name.as_str());
+                        match why {
+                            None => ui.add(b),
+                            Some(why) => ui.add_enabled(false, b).on_disabled_hover_text(format!("Not available here: {why}")),
+                        }
                     };
-                    if r.clicked() {
-                        *slot = !*slot;
+                    if r.changed() {
+                        *slot = ticked;
                         *changed = true;
                     }
                 }
@@ -175,6 +180,28 @@ pub fn multichoice(ui: &mut egui::Ui, id: egui::Id, tokens: &Tokens, port: &Port
         return None;
     }
     Some(Value::String(repick(&picked, &names, &on).join(", ")))
+}
+
+/// Several picks on a node's face (B180): a dropdown that says what is picked, whose list is
+/// [`multichoice`]'s checkboxes; it stays open while they are ticked, and closes on a click
+/// outside it.
+pub fn multichoice_face(ui: &mut egui::Ui, id: egui::Id, tokens: &Tokens, port: &Port, choices: &[Value], current: &Value, blank: &str) -> Option<Value> {
+    let picked = picks(current.as_str().unwrap_or_default());
+    let shown = if picked.is_empty() { blank.to_owned() } else { picked.join(", ") };
+    let mut out = None;
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(egui::RichText::new(shown.clone()).color(if picked.is_empty() { tokens.text_dim } else { tokens.text }))
+        .width(140.0)
+        .height(320.0)
+        .truncate()
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |ui| {
+            ui.set_min_width(200.0);
+            out = multichoice(ui, id.with("list"), tokens, port, choices, current, blank);
+        })
+        .response
+        .on_hover_text(shown);
+    out
 }
 
 /// The picks after toggling: those still on (or not choices at all) in their old order, then

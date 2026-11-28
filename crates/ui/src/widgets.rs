@@ -87,7 +87,9 @@ fn port_widget_in(
         Some(t) => r.on_hover_text(t),
         None => r,
     };
-    if port.choices.is_some() || port.ty == scalars::ENUM {
+    // several picks are never one dropdown's single pick (B180): the callers draw them as
+    // checkboxes, and with nothing to pick from they are the text, comma-separated
+    if (port.choices.is_some() || port.ty == scalars::ENUM) && port.widget.as_deref() != Some(hints::MULTICHOICE) {
         let width = if wide { (ui.available_width() - 8.0).max(120.0) } else { 120.0 };
         return enum_widget(ui, port, key, current, width, with_tip);
     }

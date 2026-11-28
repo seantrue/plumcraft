@@ -14,6 +14,11 @@
 //                                            as it opened is closed without a value, B129)
 //   several lines                            UITextView, monospaced: Return is a new line, Done
 //                                            or ⌘Return commits
+//   several choices, with choices to pick    a list with a checkmark a choice in a popover from the
+//                                            row (B180: PicksController), All and Clear in its bar;
+//                                            each tap is a `row.set` and it stays; a tap away
+//                                            closes it. With none to pick (not wired yet) the
+//                                            field above, which says so
 //   a choice                                 UIKit's own pull-down menu, on the row: a touch on a
 //                                            choice's row goes to a button over it whose menu is
 //                                            the core's choices (the one set ticked, a disabled one
@@ -46,6 +51,8 @@ public final class FieldEditorHost: NSObject, FieldEditing, UITextFieldDelegate,
     public var present: ((UIViewController, CGRect) -> Void)?
     /// The control came or went (the app reports it).
     public var onShown: (() -> Void)?
+    /// Several picks' list, while it is shown (B180).
+    public private(set) var picksList: PicksController?
 
     init(canvasView: CanvasView, editor: RowEditor) {
         self.canvasView = canvasView
@@ -111,7 +118,21 @@ public final class FieldEditorHost: NSObject, FieldEditing, UITextFieldDelegate,
         guard let place = placement(o) else { return }
         let w = o.widget
         let made: UIView
+        var picks: PicksController?
         switch o.kind {
+        case .multichoice? where !w.choices.isEmpty:
+            // B180: a checkmark a choice, in a popover pointing at the row (a clear view over it)
+            let list = PicksController(widget: w, title: o.label)
+            let editor = self.editor
+            list.onChange = { p in Task { await editor.commit(value: .string(p.joined(separator: ", ")), then: .stay) } }
+            list.onGone = { [weak self, weak list] in
+                guard let self, let list, self.picksList === list else { return }
+                self.picksList = nil
+                self.finishing = true
+                Task { await editor.close() }
+            }
+            picks = list
+            made = UIView()
         case .multiline?:
             let t = KeyedTextView()
             t.font = UIFont.monospacedSystemFont(ofSize: place.fontSize, weight: .regular)
@@ -154,6 +175,8 @@ public final class FieldEditorHost: NSObject, FieldEditing, UITextFieldDelegate,
             f.returnKeyType = .done
             f.clearButtonMode = .whileEditing
             f.placeholder = w.blank ? "blank" : nil
+            // several picks with nothing to pick from yet (B180): the field says so
+            if w.noChoices != nil { f.placeholder = "no choices yet: type them, comma-separated" }
             plain(f)
             f.delegate = self
             f.inputAccessoryView = bar()
@@ -175,6 +198,12 @@ public final class FieldEditorHost: NSObject, FieldEditing, UITextFieldDelegate,
         if made is UITextField || made is UITextView {
             made.becomeFirstResponder()
             if let f = made as? UITextField { f.selectAll(nil) }
+        }
+        if let list = picks {
+            picksList = list
+            let nav = UINavigationController(rootViewController: list)
+            nav.preferredContentSize = list.preferredContentSize
+            present?(nav, place.frame)
         }
         keepAboveKeyboard()
         onShown?()
@@ -201,6 +230,11 @@ public final class FieldEditorHost: NSObject, FieldEditing, UITextFieldDelegate,
     }
 
     func remove() {
+        if let list = picksList {
+            // the core closed the editor: the list goes too
+            picksList = nil
+            list.navigationController?.presentingViewController?.dismiss(animated: false)
+        }
         guard let c = control else { return }
         control = nil
         finishing = true
@@ -270,6 +304,12 @@ public final class FieldEditorHost: NSObject, FieldEditing, UITextFieldDelegate,
     public func commitField() { pressDone() }
     public func pressTab(back: Bool = false) { back ? previous() : nextRow() }
     public func pressEscape() { escape() }
+
+    /// Tick or untick a choice in the open picks, as a tap would (scripts).
+    public func tick(_ label: String, on: Bool) { picksList?.tick(label, on: on) }
+
+    /// The open picks' checkmarks (scripts): nil when none are open.
+    public var picksShown: [(label: String, on: Bool, enabled: Bool)]? { picksList?.shown }
 
     @objc func switched(_ s: UISwitch) {
         finishing = true

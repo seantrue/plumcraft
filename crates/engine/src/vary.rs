@@ -236,6 +236,8 @@ impl Node for Choices {
                 ty: "STRING".into(),
                 default: json!(""),
                 tooltip: Some("Blank: every choice the wired input offers. Or some of them, comma-separated, as the dropdown spells them".into()),
+                // a checkbox for each choice of the input it feeds (B180)
+                widget: Some(plumcraft_proto::catalogue::widgets::MULTICHOICE.into()),
                 ..Default::default()
             }],
             outputs: vec![list_out("values", "STRING")],

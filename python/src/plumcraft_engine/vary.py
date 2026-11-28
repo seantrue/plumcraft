@@ -257,6 +257,8 @@ class Choices(Node):
                 "type": "STRING",
                 "default": "",
                 "tooltip": "Blank: every choice the wired input offers. Or some of them, comma-separated, as the dropdown spells them",
+                # a checkbox for each choice of the input it feeds (B180), as the Rust SDK's
+                "widget": "multichoice",
             }
         ],
         "outputs": [_list_out("values", "STRING")],

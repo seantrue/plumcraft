@@ -4,7 +4,7 @@
 mod common;
 
 use egui::accesskit::Role;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use plumcraft_proto::catalogue::PathHint;
 use plumcraft_ui::canvas::SOCKET_LABEL_WIDTH;
 use plumcraft_ui::{EditorApp, PathDialogs};
@@ -184,4 +184,34 @@ fn right_click_opens_the_palette_and_escape_closes_it() {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     assert!(h.state().canvas.palette.is_none());
+}
+
+/// B180: Vary Choices' `values` (a multichoice port with no choices of its own) on the face:
+/// unwired, its text and that there are no choices yet; wired into an ENUM, a dropdown of
+/// checkboxes, one per choice of that input, that several can be ticked in.
+#[test]
+fn vary_choices_on_the_face_is_checkboxes_of_the_input_it_feeds() {
+    let mut s = session();
+    let vary = add(&mut s, "vary.choices", 40.0, 40.0);
+    let knobs = add(&mut s, "test.knobs", 400.0, 40.0);
+    let mut h = harness(EditorApp::new(s));
+    assert!(h.query_by_label("no choices yet").is_some(), "unwired: it says there are none yet");
+    h.state_mut().session.execute("wire.connect", &json!({"from": {"node": vary, "port": "values"}, "to": {"node": knobs, "port": "mode"}})).unwrap();
+    h.run_steps(4);
+    assert!(h.query_by_label("no choices yet").is_none());
+    // wiring seeds every choice (the session's Vary Choices rule): the dropdown says so
+    assert_eq!(value(&h, &vary, "values"), json!("plain, fancy"));
+    let combo = h.get_by_value("plain, fancy").rect();
+    click_canvas(&mut h, combo);
+    for choice in ["plain", "fancy"] {
+        let n = h.get_by_label(choice);
+        assert_eq!(n.accesskit_node().role(), Role::CheckBox, "{choice}: a checkbox");
+        assert_eq!(n.accesskit_node().toggled(), Some(egui::accesskit::Toggled::True), "{choice}: ticked");
+    }
+    h.get_by_label("plain").click();
+    h.run_steps(4);
+    assert_eq!(value(&h, &vary, "values"), json!("fancy"), "plain unticked, the dropdown still open");
+    h.get_by_label("plain").click();
+    h.run_steps(4);
+    assert_eq!(value(&h, &vary, "values"), json!("fancy, plain"), "ticked again, last: in the order picked");
 }

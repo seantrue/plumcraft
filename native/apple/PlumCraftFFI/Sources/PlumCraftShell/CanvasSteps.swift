@@ -17,6 +17,8 @@
 //   field:TEXT          what the open field holds now, as a person would type it
 //   return, tab, backtab, escape   the field editor's keys (Return or Done commits)
 //   choose:LABEL        pick a choice as the row's menu would (`row.set`)
+//   tick:LABEL, untick:LABEL   tick or untick a choice of the open picks, as a click on its
+//                       checkbox would (several picks, B180)
 //   color:#RRGGBB       a colour, as the colour picker closing commits it
 //   zoom:Z              the canvas's zoom about the view's centre (no animation)
 //
@@ -120,6 +122,9 @@ public struct CanvasSteps {
         case "choose":
             let label = parts.dropFirst().joined(separator: ":")
             if let o = rows?.open, let c = o.widget.choices.first(where: { $0.label == label }) { await rows?.commit(value: c.value) }
+            try? await Task.sleep(for: .milliseconds(500))
+        case "tick", "untick":
+            field?.tick(parts.dropFirst().joined(separator: ":"), on: head == "tick")
             try? await Task.sleep(for: .milliseconds(500))
         case "color":
             let hex = arg.hasPrefix("#") ? String(arg.dropFirst()) : arg

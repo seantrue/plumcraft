@@ -3113,6 +3113,13 @@
             "null"
           ]
         },
+        "noChoices": {
+          "description": "`multichoice` with nothing to pick from (B180: a port with no choices of its own, not yet\nwired into an input that has some): the words a shell shows instead of the checkboxes, by\nthe field that still takes the picks typed, comma-separated.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "pathMode": {
           "description": "`path`: `open`, `save`, `dir`, `files`.",
           "type": [

@@ -370,12 +370,20 @@ impl ParamsPanel {
         let id = egui::Id::new(("plumcraft-params-widget", &key.0, &key.1));
         let blank = cx.catalog.text(texts::BLANK_VALUE);
         if port.widget.as_deref() == Some(hints::MULTICHOICE) {
-            let choices = port.choices.clone().filter(|c| !c.is_empty()).unwrap_or_else(|| fed_choices(cx.graph, cx.catalog, node));
+            let fed = (!port.choices.as_ref().is_some_and(|c| !c.is_empty())).then(|| fed_port(cx.graph, cx.catalog, node)).flatten();
+            let from = fed.unwrap_or(port);
+            let choices = from.choices.clone().unwrap_or_default();
             if !choices.is_empty() {
-                return param_widgets::multichoice(ui, id, cx.tokens, port, &choices, current, "None picked: every choice");
+                return param_widgets::multichoice(ui, id, cx.tokens, from, &choices, current, "None picked: every choice");
             }
-            // nothing to pick from (not wired yet): the text, and why
-            let typed = ui.horizontal(|ui| widgets::port_widget_wide(ui, port, key, current, &mut self.edits, blank)).inner;
+            // nothing to pick from (not wired yet): the text, and why (B180)
+            let typed = ui
+                .vertical(|ui| {
+                    let typed = widgets::port_widget_wide(ui, port, key, current, &mut self.edits, blank);
+                    ui.label(RichText::new(plumcraft_editor_core::scene::NO_CHOICES).small().color(cx.tokens.text_dim));
+                    typed
+                })
+                .inner;
             return typed;
         }
         let choices = port.choices.clone().unwrap_or_default();
@@ -468,19 +476,10 @@ pub fn help_text(row: &InputRow, inactive: Option<&str>, catalog: &SchemaReply) 
     parts.join("\n\n")
 }
 
-/// The choices of the input `node` feeds, for a multichoice port without its own (Vary Choices'
-/// `values`): the first wired target that has some.
-pub fn fed_choices(graph: &Graph, catalog: &SchemaReply, node: &NodeId) -> Vec<Value> {
-    for w in graph.wires.iter().filter(|w| w.from.node == *node) {
-        let Some(target) = graph.node(&w.to.node) else { continue };
-        let Some(def) = catalog.node(&target.kind) else { continue };
-        let found = ports::input_ports(def, target).into_iter().find(|(k, _)| *k == w.to.port).and_then(|(_, p)| p.choices.clone());
-        if let Some(c) = found.filter(|c| !c.is_empty()) {
-            return c;
-        }
-    }
-    Vec::new()
-}
+/// The input `node` feeds that has choices, for a multichoice port without its own (Vary
+/// Choices' `values`): the core's ([`plumcraft_editor_core::scene::fed_port`]), so every shell
+/// offers the same choices.
+pub use plumcraft_editor_core::scene::fed_port;
 
 /// What the catalogue says about a widget port besides its doc: the default, the range, the step,
 /// the choices. None for a socket or a port with nothing to say.
