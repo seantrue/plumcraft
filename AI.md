@@ -20,6 +20,27 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-11-29 — Windows: hover help compiled and launched, the installer trimmed, the command line added, B191 to B193 (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
+
+**What the maintainer said.** "8A" (leave the Windows App SDK's unused AI and ML parts out of the installer, then re-run the kit tests and conformance on the Windows test VM), "9A" (add the `plumcraft` command line to the installer), "11A" (compile, launch and check the hover-help C# now). Standing: "Only build egui for the Linux version. Windows is C# only." The controller asked that B191 to B193 be fixed here if they proved small.
+
+**Two attempts before this one stopped.** Two earlier agents stopped without building because the Windows test VM was off: the Linux test host that runs it ran out of memory on 2026-11-28 and its kernel ended the VM's process. The controller restarted it on the maintainer's word; the maintainer signed in on its desktop part way through this run, which the launch steps needed.
+
+**What the AI did (~40 LOC changed).**
+
+- `PlumCraft.App.csproj` (~10): the Windows App SDK's component packages in place of the `Microsoft.WindowsAppSDK` metapackage, without AI, ML and Search (Search requires AI). Chosen over deleting files in the packaging script, so restore and build prove nothing needs them.
+- `packaging/windows-plummer.sh` (~15): builds `plumcraft` (apps/plumcraft-cli, checked to have no egui, winit or wgpu in its Windows tree) and copies `plumcraft.exe` beside `Plummer.exe` with the same x86-64 check; the header says to build from a git clone with symbolic links. The CLI half was written by an earlier agent and reviewed here.
+- B192 (2): the shell's `app.build` values "n5-slice3" and "spike" removed, as the Mac app sends none. B193: no code change; the stamp needed git. B191 (~10): the person check's step reads the Engine menu's item for the hosting, and its status helper finds the status line's engine cell.
+
+**Defects found, and how.**
+
+- **The first guest build failed:** the clone was made without symbolic links, so the engines' linked `digest.rs` was a text file and `cargo build` stopped with three errors. Re-cloned with `core.symlinks=true`. The installer of the day before had been built from a tarball for this reason, which is also why its About said "unknown" (B193).
+- **The first B191 fix still required the status line's text**, which the app had hidden (`statusLine.visible` false in its status file); seen in the status file before the person check ran, and the step was changed to pass on the Engine menu alone.
+- **In the agent's own checks:** the scratch conformance script ran both halves as one (`read edit`), giving 52 cases; the edit half was run again alone. The scratch hover check first picked a palette row named Text that was not the Text node, and first hovered the title past its short text; both were the script's, fixed and re-run.
+- The B189 C# written without a compiler (ad8c304) compiled with no error.
+
+**Checked (agent, on the x64 Windows test VM).** Kit tests 70 of 70 (69 plus B189's new one). The installer built from commit 92d6804 in a clean clone: setup 76,081,182 bytes, zip 114,364,031 bytes; 63 files (56.6 MB) fewer than the day before, `plumcraft.exe` added. Silent per-user install into a scratch folder, then the installed app on the signed-in desktop: `app.about` gives `Built 2026-11-29 18:13 UTC · shell 92d6804` and no Build part; text, array and audio hosted as processes from the installed folder; conformance read half 52 of 52, edit half 34 of 35 (B176's run-timing case; the baseline was 33 of 35); the person check 17 of 17; the scratch hover check 9 of 9 with screenshots. `plumcraft.exe nodes --process` from the installed folder listed the text engine's nodes from a process it started. Silent uninstall removed the folder, the uninstall entry and the `.plum` keys. **Not done:** the Linux gate; About's window looked at (its words were read through the control port); signing; ARM64.
+
 ### 2026-11-29 — B188: `register` follows the engine-folder variable; sixteen decisions recorded (Claude Fable 5.2)
 
 **What the maintainer said.** "Give me the decision checklist document", then to its sixteen cards: `Decisions: 1A; 2A "Eliminate pottrace references and nodes. Audit existing graphs."; 3 "Investigate what it should do and do that."; 4A; 5A; 6A; 7C; 8A; 9A; 10A; 11A; 12C; 14A; 15A; 16A` (note 24 section 26). "15A" files B188 as an issue and approves its fix.

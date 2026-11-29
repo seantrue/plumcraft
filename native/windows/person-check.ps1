@@ -416,11 +416,10 @@ function Run-Steps {
         $sep = In $w { param($e) [P]::Kind($e) -eq 'MenuItem' -and [P]::Enabled($e) -and [P]::Name($e) -like '*process*' -and [P]::Name($e) -notlike '*in-process*' } 3000
         if ($sep) { $chosen = [P]::Name($sep); [P]::ClickOn($sep) } else { Esc; Esc }
     } else { Esc }
-    # the status line names the engine and its state, not its hosting (B191): the Engine menu's item for
-    # Text says which hosting is in use, once it is connected
+    # the status line names the engine and its state, not its hosting, and may be hidden (B191): the Engine
+    # menu's item for Text says which hosting is in use, and only once it is connected; the status is reported
     $heading = Wait-Until { $h = Engine-Heading $w 'Text'; if ($h -like "*$dot*process*" -and $h -notlike '*in-process*') { $h } } 45000
-    $after = Wait-Until { $s = Status-Text $w; if ($s -like '* connected*' -and $s -notlike '*not connected*') { $s } } 15000
-    Step 'engine-separate-process' ($null -ne $heading -and $null -ne $after) ("chose '$chosen' from [" + ($subs -join '; ') + "]; Engine menu: " + $(if ($heading) { $heading } else { Engine-Heading $w 'Text' }) + "; status before: $before; after: " + (Status-Text $w))
+    Step 'engine-separate-process' ($null -ne $heading) ("chose '$chosen' from [" + ($subs -join '; ') + "]; Engine menu: " + $(if ($heading) { $heading } else { Engine-Heading $w 'Text' }) + "; status before: $before; after: " + (Status-Text $w))
 
     # 5. Engine > Attach... : a form whose labels sit beside their own fields
     Starting '5. Engine > Attach... : a form whose labels sit beside their ow'
