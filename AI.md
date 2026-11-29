@@ -24,7 +24,7 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 **What the maintainer said.** "Give me the decision checklist document", then to its sixteen cards: `Decisions: 1A; 2A "Eliminate pottrace references and nodes. Audit existing graphs."; 3 "Investigate what it should do and do that."; 4A; 5A; 6A; 7C; 8A; 9A; 10A; 11A; 12C; 14A; 15A; 16A` (note 24 section 26). "15A" files B188 as an issue and approves its fix.
 
-**What the AI did.** The fix (~20 LOC and two tests, ~30 LOC): both SDKs' `register` and `unregister` take `--folder`, else `$PLUMCRAFT_ENGINE_FOLDER`, else the person's own folder. The ledgers: B191 to B193 (Windows, found by an agent the day before, not confirmed), a second sighting on B132, the maintainer's "Hover works." on B189, and the decisions.
+**What the AI did.** The fix (~20 LOC and two tests, ~30 LOC): both SDKs' `register` and `unregister` take `--folder`, else `$PLUMCRAFT_ENGINE_FOLDER`, else the person's own folder. The ledgers: B191 to B193 (Windows, found by an agent the day before, not confirmed), a second sighting on B132, the maintainer's "Hover works." on B189, and the decisions. B184 closed on the maintainer's "b184 checked": the one step a scripted launch could not do, a person dismissing the Mac's Share picker.
 
 **Defects in AI work.** B188 itself began as the controller's error: it briefed an agent to set the variable and run `register`, which wrote into the maintainer's real engine folder. The bug report named the Python SDK only; the Rust SDK had the same fault and was found while fixing. On the checklist, the controller's summary of the open flake did not notice that B132 already recorded the same test in another mode; the new sighting went on B132, not a new entry.
 

@@ -32,17 +32,6 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Context: commonkit, by way of `crates/ffi` tests. Not confirmed by the controller. A fix belongs in commonkit.
 - Issue: none
 
-### B184. No Send To on the iPad or the Mac
-
-- Reported: 2026-11-28
-- Report: "I note we don't have send-to on ipad or mac"
-- Context: said while asking what is left before the native apps match the egui editor. `docs/shell-interface.md` names `shell.share_targets` ("Empty: Send To is not offered") and maps the earlier spike's `SendTo` to it, and note 24's stage N6 lists "its openers and Send To through the asks"; no code in the core, the C ABI or the Apple shells reads `share_targets` (searched 2026-11-28). The shells do have Share… (the system's share sheet) for a value and for a graph, and Open in … and Open With.
-- Open question: which Send To: the application's own list of places to send a result (the spike's), or something the egui editor shows that the native shells do not?
-- Decided, 2026-11-28 (note 24 section 23, card 1): Share… is Send To; launch-test it on the Mac and iPad, fix what that finds, close this.
-- Progress, 2026-11-28 (branch `fix/b185-b184-trust-share`): launched for a graph and for a value. iPad simulator: the sheet came up with the graph's `.plum` and the value's file, and closed with nothing picked; one fix (the sheet is presented from the top-most view, so it shows over a pop-out). Mac: the picker came up with the right file both times, but a scripted launch could not close it (the app is never brought to the front), so cancelling is not shown there; B186 found. Open until a person has cancelled a share on the Mac.
-- Progress, 2026-11-28 (branch fix/b180-b186-b184): launched the scripted Mac copy (`claude-debug/b180-b186/mac-launch.sh`). The picker was closed with nothing picked through `NSSharingServicePicker.close()` (the person check's new `share-close` step), whose documented effect is the delegate being told nothing was picked, the path a person's dismissal takes in the app. After it, for a value's share and for each of two graphs' shares: the share ask was cancelled and none was pending, the app held no picker, `value.share` was enabled, and Share opened again. Found by reading while writing the check, and fixed: a cancelled value share left its copy of the value behind (now removed; each share gets a folder of its own, after the first version raced in parallel kittests, where two pop-outs numbered 1 shared one folder); a share ask the core ended first left the picker on screen (now closed; not launched). Test: `kittest_popout_bar::a_cancelled_value_share_leaves_nothing_behind`. Not shown: a person's Escape or click away on the real picker; the scripted copy is never in front, and accessibility could not reach the picker. Still open until the maintainer has dismissed a Share picker on the Mac once with Escape or a click away and seen the app sound (Share works again).
-- Issue: none
-
 ### B181. An application's iPad build does not carry the icons
 
 - Reported: 2026-11-28
@@ -323,6 +312,18 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Issue: none
 
 ## Fixed
+
+### B184. No Send To on the iPad or the Mac
+
+- Reported: 2026-11-28
+- Report: "I note we don't have send-to on ipad or mac"
+- Context: said while asking what is left before the native apps match the egui editor. `docs/shell-interface.md` names `shell.share_targets` ("Empty: Send To is not offered") and maps the earlier spike's `SendTo` to it, and note 24's stage N6 lists "its openers and Send To through the asks"; no code in the core, the C ABI or the Apple shells reads `share_targets` (searched 2026-11-28). The shells do have Share… (the system's share sheet) for a value and for a graph, and Open in … and Open With.
+- Open question: which Send To: the application's own list of places to send a result (the spike's), or something the egui editor shows that the native shells do not?
+- Decided, 2026-11-28 (note 24 section 23, card 1): Share… is Send To; launch-test it on the Mac and iPad, fix what that finds, close this.
+- Progress, 2026-11-28 (branch `fix/b185-b184-trust-share`): launched for a graph and for a value. iPad simulator: the sheet came up with the graph's `.plum` and the value's file, and closed with nothing picked; one fix (the sheet is presented from the top-most view, so it shows over a pop-out). Mac: the picker came up with the right file both times, but a scripted launch could not close it (the app is never brought to the front), so cancelling is not shown there; B186 found. Open until a person has cancelled a share on the Mac.
+- Progress, 2026-11-28 (branch fix/b180-b186-b184): launched the scripted Mac copy (`claude-debug/b180-b186/mac-launch.sh`). The picker was closed with nothing picked through `NSSharingServicePicker.close()` (the person check's new `share-close` step), whose documented effect is the delegate being told nothing was picked, the path a person's dismissal takes in the app. After it, for a value's share and for each of two graphs' shares: the share ask was cancelled and none was pending, the app held no picker, `value.share` was enabled, and Share opened again. Found by reading while writing the check, and fixed: a cancelled value share left its copy of the value behind (now removed; each share gets a folder of its own, after the first version raced in parallel kittests, where two pop-outs numbered 1 shared one folder); a share ask the core ended first left the picker on screen (now closed; not launched). Test: `kittest_popout_bar::a_cancelled_value_share_leaves_nothing_behind`. Not shown: a person's Escape or click away on the real picker; the scripted copy is never in front, and accessibility could not reach the picker. Still open until the maintainer has dismissed a Share picker on the Mac once with Escape or a click away and seen the app sound (Share works again).
+- Fixed: 2026-11-29. The maintainer, asked to dismiss a Share picker on the Mac by hand and see Share work again: "b184 checked". The code changes were the two branches named above (both merged, 2026-11-28).
+- Issue: none
 
 ### B188. The SDKs' `register` ignores `PLUMCRAFT_ENGINE_FOLDER`
 
