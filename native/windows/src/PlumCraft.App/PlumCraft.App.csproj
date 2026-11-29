@@ -29,7 +29,17 @@
     <ApplicationIcon>$(PlumRepo)\assets\app-icon\plumcraft.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.5" />
+    <!-- The Windows App SDK's components the app uses, not its metapackage (Microsoft.WindowsAppSDK):
+         that one also brings AI (Microsoft.Windows.AI.*, Workloads), ML (ONNX Runtime, DirectML) and Search
+         (which needs AI), about 45 MB of a self-contained folder the app never loads (the maintainer's 8A,
+         2026-11-29). Keep every component at one version. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.Base" Version="2.6.5" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.6.5" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.6.5" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.6.5" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="2.6.5" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Widgets" Version="2.6.5" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.6.5" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
   </ItemGroup>
   <ItemGroup>

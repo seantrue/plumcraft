@@ -49,7 +49,7 @@ Nothing here implements a user action: the kit dispatches core commands by id (`
    dotnet build src\PlumCraft.ConformanceCli -c Release
    ```
 
-   NuGet brings the Windows App SDK 2.6.5 and Win2D 1.4.0. The app is unpackaged and carries the Windows App SDK with it (`WindowsPackageType None`, `WindowsAppSDKSelfContained`): its folder runs as it is. `-p:Platform=x64` builds an x64 app; it needs an x64 core DLL under `target\x86_64-pc-windows-msvc\release` (`cargo build -p plumcraft-ffi --release --target x86_64-pc-windows-msvc`; it runs on an ARM64 machine under emulation).
+   NuGet brings the Windows App SDK 2.6.5 (the components the app uses, not the metapackage, whose AI, ML and Search components the app never loads) and Win2D 1.4.0. The app is unpackaged and carries the Windows App SDK with it (`WindowsPackageType None`, `WindowsAppSDKSelfContained`): its folder runs as it is. `-p:Platform=x64` builds an x64 app; it needs an x64 core DLL under `target\x86_64-pc-windows-msvc\release` (`cargo build -p plumcraft-ffi --release --target x86_64-pc-windows-msvc`; it runs on an ARM64 machine under emulation).
 
 4. **The launch as a person would** (the maintainer: "Add it to every shell's gate"), on the signed-in desktop of the test machine, after the build:
 

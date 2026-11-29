@@ -4,27 +4,6 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
-### B193. Windows: About shows "unknown" for the shell's commit
-
-- Reported: 2026-11-28 (an agent, building the Windows installer; recorded on the maintainer's "10A", 2026-11-29)
-- Report: the installed Windows app's About gives "unknown" where the shell's commit should be.
-- Context: `native/windows`, the build made by `packaging/windows-plummer.sh` on the Windows test VM. Not confirmed by the controller. With B192, it is what a tester would quote back.
-- Issue: none
-
-### B192. Windows: About shows a stale build label, "n5-slice3"
-
-- Reported: 2026-11-28 (an agent, building the Windows installer; recorded on the maintainer's "10A", 2026-11-29)
-- Report: the installed Windows app's About shows the build label "n5-slice3", a development slice's name, in a 0.8.1 build.
-- Context: `native/windows`. Not confirmed by the controller.
-- Issue: none
-
-### B191. Windows: the person check's `engine-separate-process` step is stale
-
-- Reported: 2026-11-28 (an agent, building the Windows installer; recorded on the maintainer's "10A", 2026-11-29)
-- Report: the Windows person check passes 13 of 14 steps; the one failure, `engine-separate-process`, looks for status text the app no longer shows.
-- Context: the agent's reading, not confirmed by the controller: the check is out of date, not the app.
-- Issue: none
-
 ### B187. Tests read commonkit's policy file from the real store's folder
 
 - Reported: 2026-11-28 (an agent, running the C ABI tests for B185)
@@ -313,6 +292,36 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 
 ## Fixed
 
+### B191. Windows: the person check's `engine-separate-process` step is stale
+
+- Reported: 2026-11-28 (an agent, building the Windows installer; recorded on the maintainer's "10A", 2026-11-29)
+- Report: the Windows person check passes 13 of 14 steps; the one failure, `engine-separate-process`, looks for status text the app no longer shows.
+- Context: the agent's reading, not confirmed by the controller: the check is out of date, not the app.
+- Cause: the check was out of date, not the app. Its `Status-Text` looked for a text starting `engine:`, which the status line (research note 28) shows only while there is no engine link; connected, its engine cell reads `<name> <version> · <state>`, without the hosting, so the step's 'status before' and 'after' were both empty while the next step ran a node on the separate-process engine.
+- Fixed: 2026-11-29, branch feat/windows-trim-cli: the step reads the Engine menu's item for Text, which names the hosting in use once it is connected (`Text · Rust · process (mode 2)`), and reports the status line's engine cell, which `Status-Text` now finds. The person check on the installed app on the Windows test VM: 17 of 17 steps passed, this one with `Engine menu: Text · Rust · process (mode 2)`, status after `Text 0.8.1 · connected`.
+- Issue: none
+
+
+### B193. Windows: About shows "unknown" for the shell's commit
+
+- Reported: 2026-11-28 (an agent, building the Windows installer; recorded on the maintainer's "10A", 2026-11-29)
+- Report: the installed Windows app's About gives "unknown" where the shell's commit should be.
+- Context: `native/windows`, the build made by `packaging/windows-plummer.sh` on the Windows test VM. Not confirmed by the controller. With B192, it is what a tester would quote back.
+- Cause: the installer of 2026-11-28 was built from a copy of the tree without git (a tarball), so the core's build stamp (`crates/build-stamp`, which asks git at build time) had no commit. Building from a git clone needs the clone to have symbolic links (`git clone -c core.symlinks=true`): the engines' build scripts include a linked `digest.rs`, and a clone without links does not build.
+- Fixed: 2026-11-29, branch feat/windows-trim-cli: no code change; `packaging/windows-plummer.sh` says to build from a git clone with links. The installer built so on the Windows test VM, installed and launched: `app.about` over its control port (what About shows) gives `Built 2026-11-29 18:13 UTC · shell 92d6804`, the commit built, not dirty.
+- Issue: none
+
+
+### B192. Windows: About shows a stale build label, "n5-slice3"
+
+- Reported: 2026-11-28 (an agent, building the Windows installer; recorded on the maintainer's "10A", 2026-11-29)
+- Report: the installed Windows app's About shows the build label "n5-slice3", a development slice's name, in a 0.8.1 build.
+- Context: `native/windows`. Not confirmed by the controller.
+- Cause: the Windows shell sent `app.build` "n5-slice3" (`App.xaml.cs`), over the config's own "spike" (`ShellConfig.cs`), and the core lists `app.build` in About as Build. The Mac app sends none; which build it is is the build stamp's line (B151).
+- Fixed: 2026-11-29, branch feat/windows-trim-cli: neither is sent. The installed app's `app.about` over its control port has no Build part (`Editor core`, `Shell interface`, `C ABI` only); the string is gone from the installed `Plummer.dll`.
+- Issue: none
+
+
 ### B184. No Send To on the iPad or the Mac
 
 - Reported: 2026-11-28
@@ -343,6 +352,7 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Cause: confirmed by reading and by launching. The Mac's parameters popover set the core's help (`parameters.get`'s row `help`) as the tooltip of the row's name only; the control built after it (every widget kind) got none (`native/apple/PlumCraftMac/App/Parameters.swift`). The audit of every shell found nine more gaps: the Windows inspector's controls the same; the Mac face's caption (the core hits a caption as the face's body, and the Mac looked a row up only for a row hit or an input pin), its output pins and its titles; the iPad's titles and canvas (no hover at all) and its inspector's help shown only for a row's own value; the palette (the core sent no description); an inherited row, whose `hover` the core replaced with the bundle sentence; Windows' face rows (pins only); View As on the Mac and iPad.
 - Fixed: 2026-11-28, branch fix/b189-hover-help. One rule in `docs/shell-interface.md` 8.10: a row's `hover` covers its pin, caption and value; `Widget.hover` is read by no shell; empty help is no tooltip. Core: `palette.items` carries `description` and `hover` (egui's palette uses the core's words); an inherited row keeps its port's help before the bundle sentence; empty or blank help is skipped (`scene::port_tip`); the Save Result… footer line has `hover`; new `node.help` (Node Help…, in the node's menu and Node ›), `help.get`, `view.windows.help`, and the face part `info` (a tap is `node.help`). Shells: `FaceTips` on the Mac, the iPad and Windows finds the part under the pointer from the shell's own layout, so a click or drag on a caption is unchanged (tested). The iPad (decision 2B): every inspector row's help under it, pointer and Pencil tooltips on the canvas and palette (`UIToolTipInteraction`), an info button (ⓘ, left of ⋮) on each node opening a popover of the core's help. Node Help… on the Mac (a popover), Windows (a window) and egui (a window).
 - Launched: the Mac (the scripted copy, `claude-debug/b189/mac-launch.sh`, 21 checks passed): the tooltip over a value control of every widget kind in the parameters popover (gap 1), over a face's caption, value and pin (gap 3), an output's label and pin (gap 4), a node's title (gap 5), each palette row (gap 6), and Node Help…; the canvas's tooltip read back through accessibility too. Weaker than a picture: no system tooltip window was captured (the pointer itself was never moved, so AppKit showed none); the popover's controls were read in the app, as accessibility could not reach a popover of an app never brought to the front. The iPad simulator (UI test `testTheInfoButtonAndEveryRowsHelp`): the info button and its popover, help under a wired row and under the node's own rows; pointer and Pencil hover could not be driven in the simulator. Gap 7 (inherited rows) by core test only (no engine here has a bundle). Gap 10 (View As `.help`) written, not launched. Windows (gaps 2 and 9, its palette and Node Help…): written, not compiled.
+- Windows, 2026-11-29 (branch feat/windows-trim-cli): compiled without a change on the Windows test VM (kit tests 70 of 70) and launched from the installed app on the signed-in desktop by a scripted check (`claude-debug/win-trim/hover-check.ps1`, 9 of 9): system tooltips captured in screenshots over a palette entry (its description and id), a face's input row's value, caption and pin (the row's `hover`), an output pin, the title (what the node is), the inspector's value control and its name, and Node Help… from the node's menu (a window, `Help: Join`, with the node's and each port's words).
 - Confirmed: 2026-11-29, the maintainer, on a notarized Mac build of an application built on the Mac shell made from this fix: "Hover works."
 - Issue: none
 

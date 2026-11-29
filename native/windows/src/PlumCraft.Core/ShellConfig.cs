@@ -49,7 +49,7 @@ public sealed class ShellConfig
             ["shell"] = 1,
             ["store_root"] = Dir("store"),
             ["demo"] = Demo,
-            ["app"] = new JsonObject { ["id"] = "com.plumcraft.windows", ["name"] = "PlumCraft", ["version"] = ShellVersion, ["build"] = "spike" },
+            ["app"] = new JsonObject { ["id"] = "com.plumcraft.windows", ["name"] = "PlumCraft", ["version"] = ShellVersion },
             ["dirs"] = new JsonObject
             {
                 ["documents"] = Dir("documents"), ["caches"] = Dir("caches"), ["store"] = Dir("store"),
