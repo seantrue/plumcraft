@@ -4,6 +4,10 @@
 #
 #   "C:\Program Files\Git\bin\bash.exe" packaging/windows-plummer.sh
 #
+# From a git clone made with symbolic links (`git clone -c core.symlinks=true`, which needs Developer
+# Mode or the right to make links): the engines' build scripts include a linked `digest.rs`, and About
+# reads the commit from git (B193); a copy without git says "unknown" there.
+#
 # Needs the MSVC Rust toolchain with x86_64-pc-windows-msvc, the .NET 10 SDK, uv (for a Python to
 # write THIRD-PARTY.txt; or set PYTHON) and Inno Setup 6 (`winget install JRSoftware.InnoSetup`).
 # What it builds: the core as a DLL (plumcraft-ffi) and the engine programs the Mac app carries

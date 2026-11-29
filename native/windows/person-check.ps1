@@ -261,7 +261,11 @@ function Nodes($w) { $c = Canvas-Of $w; if (-not $c) { return @() }; @([P]::All(
 function Node($w, [string]$name) { Nodes $w | Where-Object { [P]::Name($_) -eq $name } | Select-Object -First 1 }
 function Describe-Nodes($w) { (Nodes $w | ForEach-Object { [P]::Name($_) + ' [' + [P]::Status($_) + ']' }) -join ', ' }
 function Pin($node, [string]$side) { if (-not $node) { return $null }; @([P]::All($node) | Where-Object { [P]::Id($_) -like "$side.*" }) | Select-Object -First 1 }
-function Status-Text($w) { $t = In $w { param($e) [P]::Kind($e) -eq 'Text' -and [P]::Name($e) -like 'engine:*' } 2000; if ($t) { [P]::Name($t) } else { '' } }
+# the status line's engine cell (research note 28): 'engine: ...' while there is no link, else '<name> <version> · <state>'
+$dot = [string][char]0x00B7
+function Status-Text($w) { $t = In $w { param($e) [P]::Kind($e) -eq 'Text' -and ([P]::Name($e) -like 'engine:*' -or [P]::Name($e) -like "* $dot connect*") } 2000; if ($t) { [P]::Name($t) } else { '' } }
+# the Engine menu's item for an engine, as a person reads it: '<engine> · <hosting>' for the one in use
+function Engine-Heading($w, [string]$engine) { $it = Menu-Item $w 'Engine' "$engine*"; $n = if ($it) { [P]::Name($it) } else { '' }; Esc; Esc; $n }
 function Other-Windows { @([P]::Windows($appPid) | Where-Object { [P]::Kind($_) -eq 'Window' -and [P]::Name($_) -notlike '* - Plummer' -and [P]::Name($_) -ne '' -and [P]::Name($_) -ne 'Popup' }) }
 function Add-From-Palette($w, [double]$fx, [double]$fy, [string]$query, [string]$name) {
     # the palette at the pointer: a person clicks empty canvas, presses Tab, types and presses Enter
@@ -412,8 +416,11 @@ function Run-Steps {
         $sep = In $w { param($e) [P]::Kind($e) -eq 'MenuItem' -and [P]::Enabled($e) -and [P]::Name($e) -like '*process*' -and [P]::Name($e) -notlike '*in-process*' } 3000
         if ($sep) { $chosen = [P]::Name($sep); [P]::ClickOn($sep) } else { Esc; Esc }
     } else { Esc }
-    $after = Wait-Until { $s = Status-Text $w; if ($s -like '* connected*' -and $s -notlike '*not connected*' -and $s -notlike '*in-process*') { $s } } 45000
-    Step 'engine-separate-process' ($null -ne $after) ("chose '$chosen' from [" + ($subs -join '; ') + "]; status before: $before; after: " + (Status-Text $w))
+    # the status line names the engine and its state, not its hosting (B191): the Engine menu's item for
+    # Text says which hosting is in use, once it is connected
+    $heading = Wait-Until { $h = Engine-Heading $w 'Text'; if ($h -like "*$dot*process*" -and $h -notlike '*in-process*') { $h } } 45000
+    $after = Wait-Until { $s = Status-Text $w; if ($s -like '* connected*' -and $s -notlike '*not connected*') { $s } } 15000
+    Step 'engine-separate-process' ($null -ne $heading -and $null -ne $after) ("chose '$chosen' from [" + ($subs -join '; ') + "]; Engine menu: " + $(if ($heading) { $heading } else { Engine-Heading $w 'Text' }) + "; status before: $before; after: " + (Status-Text $w))
 
     # 5. Engine > Attach... : a form whose labels sit beside their own fields
     Starting '5. Engine > Attach... : a form whose labels sit beside their ow'
