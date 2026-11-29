@@ -1320,8 +1320,9 @@ fn group_node_items(parts: &Parts<'_>, facts: &Facts, id: &NodeId, def: Option<&
     out
 }
 
-/// "Parameters of <group> ›": an item per promoted parameter, opening its editor (a window: a
-/// text field can't live in a menu). None without promoted parameters.
+/// "Parameters of <group> ›": a submenu per promoted parameter with what its row's own menu
+/// has (rename, help line, range, and going back to the port's own). None without promoted
+/// parameters.
 fn parameters_menu(parts: &Parts<'_>, gid: &GroupId) -> Option<Item> {
     let grp = parts.graph.group(gid)?;
     if grp.promoted.is_empty() {
@@ -1330,10 +1331,7 @@ fn parameters_menu(parts: &Parts<'_>, gid: &GroupId) -> Option<Item> {
     let items = grp
         .promoted
         .iter()
-        .map(|pr| {
-            Item::run("name.edit", format!("Rename {}…", pr.label), json!({"promoted": {"group": gid, "label": pr.label}}))
-                .hover("Rename this promoted parameter")
-        })
+        .map(|pr| Item::submenu(&format!("group.parameter:{gid}:{}", pr.label), pr.label.clone(), promoted_parameter_items(parts, gid, grp, pr)))
         .collect();
     Some(Item::submenu(&format!("group.parameters:{gid}"), format!("Parameters of {}", grp.name), items))
 }
@@ -1360,24 +1358,92 @@ fn group_items(gid: &GroupId, name: &str) -> Vec<Item> {
 }
 
 /// FR5: an input promoted to a group (a row on the group's face stands for it): rename the
-/// parameter, the group's own name for it, and go back to the port's own name. Empty when the
-/// input is promoted nowhere.
-fn promoted_items(graph: &plumcraft_graph::Graph, at: &PortRef) -> Vec<Item> {
+/// parameter, the group's own name for it, set its help line and its range (decision 3A,
+/// 2026-11-29: what a form built on the group's promoted inputs shows), and go back to the
+/// port's own. Empty when the input is promoted nowhere.
+fn promoted_items(parts: &Parts<'_>, at: &PortRef) -> Vec<Item> {
     let mut out = Vec::new();
-    for (gid, g) in &graph.groups {
+    for (gid, g) in &parts.graph.groups {
         let Some(pr) = g.promoted.iter().find(|p| &p.port == at) else { continue };
-        let default = plumcraft_graph::default_promoted_label(&pr.port);
-        out.push(
-            Item::run("name.edit", "Rename Parameter…", json!({"promoted": {"group": gid, "label": pr.label}}))
-                .hover(format!("The name {} shows for this parameter (now \"{}\"); the node's own port keeps its name", g.name, pr.label)),
-        );
-        let mut reset = Item::run("group.editPromoted", "Use the Port's Own Name", json!({"group": gid, "label": pr.label, "newLabel": ""}))
-            .hover(format!("Go back to \"{default}\""));
-        if pr.label == default {
-            reset.enabled = false;
-            reset.reason = Some(format!("it is already called \"{default}\""));
+        out.extend(promoted_parameter_items(parts, gid, g, pr));
+    }
+    out
+}
+
+/// One promoted parameter's items: Rename Parameter…, Help Line…, Minimum…, Maximum… (each the
+/// core's one-line editor, `name.edit {promoted}`; an empty entry goes back to the port's own),
+/// then the resets. A port that isn't a number has the range items disabled, with why.
+fn promoted_parameter_items(parts: &Parts<'_>, gid: &GroupId, g: &plumcraft_graph::Group, pr: &plumcraft_graph::Promoted) -> Vec<Item> {
+    use crate::naming::{bound_text, no_range_reason, promoted_port};
+    let default = plumcraft_graph::default_promoted_label(&pr.port);
+    let port = promoted_port(parts.graph, parts.catalog, &pr.port);
+    let no_range = no_range_reason(port, &pr.port);
+    let target = |field: Option<&str>| {
+        let mut t = json!({"group": gid, "label": pr.label});
+        if let Some(f) = field {
+            t["field"] = json!(f);
         }
-        out.push(reset);
+        json!({"promoted": t})
+    };
+    let disable = |mut it: Item, why: Option<&String>| {
+        if let Some(why) = why {
+            it.enabled = false;
+            it.reason = Some(why.clone());
+        }
+        it
+    };
+    let own = |v: Option<f64>| v.map_or_else(|| "none".to_owned(), |v| bound_text(Some(v)));
+    let shown = |v: Option<f64>, port_v: Option<f64>| match v {
+        Some(v) => format!("now {}", bound_text(Some(v))),
+        None => format!("now the port's own, {}", own(port_v)),
+    };
+    let help_now = if pr.doc.is_empty() { "now the port's own".to_owned() } else { format!("now \"{}\"", pr.doc) };
+    let mut out = vec![
+        Item::run("name.edit", "Rename Parameter…", target(None))
+            .hover(format!("The name {} shows for this parameter (now \"{}\"); the node's own port keeps its name", g.name, pr.label)),
+        Item::run("name.edit", "Help Line…", target(Some("doc")))
+            .hover(format!("The help {} shows for this parameter ({help_now}); empty uses the port's own", g.name)),
+        disable(
+            Item::run("name.edit", "Minimum…", target(Some("min"))).hover(format!(
+                "The lowest value {} offers ({}); empty uses the port's own",
+                g.name,
+                shown(pr.min, port.and_then(|p| p.min))
+            )),
+            no_range.as_ref(),
+        ),
+        disable(
+            Item::run("name.edit", "Maximum…", target(Some("max"))).hover(format!(
+                "The highest value {} offers ({}); empty uses the port's own",
+                g.name,
+                shown(pr.max, port.and_then(|p| p.max))
+            )),
+            no_range.as_ref(),
+        ),
+        Item::separator(),
+    ];
+    let mut reset = Item::run("group.editPromoted", "Use the Port's Own Name", json!({"group": gid, "label": pr.label, "newLabel": ""}))
+        .hover(format!("Go back to \"{default}\""));
+    if pr.label == default {
+        reset.enabled = false;
+        reset.reason = Some(format!("it is already called \"{default}\""));
+    }
+    out.push(reset);
+    let mut help = Item::run("group.editPromoted", "Use the Port's Own Help Line", json!({"group": gid, "label": pr.label, "doc": ""}))
+        .hover("Show the port's own help for this parameter");
+    if pr.doc.is_empty() {
+        help.enabled = false;
+        help.reason = Some("it already shows the port's own".into());
+    }
+    out.push(help);
+    // a range only a number has: the item stays out for any other port
+    if no_range.is_none() {
+        let mut range = Item::run("group.editPromoted", "Use the Port's Own Range", json!({"group": gid, "label": pr.label, "min": null, "max": null}))
+            .hover(format!("Go back to the port's range, {} to {}", own(port.and_then(|p| p.min)), own(port.and_then(|p| p.max))));
+        if pr.min.is_none() && pr.max.is_none() {
+            range.enabled = false;
+            range.reason = Some("it already has the port's own".into());
+        }
+        out.push(range);
     }
     out
 }
@@ -1483,7 +1549,7 @@ fn wire_menu(parts: &Parts<'_>, to: &PortRef, bend: Option<&Value>) -> Vec<Item>
 /// An input's menu: name it, or rename or unname its name.
 fn input_menu(parts: &Parts<'_>, at: &PortRef) -> Vec<Item> {
     let graph = parts.graph;
-    let promoted = promoted_items(graph, at);
+    let promoted = promoted_items(parts, at);
     if !promoted.is_empty() {
         return promoted;
     }

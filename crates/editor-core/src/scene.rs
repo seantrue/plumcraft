@@ -2798,7 +2798,18 @@ mod tests {
             &crate::menu::Facts::default(),
             &crate::menu::Context::Input { port: PortRef::new(a.clone(), "find") },
         );
-        assert_eq!(menu.iter().map(|i| (i.label.as_str(), i.enabled)).collect::<Vec<_>>(), [("Rename Parameter…", true), ("Use the Port's Own Name", true)]);
+        // (decision 3A: and set its help line; `find` is text, so it has no range)
+        assert_eq!(
+            menu.iter().filter(|i| !i.separator).map(|i| (i.label.as_str(), i.enabled)).collect::<Vec<_>>(),
+            [
+                ("Rename Parameter…", true),
+                ("Help Line…", true),
+                ("Minimum…", false),
+                ("Maximum…", false),
+                ("Use the Port's Own Name", true),
+                ("Use the Port's Own Help Line", false)
+            ]
+        );
         // a node's own row, inside the open group, has no header
         s.execute("group.collapse", &json!({"group": g, "collapsed": false})).unwrap();
         let sc = build(&inputs(&s, Selection::default(), None, &t));

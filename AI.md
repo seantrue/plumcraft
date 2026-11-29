@@ -20,6 +20,22 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-11-29 — A promoted input's help line and range from the core's menus, decision 3A (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
+
+**What the maintainer decided.** On a card about a form, on a website built on an engine pack, that shows a graph's promoted inputs with their own help line and narrower range: "Decisions: 1A; 2A; 3A; 4A; go 1-3", 3A being "Add core menu items for the help line and the range (small; the shells show the core's menus)". The controller added: no shell code (a shell-side user action is a defect), prefer the core's existing one-line name editor, and a launch on the Mac before any claim.
+
+**What the AI did (~200 LOC of Rust and ~190 of tests; fixtures, schema and docs apart).**
+
+- `crates/editor-core/src/naming.rs` (~130 + ~190 tests): `NameTarget::Promoted` gains an optional `field` (`doc`, `min`, `max`); opening it fills the field with the parameter's own value and the hint with the port's own; committing parses a bound (finite numbers only), checks it against the other bound, and runs `group.editPromoted` with `doc`, `min` or `max` (the graph checks the inner port's range); empty goes back to the port's own. Seven unit tests: the menu's items and their states, a text port's disabled range items with why, setting and clearing the help line with undo, the range's refusals and clearing, bad targets, the parameters submenu, and the saved graph.
+- `crates/editor-core/src/menu.rs` (~70): one function builds a promoted parameter's items (Rename Parameter…, Help Line…, Minimum…, Maximum…, then the three resets), used by the row's menu and, as a submenu per parameter, by Parameters of <group>, which before had only Rename <label>….
+- A new conformance case (the core's own document here; the Mac's port can run it), the FR5 case and scene test updated for the new items, `shell1.json` regenerated, `docs/shell-interface.md` and `docs/control-protocol.md`.
+
+**Launched.** The Mac app built (Release, ad hoc) and run as the scripted copy on scratch state; a group of two text nodes with two promoted inputs set up over the control port; the items picked in the app's own context menu (`context-pick`, through `ContextMenu` and the menu bar's dispatch); the core's name field seen over the group's band with the port's help line as its placeholder; "two", "-1" and a maximum below the minimum refused with the field left open; the graph saved by command to a scratch path, its promoted entry `{"label": "times", "doc": "How often the words repeat", "min": 2.0, "max": 10.0}`. The Library and home folders were the same before and after. Not done as a person would: the text was committed with `name.set` (what the field's Return sends) because no script step types into the name field, so the refusal's note under the field was not seen.
+
+**Defects found, and how.** The help line's field, 360 points wide, ran past a narrow group's face: seen in the launch's first picture and clamped to the face. The first conformance expectation used `$contains` on a string, which the runner reads as list containment: caught by the suite.
+
+**Ruled out.** Two editor-core lib tests that need engine programs built (`engines::…exits_at_once…`, `menu::…cant_start…`) failed in a plain `cargo test` on the cleaned target and passed in the tier-1 run; `engine_kittest::reload_offers_a_manifest_installed_while_running` fails on this Mac before and after (known).
+
 ### 2026-11-29 — Windows: hover help compiled and launched, the installer trimmed, the command line added, B191 to B193 (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer said.** "8A" (leave the Windows App SDK's unused AI and ML parts out of the installer, then re-run the kit tests and conformance on the Windows test VM), "9A" (add the `plumcraft` command line to the installer), "11A" (compile, launch and check the hover-help C# now). Standing: "Only build egui for the Linux version. Windows is C# only." The controller asked that B191 to B193 be fixed here if they proved small.

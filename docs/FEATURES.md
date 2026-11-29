@@ -24,6 +24,14 @@ Entries are numbered `FR<n>`, not `F<n>`: in this project `F1` to `F85` already 
 
 ## Done
 
+### FR10. A promoted input's help line and range, set on the Mac and iPad
+
+- Reported: 2026-11-29
+- Report (the card, decision 3): "Parameter editing: a promoted input's help line and range on Mac and iPad. The site's form uses a promoted input's own help line and narrower range. The core has the command to set them, but no menu item, so today only the Linux egui editor reaches it. On a Mac or iPad a promoted input keeps the port's tooltip and full range."
+- Decision (the maintainer, 2026-11-29): "Decisions: 1A; 2A; 3A; 4A; go 1-3". 3A: "Add core menu items for the help line and the range (small; the shells show the core's menus)".
+- Done: 2026-11-29, branch `feat/promoted-help-range`. Help Line…, Minimum… and Maximum… on a promoted row's menu and under Parameters of <group> › <label>, each the core's one-line name editor with a `field`; Use the Port's Own Help Line and Use the Port's Own Range; range items disabled, with why, for a port that isn't a number. No shell code. Mac launched (scripted copy, the items picked in the app's context menu, the saved file read back); the typed text committed by `name.set`, not by a key press in the field. iPad and Windows not launched.
+- Issue: none
+
 ### FR9. A node for "Share file"
 
 - Reported: 2026-11-28
