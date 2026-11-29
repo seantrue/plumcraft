@@ -643,6 +643,8 @@ pub enum Footer {
     Save {
         port: String,
         sheet: bool,
+        /// What the line does (B189): the Save Result… help, and Contact Sheet…'s with `sheet`.
+        hover: String,
     },
     /// A Share Result's button (FR9): `node.share {node, ask: true}`, which the core runs on a tap
     /// of the line. `faded`: it can't share now (no share sheet in this shell, nothing wired in):
@@ -1403,6 +1405,28 @@ fn border(cx: &Ctx<'_>, run: Option<&NodeRun>, watched: bool) -> Option<Border> 
     }
 }
 
+/// What a node's type is, for its icon's and title's hover, the hover card and `help.get`.
+pub fn node_about(graph: &Graph, catalog: &SchemaReply, id: &NodeId, def: Option<&NodeDef>) -> About {
+    match def {
+        Some(d) => About {
+            name: d.display.clone(),
+            description: d.description.trim().to_owned(),
+            family: catalog.families.iter().find(|f| f.id == d.family).map(|f| format!("{}: {}", f.display, f.description)),
+            path: (!d.category.is_empty()).then(|| d.category.join(" › ")),
+            id: d.id.clone(),
+            known: true,
+        },
+        None => About {
+            name: graph.node(id).map(|n| n.kind.clone()).unwrap_or_default(),
+            description: "The engine doesn't know this node type".into(),
+            family: None,
+            path: None,
+            id: graph.node(id).map(|n| n.kind.clone()).unwrap_or_default(),
+            known: false,
+        },
+    }
+}
+
 fn header(cx: &Ctx<'_>, id: &NodeId, def: Option<&NodeDef>, run: Option<&NodeRun>, open: bool, proxy: Option<&str>) -> Header {
     let i = cx.i;
     let about = match (proxy, def) {
@@ -1414,22 +1438,7 @@ fn header(cx: &Ctx<'_>, id: &NodeId, def: Option<&NodeDef>, run: Option<&NodeRun
             id: id.0.clone(),
             known: true,
         },
-        (None, Some(d)) => About {
-            name: d.display.clone(),
-            description: d.description.clone(),
-            family: i.catalog.families.iter().find(|f| f.id == d.family).map(|f| format!("{}: {}", f.display, f.description)),
-            path: (!d.category.is_empty()).then(|| d.category.join(" › ")),
-            id: d.id.clone(),
-            known: true,
-        },
-        (None, None) => About {
-            name: i.graph.node(id).map(|n| n.kind.clone()).unwrap_or_default(),
-            description: "The engine doesn't know this node type".into(),
-            family: None,
-            path: None,
-            id: i.graph.node(id).map(|n| n.kind.clone()).unwrap_or_default(),
-            known: false,
-        },
+        (None, d) => node_about(i.graph, i.catalog, id, d),
     };
     let icon = match (proxy, def) {
         (Some(_), _) => GROUP_ICON.to_owned(),
@@ -1527,7 +1536,7 @@ fn in_row(cx: &Ctx<'_>, node_id: &NodeId, row: &InputRow) -> InRow {
     let i = cx.i;
     let port = &row.port;
     let at = PortRef::new(node_id.clone(), row.key.clone());
-    let tip = port.tooltip.as_deref().filter(|t| !t.is_empty());
+    let tip = port_tip(port);
     let label = if port.list { format!("{} [ ]", row.label) } else { row.label.clone() };
     let wire = cx.wire_into(&at);
     let graph_node = i.graph.node(node_id);
@@ -1599,10 +1608,15 @@ fn in_row(cx: &Ctx<'_>, node_id: &NodeId, row: &InputRow) -> InRow {
             r.source = "inherited".into();
             r.text = Some(value.as_ref().map_or_else(|| format!("(from {word})"), value_text));
             r.from = Some(format!("from {word}"));
-            r.hover = Some(format!(
+            // B189: the port's own help first, then where the value comes from
+            let from = format!(
                 "{label} comes from the {word} wired into this node; the widget's own value ({}) is not used. The node's menu › Detach uses its own values.",
                 value_text(&current)
-            ));
+            );
+            r.hover = Some(match tip {
+                Some(t) => format!("{t}\n\n{from}"),
+                None => from,
+            });
         }
         (None, _) if widget_text::has_editor(port) => {
             // A value nobody changed stays quiet (by the graph, or what the run used), and one
@@ -1671,8 +1685,14 @@ fn out_row(cx: &Ctx<'_>, node: &NodeId, port: &Port, label: String) -> OutRow {
         list: port.list,
         ty: port.ty.clone(),
         pin: cx.pin(&port.ty, true),
-        hover: typed_tip(&port.ty, port.tooltip.as_deref()),
+        hover: typed_tip(&port.ty, port_tip(port)),
     }
+}
+
+/// A port's own help (`Port::tooltip`), trimmed; none when it is empty or only spaces, so a
+/// shell never shows an empty tooltip (B189).
+pub fn port_tip(port: &Port) -> Option<&str> {
+    port.tooltip.as_deref().map(str::trim).filter(|t| !t.is_empty())
 }
 
 /// A port's choices as a widget offers them, each with why it can't be picked here.
@@ -1703,7 +1723,7 @@ pub fn widget(port: &Port, current: &Value) -> Widget {
         choices: Vec::new(),
         path_mode: None,
         color_format: None,
-        hover: port.tooltip.clone().filter(|t| !t.is_empty()),
+        hover: port_tip(port).map(str::to_owned),
         no_choices: None,
     };
     let choices = |w: &mut Widget| w.choices = choices_of(port);
@@ -1827,7 +1847,13 @@ fn run_footer(cx: &Ctx<'_>, id: &NodeId, def: Option<&NodeDef>, n: &NodeRun, ful
             Some(Rendition::Rgba8 { items, .. }) => *items,
             _ => 0,
         };
-        out.push(Footer::Save { port, sheet: items > 1 });
+        let sheet = items > 1;
+        let hover = if sheet {
+            format!("{}: {}\n{}: {}", crate::menu::SAVE_RESULT, crate::menu::SAVE_HELP, crate::menu::CONTACT_SHEET, crate::menu::SHEET_HELP)
+        } else {
+            crate::menu::SAVE_HELP.to_owned()
+        };
+        out.push(Footer::Save { port, sheet, hover });
     }
     if let Some(Rendition::Excerpt { text, .. }) = n.thumb.as_ref().filter(|_| full)
         && !text.is_empty()
@@ -2517,6 +2543,68 @@ mod tests {
         let rows = param_rows(&i, &picks);
         let pw = rows.iter().find(|(r, _)| r.key == "values").and_then(|(r, _)| r.widget.clone()).expect("the inspector's values widget");
         assert_eq!(pw, w);
+    }
+
+    /// B189: an input inherited from a bundle keeps its port's help, before the sentence saying
+    /// where its value comes from; help that is empty or only spaces is left out (no empty
+    /// tooltip on a row, its widget or an output); `help.get` and Node Help… give a node's
+    /// description and each port's help.
+    #[test]
+    fn rows_keep_their_ports_help_and_node_help_says_it_all() {
+        let cat: SchemaReply = serde_json::from_value(json!({
+            "families": [{"id": "fx", "display": "Effects", "description": "Change a picture"}],
+            "nodes": [
+                {"id": "t.ink", "display": "Ink", "family": "fx", "description": "  Lays ink on paper.  ", "flags": {"bundle_port": "tuning"},
+                 "inputs": [{"name": "tuning", "type": "x.t.tune", "tooltip": "The ink's settings, as a bundle"},
+                            {"name": "ink.width", "type": "FLOAT", "default": 1.0, "min": 0.0, "max": 9.0, "tooltip": "How wide a stroke is", "param_ref": {"group": "ink", "name": "width"}},
+                            {"name": "blank", "type": "FLOAT", "default": 1.0, "tooltip": "  \n "}],
+                 "outputs": [{"name": "tuning", "type": "x.t.tune", "tooltip": " "}, {"name": "level", "type": "FLOAT", "tooltip": "How much ink is left"}]}
+            ]
+        }))
+        .unwrap();
+        let mut s = Session::new(cat);
+        let up = add(&mut s, "t.ink", [0.0, 0.0]);
+        let down = add(&mut s, "t.ink", [300.0, 0.0]);
+        s.execute("node.set", &json!({"node": up, "port": "ink.width", "value": 5.0})).unwrap();
+        s.execute("wire.connect", &json!({"from": {"node": up, "port": "tuning"}, "to": {"node": down, "port": "tuning"}})).unwrap();
+        let t = HashMap::new();
+        let sc = build(&inputs(&s, Selection::default(), None, &t));
+        let f = sc.nodes.iter().find(|f| f.id == down.0).unwrap();
+        let row = |k: &str| f.inputs.iter().find(|r| r.key == k).unwrap();
+        let w = row("ink.width");
+        assert_eq!(w.source, "inherited");
+        let h = w.hover.as_deref().unwrap();
+        assert!(h.starts_with("How wide a stroke is\n\n") && h.contains("comes from the"), "{h}");
+        // help that is only spaces: no tooltip anywhere
+        let b = row("blank");
+        assert_eq!(b.hover.as_deref(), Some("(the default value)"), "only the default note, never the blank help");
+        assert_eq!(b.widget.as_ref().and_then(|w| w.hover.as_deref()), None);
+        assert_eq!(f.outputs.iter().find(|o| o.key == "tuning").unwrap().hover, "Type: x.t.tune");
+        assert_eq!(f.outputs.iter().find(|o| o.key == "level").unwrap().hover, "Type: FLOAT\nHow much ink is left");
+        assert_eq!(f.header.about.description, "Lays ink on paper.");
+        // Node Help…: in the node's menu, and Node › Node Help… on the one node selected
+        assert!(s.execute("node.help", &json!({"node": "nope"})).is_err());
+        s.execute("node.help", &json!({"node": down})).unwrap();
+        assert_eq!(crate::windows::of(&s).help.as_deref(), Some(down.0.as_str()));
+        let help = crate::windows::help_json(&s, &json!({})).unwrap();
+        assert_eq!(help["open"], true);
+        assert_eq!(help["about"]["name"], "Ink");
+        assert_eq!(help["about"]["description"], "Lays ink on paper.");
+        assert_eq!(help["about"]["family"], "Effects: Change a picture");
+        let port = |side: &str, k: &str| help[side].as_array().unwrap().iter().find(|p| p["key"] == k).unwrap()["help"].as_str().unwrap().to_owned();
+        assert_eq!(port("inputs", "ink.width"), "How wide a stroke is\n\nFLOAT · default 1.0 · 0.0 to 9.0");
+        assert_eq!(port("inputs", "blank"), "FLOAT · default 1.0", "blank help left out");
+        assert_eq!(port("outputs", "level"), "How much ink is left\n\nFLOAT");
+        assert_eq!(port("outputs", "tuning"), "x.t.tune");
+        assert!(crate::windows::help_json(&s, &json!({"junk": 1})).is_err());
+        assert!(crate::windows::help_json(&s, &json!({"node": 3})).is_err());
+        s.execute("node.help", &json!({})).unwrap();
+        assert!(crate::windows::of(&s).help.is_none());
+        assert!(crate::windows::help_json(&s, &json!({})).is_err(), "none open, none named");
+        // deleting the node closes its help
+        s.execute("node.help", &json!({"node": down})).unwrap();
+        s.execute("node.remove", &json!({"nodes": [down]})).unwrap();
+        assert!(s.views.help.is_none());
     }
 
     #[test]

@@ -735,6 +735,11 @@ pub fn now<S: Shell>(s: &mut S, method: &str, params: &Value) -> Value {
             }
             Err(e) => err(e),
         },
+        // a node's help (B189, `node.help`): what it does and what each of its ports is for
+        "help.get" => match crate::windows::help_json(s.session(), params) {
+            Ok(v) => ok(v),
+            Err(e) => err(e),
+        },
         // the status bar's messages in full, for the Messages window (N4 slice 5)
         "messages.get" => match s.document_mut() {
             Some(d) => match crate::windows::messages_json(&d.session, d.last_error.as_deref(), params) {

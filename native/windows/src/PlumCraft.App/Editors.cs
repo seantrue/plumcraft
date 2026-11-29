@@ -191,7 +191,9 @@ public sealed class Editors
                 Grid.SetColumn(n, 1);
                 row.Children.Add(n);
             }
-            ToolTipService.SetToolTip(row, it.Kind);
+            // B189: what the kind does, the core's words (its description and id)
+            ToolTipService.SetToolTip(row, string.IsNullOrWhiteSpace(it.Hover) ? it.Kind : it.Hover);
+            if (it.Description is { Length: > 0 } about) Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(row, about);
             // the row's words for UI Automation (B94: a screen reader, or the person check, found every kind
             // row unnamed: the row is a Grid, which has no name of its own)
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, note is null ? it.Label : $"{it.Label}, {note}");

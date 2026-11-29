@@ -235,6 +235,17 @@ fn node_parameters(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"node": node}))
 }
 
+/// `node.help {node?}` (B189): show a node's help (its description and every port's help), or
+/// close it with no node. The iPad's info button, and Node Help… in every shell's node menu.
+fn node_help(s: &mut Session, p: &Value) -> Result<Value> {
+    let node = opt_str_param(p, "node")?.map(NodeId::from);
+    if let Some(missing) = node.as_ref().filter(|n| s.graph().node(n).is_none()) {
+        return Err(GraphError::UnknownNode(missing.clone()).into());
+    }
+    s.views.help = node.clone();
+    Ok(json!({"node": node}))
+}
+
 /// `node.editor {node, open?}`: open or close the editor the node names (`NodeDef.editor`). An
 /// application registers what draws it (`plumcraft_ui::value_editors`); a value on a wire isn't
 /// the node's to edit.
@@ -541,6 +552,16 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
             params: "{node?: node id} (none: close) -> {node}: every input of one node in a window of its own",
             enabled: always,
             run: node_parameters,
+            journal: false,
+        },
+        CommandSpec {
+            id: "node.help",
+            label: "Node Help…",
+            menu: &[],
+            shortcut: None,
+            params: "{node?: node id} (none: close) -> {node}: what the node does and what each of its inputs and outputs is for, in a window of its own (help.get reads it)",
+            enabled: always,
+            run: node_help,
             journal: false,
         },
         CommandSpec {

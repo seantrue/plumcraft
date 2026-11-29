@@ -29,6 +29,10 @@ pub struct Windows {
     /// The node the parameters inspector is open on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<String>,
+    /// The node whose help is shown (`node.help`, B189): a native shell shows `help.get` in a
+    /// popover or window of its own, and closes it with `node.help {}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
     /// The pop-outs open, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub popouts: Vec<PopoutWindow>,
@@ -74,6 +78,7 @@ fn is_zero(n: &u64) -> bool {
 impl Windows {
     pub fn is_empty(&self) -> bool {
         self.parameters.is_none()
+            && self.help.is_none()
             && self.popouts.is_empty()
             && self.settings.is_none()
             && !self.messages
@@ -174,8 +179,10 @@ pub fn of(session: &Session) -> Windows {
     } else {
         0
     };
+    let help = v.help.as_ref().filter(|n| graph.node(n).is_some()).map(|n| n.0.clone());
     Windows {
         parameters,
+        help,
         popouts,
         settings: v.settings.clone(),
         messages: v.messages,
@@ -384,6 +391,49 @@ pub fn parameters_json(session: &Session, inputs: &Inputs<'_>, params: &Value) -
         "sections": sections,
         "count": rows.len(),
         "hidden": hidden,
+    }))
+}
+
+/// `help.get {node?}` (default the node `node.help` shows; B189): what a node does and what each
+/// of its ports is for, the same words its face and the parameters inspector show on hover:
+/// `{node, title, open, about: {name, description, family, path, id, known}, inputs: [{key, label,
+/// help}], outputs: [{key, label, help}]}`. Each port's `help` is its own words (left out when
+/// empty or only spaces), then its type, default and range, as `parameters.get`'s rows' `help`.
+pub fn help_json(session: &Session, params: &Value) -> Result<Value, String> {
+    crate::control::check_fields(params, &["node"])?;
+    let id = match params.get("node") {
+        None | Some(Value::Null) => session.views.help.clone().ok_or("no node's help is open: name a node")?,
+        Some(Value::String(s)) if !s.is_empty() && s.len() <= 512 => NodeId::from(s.as_str()),
+        Some(_) => return Err("node must be a node id".into()),
+    };
+    let graph = session.graph();
+    let catalog = session.catalog();
+    let node = graph.node(&id).ok_or_else(|| format!("no node {}", crate::selection::shown_id(&id.0)))?;
+    let def = catalog.node(&node.kind);
+    let about = crate::scene::node_about(graph, catalog, &id, def);
+    let (inputs, outputs): (Vec<Value>, Vec<Value>) = match def {
+        Some(d) => (
+            crate::rows::input_rows_with(d, &id, graph, &|p| graph.wire_into(p).is_some())
+                .iter()
+                .map(|r| json!({"key": r.key, "label": r.label, "help": help(&r.port, &r.key, &r.label)}))
+                .collect(),
+            d.outputs
+                .iter()
+                .map(|p| {
+                    let label = crate::rows::port_label(p);
+                    json!({"key": p.name, "label": label, "help": help(p, &p.name, &label)})
+                })
+                .collect(),
+        ),
+        None => (Vec::new(), Vec::new()),
+    };
+    Ok(json!({
+        "node": id,
+        "title": plumcraft_session::node_title(graph, catalog, &id),
+        "open": session.views.help.as_ref() == Some(&id),
+        "about": serde_json::to_value(&about).unwrap_or(Value::Null),
+        "inputs": inputs,
+        "outputs": outputs,
     }))
 }
 

@@ -951,9 +951,12 @@ mod tests {
             let items = h.state_mut().control_now(&ctx, "palette.items", &json!({"query": "mandel"}))["result"].clone();
             assert_eq!(
                 items["items"],
-                json!([{"kind": "array.mandelbrot", "label": "Mandelbrot", "category": items["items"][0]["category"], "starts": "array"}]),
+                json!([{"kind": "array.mandelbrot", "label": "Mandelbrot", "category": items["items"][0]["category"], "starts": "array",
+                        "description": items["items"][0]["description"], "hover": items["items"][0]["hover"]}]),
                 "{items}"
             );
+            // what the kind does (B189)
+            assert!(items["items"][0]["description"].as_str().is_some_and(|d| d.starts_with("The Mandelbrot set")), "{items}");
             // egui draws the same list, the engine named
             command(&mut h, "canvas.palette", json!({"open": true, "at": [600.0, 500.0], "query": "mandel"})).unwrap();
             h.run_steps(4);

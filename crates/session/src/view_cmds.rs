@@ -89,6 +89,9 @@ pub struct Views {
     pub acknowledgements: bool,
     /// The node the parameter editor is open on.
     pub parameters: Option<NodeId>,
+    /// The node whose help is shown (`node.help`, B189): its description and every port's help,
+    /// the stand-in for hover where there is none (the iPad's info button).
+    pub help: Option<NodeId>,
     /// The nodes whose own editors are open (`node.editor`), oldest first.
     pub editors: Vec<NodeId>,
     /// The panel's probe and zoom.

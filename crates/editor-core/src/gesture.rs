@@ -534,6 +534,12 @@ fn tap(f: &Facts<'_>, snap: &Snapshot, h: &Hit, at: Point, mods: Mods, out: &mut
                         out.push(("canvas.focus", json!({"group": g})));
                     }
                 }
+                // the info button (B189, the iPad's stand-in for hover): the node's help
+                part::INFO => {
+                    if group.is_none() {
+                        out.push(("node.help", json!({"node": id})));
+                    }
+                }
                 // a path row's Browse button (B133): the node selected, and the system's file
                 // dialog asked for (`row.browse`, invoked: the core's file ask, then the value set)
                 part::ROW if !mods.shift && !mods.primary && browse_row(snap, h, at).is_some() => {

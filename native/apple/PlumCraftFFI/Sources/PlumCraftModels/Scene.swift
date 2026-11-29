@@ -221,12 +221,14 @@ public struct Windows: Codable, Hashable, Sendable {
     public var reports: UInt64?
     /// The Acknowledgements window is open (FR4): `acknowledgements.get`.
     public var acknowledgements: Bool?
+    /// The node whose help is shown (`node.help`, B189): `help.get`.
+    public var help: String?
     public init(parameters: String? = nil, popouts: [PopoutWindow]? = nil, settings: String? = nil, messages: Bool? = nil,
                 cache: Bool? = nil, params: Bool? = nil, editors: [String]? = nil, compare: Bool? = nil, reports: UInt64? = nil,
-                acknowledgements: Bool? = nil) {
+                acknowledgements: Bool? = nil, help: String? = nil) {
         self.parameters = parameters; self.popouts = popouts; self.settings = settings; self.messages = messages
         self.cache = cache; self.params = params; self.editors = editors; self.compare = compare; self.reports = reports
-        self.acknowledgements = acknowledgements
+        self.acknowledgements = acknowledgements; self.help = help
     }
     /// The report windows open, as `report.get`'s keys: `cache`, `params`, `editor:<node>`.
     public var reportKeys: [String] {
@@ -637,7 +639,8 @@ public enum Footer: Codable, Hashable, Sendable {
     case editor(label: String, hover: String)
     case progress(fraction: Double, stage: String?)
     case error(text: String, full: String, paint: Paint)
-    case save(port: String, sheet: Bool)
+    /// `hover`: what the line does (B189; empty from a core before it).
+    case save(port: String, sheet: Bool, hover: String)
     /// A Share Result's button (FR9): a tap is the core's `node.share`; `faded`: it can't share
     /// here (drawn dimmed), and `hover` says why.
     case share(label: String, hover: String, faded: Bool)
@@ -658,7 +661,8 @@ public enum Footer: Codable, Hashable, Sendable {
         case "editor": self = .editor(label: try c.decode(String.self, forKey: .label), hover: try c.decode(String.self, forKey: .hover))
         case "progress": self = .progress(fraction: try c.decode(Double.self, forKey: .fraction), stage: try c.decodeIfPresent(String.self, forKey: .stage))
         case "error": self = .error(text: try c.decode(String.self, forKey: .text), full: try c.decode(String.self, forKey: .full), paint: try c.decode(Paint.self, forKey: .paint))
-        case "save": self = .save(port: try c.decode(String.self, forKey: .port), sheet: try c.decode(Bool.self, forKey: .sheet))
+        case "save": self = .save(port: try c.decode(String.self, forKey: .port), sheet: try c.decode(Bool.self, forKey: .sheet),
+                                  hover: try c.decodeIfPresent(String.self, forKey: .hover) ?? "")
         case "share": self = .share(label: try c.decode(String.self, forKey: .label), hover: try c.decode(String.self, forKey: .hover),
                                     faded: try c.decodeIfPresent(Bool.self, forKey: .faded) ?? false)
         case "excerpt": self = .excerpt(text: try c.decode(String.self, forKey: .text), faded: try c.decode(Bool.self, forKey: .faded), hover: try c.decode(String.self, forKey: .hover))
@@ -681,8 +685,8 @@ public enum Footer: Codable, Hashable, Sendable {
             try c.encode("progress", forKey: .kind); try c.encode(fraction, forKey: .fraction); try c.encodeIfPresent(stage, forKey: .stage)
         case .error(let text, let full, let paint):
             try c.encode("error", forKey: .kind); try c.encode(text, forKey: .text); try c.encode(full, forKey: .full); try c.encode(paint, forKey: .paint)
-        case .save(let port, let sheet):
-            try c.encode("save", forKey: .kind); try c.encode(port, forKey: .port); try c.encode(sheet, forKey: .sheet)
+        case .save(let port, let sheet, let hover):
+            try c.encode("save", forKey: .kind); try c.encode(port, forKey: .port); try c.encode(sheet, forKey: .sheet); try c.encode(hover, forKey: .hover)
         case .share(let label, let hover, let faded):
             try c.encode("share", forKey: .kind); try c.encode(label, forKey: .label); try c.encode(hover, forKey: .hover)
             try c.encode(faded, forKey: .faded)

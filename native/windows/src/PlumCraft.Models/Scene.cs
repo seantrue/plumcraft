@@ -186,6 +186,8 @@ public sealed record DocumentWindows
     public ulong? Reports { get; init; }
     /// <summary>The Acknowledgements window is open (FR4): `acknowledgements.get`.</summary>
     public bool? Acknowledgements { get; init; }
+    /// <summary>The node whose help is shown (`node.help`, B189): `help.get`.</summary>
+    public string? Help { get; init; }
 }
 
 /// <summary>One pop-out window: what it follows, its title, when to bring it forward (`raised` rises)

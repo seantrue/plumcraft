@@ -952,6 +952,26 @@
       ]
     },
     {
+      "name": "the info button opens the node's help",
+      "about": "B189 (the maintainer's decision 2B): Node Help… is in the node's menu on every shell, and help.get gives the node's description and each port's help; a tap on a face's info button (the part info, drawn by a shell without hover, the iPad) runs node.help on the node, and node.help with no node closes it",
+      "half": "read",
+      "steps": [
+        {"call": "command.run", "params": {"command": "node.add", "params": {"kind": "text.upper", "pos": [0, 0]}}, "save": {"n": "/result/id"}},
+        {"geometry": [{"node": "$n", "size": [200, 80], "header": 28, "pins": {"in": [43], "out": [43]}, "rows": [null], "parts": {"menu": [176, 4, 194, 24], "info": [154, 4, 172, 24]}}]},
+        {"call": "menu.get", "params": {"context": {"kind": "node", "node": "$n"}}, "expect": {"/result/items": {"$find": {"where": {"command": "node.help"}, "want": {"/params/node": "$n"}}}}},
+        {"call": "help.get", "params": {"node": "$n"}, "expect": {"/result/node": "$n", "/result/open": false, "/result/about/known": true, "/result/inputs/0/key": "text", "/result/outputs/0/key": "text"}},
+        {"call": "help.get", "params": {"junk": 1}, "ok": false},
+        {"gesture": {"kind": "tap", "at": {"$locate": {"node": "$n", "part": "info"}}, "slop": 1}, "only": "info", "expect": {"/result/commands/0/command": "node.help", "/result/commands/0/params/node": "$n"}},
+        {"call": "scene.get", "only": "info", "expect": {"/result/view/windows/help": "$n", "/result/selection/nodes": {"$len": 0}}},
+        {"call": "help.get", "only": "info", "expect": {"/result/node": "$n", "/result/open": true}},
+        {"call": "command.run", "params": {"command": "node.help", "params": {"node": "$n"}}},
+        {"call": "help.get", "expect": {"/result/open": true}},
+        {"call": "command.run", "params": {"command": "node.help", "params": {}}},
+        {"call": "scene.get", "expect": {"/result/view/windows/help": {"$exists": false}}},
+        {"call": "help.get", "ok": false}
+      ]
+    },
+    {
       "name": "a wire running right to left is routed round its faces, and hit there",
       "about": "N4 slice 2 (the maintainer, N3 exit card 13): a plain wire whose input is left of its output leaves to the right, runs along a channel clear of both faces and comes into its input from the left: nine cubics (28 points) instead of the four of a wire left to right; the hit test follows that shape",
       "half": "read",

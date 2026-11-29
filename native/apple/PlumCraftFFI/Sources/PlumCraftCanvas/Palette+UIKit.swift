@@ -234,10 +234,16 @@ public final class PaletteController: UIViewController, UITableViewDataSource, U
         var sub: [String] = []
         if let port = it.port { sub.append("into \(port)") }
         if let e = it.starts { sub.append("starts the \(e) engine") }
+        // B189: what the kind does, the core's words, under its name (two lines at most; the
+        // whole of it on pointer or Pencil hover)
+        if let d = it.description, !d.isEmpty { sub.insert(d, at: 0) }
         c.secondaryText = sub.isEmpty ? nil : sub.joined(separator: " · ")
         c.secondaryTextProperties.color = .secondaryLabel
+        c.secondaryTextProperties.numberOfLines = 2
         cell.contentConfiguration = c
         cell.accessibilityLabel = it.label
+        cell.accessibilityHint = it.description
+        HoverTip.set(on: cell, it.hover ?? it.description)
         return cell
     }
 

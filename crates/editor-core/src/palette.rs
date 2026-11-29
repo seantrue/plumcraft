@@ -43,6 +43,20 @@ pub fn display_name(def: &NodeDef) -> &str {
     if def.display.is_empty() { &def.id } else { &def.display }
 }
 
+/// A node type's description as a palette entry shows it: trimmed, none when empty (B189).
+pub fn description(def: &NodeDef) -> Option<&str> {
+    Some(def.description.trim()).filter(|d| !d.is_empty())
+}
+
+/// A palette entry's tooltip: the node type's description and its id (only the id when it has
+/// no description), the same words in every shell (B189).
+pub fn hover(def: &NodeDef) -> String {
+    match description(def) {
+        Some(d) => format!("{d}\n\n{}", def.id),
+        None => def.id.clone(),
+    }
+}
+
 /// The category whose kinds are never offered to a person to add.
 pub const TESTING: &str = "Testing";
 
@@ -143,7 +157,7 @@ pub fn with_starts<'a>(catalog: &'a SchemaReply, starts: &[&NodeDef]) -> std::bo
 }
 
 /// `palette.items {query?, limit?}`'s reply for a palette in `palette` (or none open):
-/// `{items: [{kind, label, category, port?, starts?}], total, wire?}`, at most `limit` (default
+/// `{items: [{kind, label, category, hover, description?, port?, starts?}], total, wire?}`, at most `limit` (default
 /// and most [`MAX_SHOWN`]) in category order, matching every word of `query` (default the
 /// palette's own); with a wire, only the kinds that take it, each with the port a pick connects.
 /// `starts` are node types the catalogue lacks whose engine isn't started
@@ -172,7 +186,10 @@ pub fn items(graph: &Graph, catalog: &SchemaReply, starts: &[&NodeDef], palette:
         .iter()
         .filter_map(|&i| {
             let def = catalog.nodes.get(i)?;
-            let mut v = json!({"kind": def.id, "label": display_name(def), "category": index.category(i)});
+            let mut v = json!({"kind": def.id, "label": display_name(def), "category": index.category(i), "hover": hover(def)});
+            if let Some(d) = description(def) {
+                v["description"] = json!(d);
+            }
             if let Some(port) = fits.as_ref().and_then(|f| f.get(&i)) {
                 v["port"] = json!(port);
             }
@@ -293,6 +310,34 @@ mod tests {
         let mut s = plumcraft_session::Session::new(text.clone());
         let n = s.execute("node.add", &json!({"kind": "text.widgets", "pos": [0, 0]})).unwrap();
         assert!(n["id"].is_string(), "{n}");
+    }
+
+    /// B189: every entry `palette.items` lists says what the kind does, in the words egui's
+    /// palette shows on hover; a description that is empty or only spaces is left out, never an
+    /// empty tooltip.
+    #[test]
+    fn palette_items_carry_the_kinds_description() {
+        let c: SchemaReply = serde_json::from_str(
+            r#"{"v": 2, "engine": {"schema_digest": "h"}, "nodes": [
+              {"id": "text.upper", "display": "Upper case", "category": ["Text"], "description": "  Makes text upper case.  "},
+              {"id": "text.blank", "display": "Blank", "category": ["Text"], "description": " \n "},
+              {"id": "text.none", "display": "None", "category": ["Text"]}
+            ]}"#,
+        )
+        .unwrap();
+        let r = items(&Graph::new(), &c, &[], None, &json!({})).unwrap();
+        let by = |k: &str| r["items"].as_array().unwrap().iter().find(|i| i["kind"] == k).cloned().unwrap();
+        assert_eq!(by("text.upper")["description"], "Makes text upper case.");
+        assert_eq!(by("text.upper")["hover"], "Makes text upper case.\n\ntext.upper");
+        for k in ["text.blank", "text.none"] {
+            assert!(by(k).get("description").is_none(), "{k}: {}", by(k));
+            assert_eq!(by(k)["hover"], k);
+        }
+        // the text engine's kinds all say what they do
+        let text = plumcraft_text::engine().schema();
+        let r = items(&Graph::new(), &text, &[], None, &json!({})).unwrap();
+        let bare: Vec<&Value> = r["items"].as_array().unwrap().iter().filter(|i| i.get("description").is_none()).collect();
+        assert!(bare.is_empty(), "{bare:?}");
     }
 
     /// Thousands of types, filtered on every keystroke: well under a frame.

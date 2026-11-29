@@ -645,6 +645,39 @@ public sealed class MessagesModel(DocumentModel model)
     }
 }
 
+/// <summary>Node Help… (B189): a node's help, `help.get {node}`, read when the core's `view.windows.help`
+/// names a node: its name, what it does and its family, then each input and output with its help. The
+/// words are the core's; the window lays them out.</summary>
+public sealed class NodeHelpModel(DocumentModel model)
+{
+    public DocumentModel Model { get; } = model;
+    public string? Node { get; private set; }
+    public JsonElement? Help { get; private set; }
+    public string? Error { get; private set; }
+    public event Action? Changed;
+
+    public async Task ReadAsync(string node)
+    {
+        Node = node;
+        try
+        {
+            var r = await Model.Core.ResultAsync("help.get", Jsonv.Object(("node", Jsonv.Of(node))), Model.RequestDoc);
+            if (Node != node) return;
+            Help = r;
+            Error = null;
+        }
+        catch (Exception e) { Error = e.Message; }
+        Changed?.Invoke();
+        Model.Poke();
+    }
+
+    /// <summary>The person closed it: the core's window closes too.</summary>
+    public async Task CloseAsync()
+    {
+        try { await Model.RunAsync("node.help", Jsonv.EmptyObject); } catch (Exception) { }
+    }
+}
+
 /// <summary>The Acknowledgements window's model (FR4): `acknowledgements.get {shell: "windows", query}`, read
 /// when it opens and as the search changes, the last search winning.</summary>
 public sealed class AcknowledgementsModel(DocumentModel model)

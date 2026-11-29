@@ -85,6 +85,9 @@ pub mod part {
     pub const ROW: u32 = 8;
     pub const PREVIEW: u32 = 9;
     pub const FOOTER: u32 = 10;
+    /// The info button a shell without hover draws in a header (the iPad's, B189): a tap is
+    /// `node.help`.
+    pub const INFO: u32 = 11;
     /// A pin's side.
     pub const INPUT: u32 = 1;
     pub const OUTPUT: u32 = 2;
@@ -103,8 +106,15 @@ pub mod part {
 }
 
 /// The names of a face's parts in `geometry.set` (`parts`), and their codes.
-const PART_NAMES: [(&str, u32); 6] =
-    [("title", part::TITLE), ("chevron", part::CHEVRON), ("icon", part::ICON), ("menu", part::MENU), ("enter", part::ENTER), ("preview", part::PREVIEW)];
+const PART_NAMES: [(&str, u32); 7] = [
+    ("title", part::TITLE),
+    ("chevron", part::CHEVRON),
+    ("icon", part::ICON),
+    ("menu", part::MENU),
+    ("enter", part::ENTER),
+    ("preview", part::PREVIEW),
+    ("info", part::INFO),
+];
 
 /// A named part of a face, in face coordinates (`[x0, y0, x1, y1]` from its top left).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -614,7 +624,7 @@ pub enum FooterTap {
 impl FooterTap {
     fn of(f: &crate::scene::Footer) -> FooterTap {
         match f {
-            crate::scene::Footer::Save { port, sheet } => FooterTap::Save { port: port.clone(), sheet: *sheet },
+            crate::scene::Footer::Save { port, sheet, .. } => FooterTap::Save { port: port.clone(), sheet: *sheet },
             crate::scene::Footer::Share { .. } => FooterTap::Share,
             _ => FooterTap::Watch,
         }
@@ -1337,6 +1347,7 @@ impl Snapshot {
                     (part::ROW, "row"),
                     (part::PREVIEW, "preview"),
                     (part::FOOTER, "footer"),
+                    (part::INFO, "info"),
                 ];
                 v["part"] = json!(names.iter().find(|(c, _)| *c == h.part).map(|(_, n)| *n));
                 v["node"] = json!(face(h.node).map(|f| f.id.as_str()));

@@ -27,6 +27,7 @@ public sealed class CoreWindows(DocWindow owner, DocumentModel model, Pictures p
     readonly Dictionary<string, PanelWindow> open = new(StringComparer.Ordinal);
     PanelWindow? messages;
     PanelWindow? acknowledgements;
+    NodeHelpWindow? help;
     SettingsWindow? settings;
 
     public void Follow(DocumentWindows w)
@@ -74,6 +75,24 @@ public sealed class CoreWindows(DocWindow owner, DocumentModel model, Pictures p
             acknowledgements.CloseFromCore();
             acknowledgements = null;
         }
+        // Node Help… (B189): on the node the core names, read again when it names another
+        if (w.Help is { } node)
+        {
+            if (help is null)
+            {
+                var h = new NodeHelpWindow(owner, new NodeHelpModel(model));
+                h.ClosedByPerson += () => { help = null; owner.NoteStatus(); };
+                help = h;
+                Ui.Prepare(h, owner, h.Size.w, h.Size.h);
+                h.Activate();
+            }
+            help.Show(node);
+        }
+        else if (help is not null)
+        {
+            help.CloseFromCore();
+            help = null;
+        }
         // Settings: open on the core's section
         if (w.Settings is { } tab)
         {
@@ -102,6 +121,8 @@ public sealed class CoreWindows(DocWindow owner, DocumentModel model, Pictures p
         messages = null;
         acknowledgements?.CloseFromCore();
         acknowledgements = null;
+        help?.CloseFromCore();
+        help = null;
         settings?.CloseFromCore();
         settings = null;
     }
@@ -112,6 +133,7 @@ public sealed class CoreWindows(DocWindow owner, DocumentModel model, Pictures p
         foreach (var (k, w) in open) o[k] = w.Describe();
         if (messages is not null) o["messages"] = messages.Describe();
         if (acknowledgements is not null) o["acknowledgements"] = acknowledgements.Describe();
+        if (help is not null) o["nodeHelp"] = help.Describe();
         if (settings is not null) o["settings"] = settings.Describe();
         return o;
     }
@@ -319,6 +341,69 @@ public sealed class ReportWindow : PanelWindow
     {
         ["key"] = report.Key, ["title"] = report.Title, ["rows"] = report.Rows, ["error"] = report.Error,
         ["sections"] = report.Reply?.Get("sections").Items().Count() ?? 0,
+    };
+}
+
+/// <summary>Node Help… (B189): the core's `help.get` for one node, its name, what it does and its family, then
+/// each input and output by name with its help, all selectable.</summary>
+public sealed class NodeHelpWindow : PanelWindow
+{
+    readonly NodeHelpModel model;
+    readonly StackPanel body = new() { Spacing = 4, Padding = new Thickness(20, 16, 20, 20) };
+
+    public override (int w, int h) Size => (460, 560);
+
+    public NodeHelpWindow(DocWindow owner, NodeHelpModel model) : base(owner, "Node Help")
+    {
+        this.model = model;
+        Content = Root(new ScrollViewer { Content = body });
+        model.Changed += Draw;
+    }
+
+    protected override Task CloseInCoreAsync() => model.CloseAsync();
+
+    /// <summary>The core names `node`: read its help (again only when it is another node).</summary>
+    public void Show(string node)
+    {
+        if (model.Node == node && model.Help is not null) return;
+        _ = model.ReadAsync(node);
+    }
+
+    void Draw()
+    {
+        if (Gone) return;
+        body.Children.Clear();
+        if (model.Help is not { } h)
+        {
+            if (model.Error is { } e) body.Children.Add(Ui.Caption(e));
+            return;
+        }
+        Title = $"Help: {h.Get("title").Str() ?? ""}";
+        var about = h.Get("about");
+        body.Children.Add(new TextBlock { Text = about.Get("name").Str() ?? "", Style = Ui.TextStyle("SubtitleTextBlockStyle"), TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+        if (about.Get("description").Str() is { Length: > 0 } d) body.Children.Add(new TextBlock { Text = d, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+        if (about.Get("family").Str() is { Length: > 0 } f) body.Children.Add(Ui.Caption(f));
+        foreach (var (side, title) in new[] { ("inputs", "Inputs"), ("outputs", "Outputs") })
+        {
+            var ports = h.Get(side).Items().ToList();
+            if (ports.Count == 0) continue;
+            body.Children.Add(Ui.Heading(title));
+            foreach (var p in ports)
+            {
+                var col = new StackPanel { Spacing = 2 };
+                col.Children.Add(new TextBlock { Text = p.Get("label").Str() ?? "", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, IsTextSelectionEnabled = true });
+                var words = Ui.Caption(p.Get("help").Str() ?? "");
+                words.IsTextSelectionEnabled = true;
+                col.Children.Add(words);
+                body.Children.Add(Ui.Card(col));
+            }
+        }
+        Owner.NoteStatus();
+    }
+
+    public override System.Text.Json.Nodes.JsonObject Describe() => new()
+    {
+        ["open"] = true, ["node"] = model.Node, ["inputs"] = model.Help?.Get("inputs").Items().Count() ?? 0,
     };
 }
 
