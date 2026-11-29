@@ -41,13 +41,25 @@ fn usage(program: &str) -> String {
         "usage: {program} register [--force] [--print] [--folder DIR]\n       {program} unregister [--folder DIR]\n\n  \
          register     offer this engine in every PlumCraft editor: write ~/.config/plumcraft/engines/<id>.toml,\n               \
          which starts this executable\n    --force    replace a manifest this command didn't write (a checkout's link)\n    \
-         --print    print the manifest instead of writing it\n    --folder   another engines folder\n  \
+         --print    print the manifest instead of writing it\n    --folder   another engines folder ($PLUMCRAFT_ENGINE_FOLDER names one too)\n  \
          unregister   remove the manifest register wrote\n"
     )
 }
 
+/// The variable every editor reads its engines folder from when set (`docs/interface.md` 16.6).
+const FOLDER_ENV: &str = "PLUMCRAFT_ENGINE_FOLDER";
+
 fn folder(args: &[String]) -> Option<PathBuf> {
+    folder_from(args, std::env::var_os(FOLDER_ENV))
+}
+
+/// `--folder`, else the variable's folder when it names one, else the person's own: a script
+/// that points the editor at scratch points `register` there too (B188).
+fn folder_from(args: &[String], env: Option<std::ffi::OsString>) -> Option<PathBuf> {
     if let Some(dir) = args.iter().position(|a| a == "--folder").and_then(|i| args.get(i + 1)) {
+        return Some(PathBuf::from(dir));
+    }
+    if let Some(dir) = env.filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(dir));
     }
     plumcraft_proto::programs::home().map(|h| h.join(".config").join("plumcraft").join("engines"))
@@ -247,6 +259,18 @@ mod tests {
         assert!(m.starts_with("# Written by `river-engine register`"), "{m}");
         assert!(m.contains(r#"command = ["/opt/bin/river-engine", "--pack", "/a b/p.toml"]"#), "{m}");
         assert!(m.contains(r#"demo = "river.demo.plum""#) && m.contains(r#"name = "River gauges""#), "{m}");
+    }
+
+    #[test]
+    fn the_engine_folder_variable_is_followed_and_folder_wins() {
+        let plain = vec!["river-engine".to_owned(), "register".to_owned()];
+        assert_eq!(folder_from(&plain, Some("/scratch/engines".into())), Some(PathBuf::from("/scratch/engines")));
+        let given = args(&["register"], Path::new("/given"));
+        assert_eq!(folder_from(&given, Some("/scratch/engines".into())), Some(PathBuf::from("/given")));
+        // unset or empty: the person's own folder
+        let own = plumcraft_proto::programs::home().map(|h| h.join(".config").join("plumcraft").join("engines"));
+        assert_eq!(folder_from(&plain, None), own);
+        assert_eq!(folder_from(&plain, Some("".into())), own);
     }
 
     #[test]

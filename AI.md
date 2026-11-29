@@ -20,6 +20,16 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-11-29 — B188: `register` follows the engine-folder variable; sixteen decisions recorded (Claude Fable 5.2)
+
+**What the maintainer said.** "Give me the decision checklist document", then to its sixteen cards: `Decisions: 1A; 2A "Eliminate pottrace references and nodes. Audit existing graphs."; 3 "Investigate what it should do and do that."; 4A; 5A; 6A; 7C; 8A; 9A; 10A; 11A; 12C; 14A; 15A; 16A` (note 24 section 26). "15A" files B188 as an issue and approves its fix.
+
+**What the AI did.** The fix (~20 LOC and two tests, ~30 LOC): both SDKs' `register` and `unregister` take `--folder`, else `$PLUMCRAFT_ENGINE_FOLDER`, else the person's own folder. The ledgers: B191 to B193 (Windows, found by an agent the day before, not confirmed), a second sighting on B132, the maintainer's "Hover works." on B189, and the decisions. B184 closed on the maintainer's "b184 checked": the one step a scripted launch could not do, a person dismissing the Mac's Share picker.
+
+**Defects in AI work.** B188 itself began as the controller's error: it briefed an agent to set the variable and run `register`, which wrote into the maintainer's real engine folder. The bug report named the Python SDK only; the Rust SDK had the same fault and was found while fixing. On the checklist, the controller's summary of the open flake did not notice that B132 already recorded the same test in another mode; the new sighting went on B132, not a new entry.
+
+**Checked.** Python `tests/test_register.py` 13 passed; Rust `register` tests 6 passed; lints as the gate runs them. Nothing was launched: no editor code changed.
+
 ### 2026-11-28 — B189: hover help everywhere it makes sense (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer said.** "The hover text only ops over the field name (used to happen over value)" (B189), "COntinue the audit to ensure help is available everywhere it makes sense.", and to the five cards of note 24 section 25: `Decisions: 1A; 2B; 3A; 4A; 5C`. This change is 1A (all ten display gaps on one branch) and 2B (on the iPad: inline help on every inspector row, tooltips for pointer and Pencil hover, and an info button on each node opening its description and its rows' help).
