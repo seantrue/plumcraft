@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`register` and `unregister` follow `$PLUMCRAFT_ENGINE_FOLDER`** (B188, #251), in the Python and Rust SDKs: `--folder`, else the variable when it names a folder, else `~/.config/plumcraft/engines`. Before, a script that pointed an editor at a scratch folder and ran an engine's `register` wrote to the person's own folder.
+
 - **Hover help everywhere it makes sense** (B189; the maintainer: "The hover text only ops over the field name (used to happen over value)"). A parameter's help shows over its value as well as its name, in the Mac's parameters popover (every widget kind) and the Windows inspector; over a face's parameter name, its output pins and labels and a node's title on the Mac, the iPad (pointer and Pencil) and Windows; on palette entries (the core now sends each kind's description); and an inherited row keeps its port's help. On the iPad every row of the parameters inspector shows its help under it, and each node has an info button (ⓘ, left of ⋮) that opens what the node does and each port's help; the same is Node Help… in every shell's node menu. Windows' part is written, not compiled.
 - **Additions to the shell interface:** `palette.items`' items have `hover` and `description`; the command `node.help`, the method `help.get`, the scene's `view.windows.help`, the face part `info` (hit part 11), and a Save Result… footer line's `hover`.
 - **Breaking, small:** `plumcraft_editor_core::scene::Footer::Save` has a new field, `hover`, and `windows::Windows` and `shell_schema::PartsReport` new fields (`help`, `info`), so a pattern naming `Save`'s fields needs `..` and a struct literal of either needs the field; `plumcraft_session::view_cmds::Views` has a new field, `help`.

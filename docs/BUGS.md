@@ -4,11 +4,25 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
-### B188. The Python SDK's `register` ignores `PLUMCRAFT_ENGINE_FOLDER`
+### B193. Windows: About shows "unknown" for the shell's commit
 
-- Reported: 2026-11-28 (the controller proposed recording it; the maintainer answered "bug:")
-- Report: the editor's core reads the engine folder from `$PLUMCRAFT_ENGINE_FOLDER` when set (`crates/editor-core/src/engines.rs`), and scripts point it at scratch. `plumcraft-engine register` and `unregister` do not: `folder()` in `python/src/plumcraft_engine/register.py` takes `--folder` or else `~/.config/plumcraft/engines`. A script or test that sets the variable and runs `register` writes to the person's real folder.
-- Context: seen on 2026-11-28. An agent, briefed by the controller to set the variable, ran `register` in two external engines' worktrees; it wrote one new manifest and replaced or wrote another in the maintainer's real engine folder. The brief was the controller's error.
+- Reported: 2026-11-28 (an agent, building the Windows installer; recorded on the maintainer's "10A", 2026-11-29)
+- Report: the installed Windows app's About gives "unknown" where the shell's commit should be.
+- Context: `native/windows`, the build made by `packaging/windows-plummer.sh` on the Windows test VM. Not confirmed by the controller. With B192, it is what a tester would quote back.
+- Issue: none
+
+### B192. Windows: About shows a stale build label, "n5-slice3"
+
+- Reported: 2026-11-28 (an agent, building the Windows installer; recorded on the maintainer's "10A", 2026-11-29)
+- Report: the installed Windows app's About shows the build label "n5-slice3", a development slice's name, in a 0.8.1 build.
+- Context: `native/windows`. Not confirmed by the controller.
+- Issue: none
+
+### B191. Windows: the person check's `engine-separate-process` step is stale
+
+- Reported: 2026-11-28 (an agent, building the Windows installer; recorded on the maintainer's "10A", 2026-11-29)
+- Report: the Windows person check passes 13 of 14 steps; the one failure, `engine-separate-process`, looks for status text the app no longer shows.
+- Context: the agent's reading, not confirmed by the controller: the check is out of date, not the app.
 - Issue: none
 
 ### B187. Tests read commonkit's policy file from the real store's folder
@@ -146,6 +160,7 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Report: in the Linux gate of branch `native/n4-prompts` the test panicked at `crates/text/tests/conformance.rs:205` (the `unwrap` of `plumcraft_conform::off_the_run_path`); the gate log kept no message beyond the panic's place. Run alone five times on the same host and commit straight after, it passed five times.
 - Context: the branch's only Rust change is 12 lines in `crates/editor-core/src/invoke.rs`, which this test does not reach; the whole suite was running beside it. Not seen before.
 - Open question: is it timing under load (the fixture uses a slow node measured in real seconds), like B39 and B40?
+- Seen again: 2026-11-28, in the Linux gate of branch `feat/239-share-node`: the sibling case `mode3_http::off_the_run_path` failed with "schema took 224ms" while the whole suite ran beside it, and passed six times of six alone on the same host and commit. That answers the open question as far as one message can: it is a time limit missed under load. Recorded on the maintainer's "14A" (note 24 section 26), 2026-11-29.
 - Issue: none
 
 ### B131. egui's `scrolling_in_past_the_picture_asks_for_detail_once` failed once: the panel's picture not yet reported
@@ -309,6 +324,16 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 
 ## Fixed
 
+### B188. The SDKs' `register` ignores `PLUMCRAFT_ENGINE_FOLDER`
+
+- Reported: 2026-11-28 (the controller proposed recording it; the maintainer answered "bug:")
+- Report: the editor's core reads the engine folder from `$PLUMCRAFT_ENGINE_FOLDER` when set (`crates/editor-core/src/engines.rs`), and scripts point it at scratch. `plumcraft-engine register` and `unregister` do not: `folder()` in `python/src/plumcraft_engine/register.py` takes `--folder` or else `~/.config/plumcraft/engines`. A script or test that sets the variable and runs `register` writes to the person's real folder.
+- Context: seen on 2026-11-28. An agent, briefed by the controller to set the variable, ran `register` in two external engines' worktrees; it wrote one new manifest and replaced or wrote another in the maintainer's real engine folder. The brief was the controller's error.
+- Decided: 2026-11-29, the maintainer's "15A" (note 24 section 26): file it as an issue and approve the fix.
+- Cause: confirmed by reading. `folder()` took `--folder` or the person's own folder and never read the variable, in the Python SDK and, the same, in the Rust SDK (`crates/engine/src/register.rs`), which the report had not named.
+- Fixed: 2026-11-29, branch `fix/b188-register-folder`. Both SDKs: `--folder`, else `$PLUMCRAFT_ENGINE_FOLDER` when it names a folder, else the person's own, as `plumcraft_editor_core::engines::manifest_folder` reads it. Tests: Python `test_the_engine_folder_variable_is_followed_and_folder_wins` (register and unregister with the variable set and a scratch home: the manifest lands in the variable's folder and nothing under the home), Rust `register::tests::the_engine_folder_variable_is_followed_and_folder_wins`. No engine was installed through an editor for this; the editors' Install Engine… passes `--folder` and is unchanged.
+- Issue: #251
+
 ### B189. A parameter row's hover help shows over the field's name only, not over its value
 
 - Reported: 2026-11-28
@@ -317,6 +342,7 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Cause: confirmed by reading and by launching. The Mac's parameters popover set the core's help (`parameters.get`'s row `help`) as the tooltip of the row's name only; the control built after it (every widget kind) got none (`native/apple/PlumCraftMac/App/Parameters.swift`). The audit of every shell found nine more gaps: the Windows inspector's controls the same; the Mac face's caption (the core hits a caption as the face's body, and the Mac looked a row up only for a row hit or an input pin), its output pins and its titles; the iPad's titles and canvas (no hover at all) and its inspector's help shown only for a row's own value; the palette (the core sent no description); an inherited row, whose `hover` the core replaced with the bundle sentence; Windows' face rows (pins only); View As on the Mac and iPad.
 - Fixed: 2026-11-28, branch fix/b189-hover-help. One rule in `docs/shell-interface.md` 8.10: a row's `hover` covers its pin, caption and value; `Widget.hover` is read by no shell; empty help is no tooltip. Core: `palette.items` carries `description` and `hover` (egui's palette uses the core's words); an inherited row keeps its port's help before the bundle sentence; empty or blank help is skipped (`scene::port_tip`); the Save Result… footer line has `hover`; new `node.help` (Node Help…, in the node's menu and Node ›), `help.get`, `view.windows.help`, and the face part `info` (a tap is `node.help`). Shells: `FaceTips` on the Mac, the iPad and Windows finds the part under the pointer from the shell's own layout, so a click or drag on a caption is unchanged (tested). The iPad (decision 2B): every inspector row's help under it, pointer and Pencil tooltips on the canvas and palette (`UIToolTipInteraction`), an info button (ⓘ, left of ⋮) on each node opening a popover of the core's help. Node Help… on the Mac (a popover), Windows (a window) and egui (a window).
 - Launched: the Mac (the scripted copy, `claude-debug/b189/mac-launch.sh`, 21 checks passed): the tooltip over a value control of every widget kind in the parameters popover (gap 1), over a face's caption, value and pin (gap 3), an output's label and pin (gap 4), a node's title (gap 5), each palette row (gap 6), and Node Help…; the canvas's tooltip read back through accessibility too. Weaker than a picture: no system tooltip window was captured (the pointer itself was never moved, so AppKit showed none); the popover's controls were read in the app, as accessibility could not reach a popover of an app never brought to the front. The iPad simulator (UI test `testTheInfoButtonAndEveryRowsHelp`): the info button and its popover, help under a wired row and under the node's own rows; pointer and Pencil hover could not be driven in the simulator. Gap 7 (inherited rows) by core test only (no engine here has a bundle). Gap 10 (View As `.help`) written, not launched. Windows (gaps 2 and 9, its palette and Node Help…): written, not compiled.
+- Confirmed: 2026-11-29, the maintainer, on a notarized Mac build of an application built on the Mac shell made from this fix: "Hover works."
 - Issue: none
 
 ### B190. The text and audio engines' ports have no real help text

@@ -208,3 +208,21 @@ def test_the_demo_is_the_packages_plum_or_an_older_json(monkeypatch):
     assert register._demo("fr8_new_pkg").name == "demo.plum"
     assert register._demo("fr8_old_pkg").name == "demo.json"
     assert register._demo("fr8_no_demo") is None
+
+
+def test_the_engine_folder_variable_is_followed_and_folder_wins(engines, monkeypatch):
+    """B188: with `$PLUMCRAFT_ENGINE_FOLDER` set and no `--folder`, register and unregister use
+    it, as every editor does, and never the person's own folder; `--folder` still wins."""
+    home = Path(scratch.mkdtemp("home-"))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    monkeypatch.setenv(register.FOLDER_ENV, str(engines))
+    assert register.main(TextEngine, ["register"]) == 0
+    assert (engines / "text.toml").is_file()
+    assert not (home / ".config").exists(), "the person's own folder was written"
+    assert register.main(TextEngine, ["unregister"]) == 0
+    assert not (engines / "text.toml").exists()
+
+    other = Path(scratch.mkdtemp("engines-")) / "other"
+    assert register.folder(["register", "--folder", str(other)]) == other
+    monkeypatch.setenv(register.FOLDER_ENV, "")
+    assert register.folder(["register"]) == home / ".config" / "plumcraft" / "engines"
