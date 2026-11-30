@@ -1864,10 +1864,20 @@
         },
         {
           "additionalProperties": false,
-          "description": "A promoted parameter's label (`group.editPromoted {newLabel}`).",
+          "description": "A promoted parameter's label (`group.editPromoted {newLabel}`), or with `field` its help\nline (`doc`) or a bound of its range (`min`, `max`); empty goes back to the port's own.",
           "properties": {
             "promoted": {
               "properties": {
+                "field": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/PromotedField"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "group": {
                   "type": "string"
                 },
@@ -2544,6 +2554,26 @@
             "faded"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "PromotedField": {
+      "description": "What of a promoted parameter is edited besides its label (decision 3A, 2026-11-29).",
+      "oneOf": [
+        {
+          "const": "doc",
+          "description": "The help line (`group.editPromoted {doc}`); empty shows the port's own.",
+          "type": "string"
+        },
+        {
+          "const": "min",
+          "description": "The lowest value (`group.editPromoted {min}`); empty clears it.",
+          "type": "string"
+        },
+        {
+          "const": "max",
+          "description": "The highest value (`group.editPromoted {max}`); empty clears it.",
+          "type": "string"
         }
       ]
     },

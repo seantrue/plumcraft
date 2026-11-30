@@ -2734,7 +2734,7 @@
         {"call": "scene.get", "expect": {"/result/nodes": {"$find": {"where": {"id": "group:$g"}, "want": {"/inputs": {"$find": {"where": {"key": "find"}, "want": {"/section": "Swap", "/label": "find"}}}}}}}},
         {"call": "scene.get", "expect": {"/result/nodes": {"$find": {"where": {"id": "group:$g"}, "want": {"/inputs": {"$find": {"where": {"key": "with"}, "want": {"/label": "with", "/node": "$a"}}}}}}}},
         {"call": "scene.get", "expect": {"/result/nodes": {"$find": {"where": {"id": "group:$g"}, "want": {"/inputs": {"$find": {"where": {"key": "times"}, "want": {"/section": "Echo"}}}}}}}},
-        {"call": "menu.get", "params": {"context": {"kind": "input", "port": {"node": "$a", "port": "find"}}}, "expect": {"/result/items/0/command": "name.edit", "/result/items/0/label": "Rename Parameter…", "/result/items/1/command": "group.editPromoted", "/result/items/1/enabled": false}},
+        {"call": "menu.get", "params": {"context": {"kind": "input", "port": {"node": "$a", "port": "find"}}}, "expect": {"/result/items/0/command": "name.edit", "/result/items/0/label": "Rename Parameter…", "/result/items/1/label": "Help Line…", "/result/items/2/label": "Minimum…", "/result/items/2/enabled": false, "/result/items/5/command": "group.editPromoted", "/result/items/5/enabled": false}},
         {"call": "command.run", "params": {"command": "group.editPromoted", "params": {"group": "$g", "label": "find", "newLabel": "look for"}}},
         {"call": "scene.get", "expect": {"/result/nodes": {"$find": {"where": {"id": "group:$g"}, "want": {"/inputs": {"$find": {"where": {"key": "find"}, "want": {"/label": "look for", "/section": "Swap"}}}}}}}},
         {"call": "graph.get", "expect": {"/result/groups/$g/promoted/0/label": "look for", "/result/groups/$g/promoted/0/port/port": "find"}},
@@ -2743,6 +2743,36 @@
         {"call": "graph.get", "expect": {"/result/groups/$g/promoted/0/label": "look for"}},
         {"call": "command.run", "params": {"command": "node.title", "params": {"node": "$a", "title": "Swap words"}}},
         {"call": "scene.get", "expect": {"/result/nodes": {"$find": {"where": {"id": "group:$g"}, "want": {"/inputs": {"$find": {"where": {"key": "find"}, "want": {"/section": "Swap words"}}}}}}}}
+      ]
+    },
+    {
+      "name": "a promoted parameter's help line and range are set from its row's menu through the core's name editor",
+      "about": "Decision 3A (2026-11-29): a promoted number's row menu has Help Line…, Minimum… and Maximum…, each the core's one-line editor (name.edit {promoted: {group, label, field}}); name.set commits through group.editPromoted, the core refuses what isn't a number, a bound outside the inner port's range and min above max, the editor staying open; an empty entry goes back to the port's own; the graph keeps doc, min and max. A text parameter's range items are disabled with why",
+      "half": "edit",
+      "steps": [
+        {"call": "command.run", "params": {"command": "node.add", "params": {"kind": "text.repeat", "pos": [0, 0]}}, "save": {"b": "/result/id"}},
+        {"call": "command.run", "params": {"command": "node.add", "params": {"kind": "text.replace", "pos": [300, 0]}}, "save": {"a": "/result/id"}},
+        {"call": "command.run", "params": {"command": "group.create", "params": {"nodes": ["$a", "$b"], "name": "words", "collapsed": true}}, "save": {"g": "/result/id"}},
+        {"call": "command.run", "params": {"command": "group.promote", "params": {"group": "$g", "port": {"node": "$b", "port": "times"}}}},
+        {"call": "command.run", "params": {"command": "group.promote", "params": {"group": "$g", "port": {"node": "$a", "port": "find"}}}},
+        {"call": "menu.get", "params": {"context": {"kind": "input", "port": {"node": "$b", "port": "times"}}}, "expect": {"/result/items/1/label": "Help Line…", "/result/items/1/command": "name.edit", "/result/items/1/params/promoted/field": "doc", "/result/items/2/label": "Minimum…", "/result/items/2/enabled": true, "/result/items/3/label": "Maximum…", "/result/items/3/params/promoted/field": "max", "/result/items/7/label": "Use the Port's Own Range", "/result/items/7/enabled": false}},
+        {"call": "menu.get", "params": {"context": {"kind": "input", "port": {"node": "$a", "port": "find"}}}, "expect": {"/result/items/2/label": "Minimum…", "/result/items/2/enabled": false, "/result/items/2/reason": "only numbers have a range ($a.find is STRING)"}},
+        {"call": "command.run", "params": {"command": "name.edit", "params": {"promoted": {"group": "$g", "label": "times", "field": "doc"}}}, "expect": {"/result/label": "Parameter help line", "/result/text": ""}},
+        {"call": "command.run", "params": {"command": "name.set", "params": {"text": "How often the words repeat"}}, "expect": {"/result/ran": "group.editPromoted"}},
+        {"call": "command.run", "params": {"command": "name.edit", "params": {"promoted": {"group": "$g", "label": "times", "field": "min"}}}, "expect": {"/result/label": "Parameter minimum", "/result/hint": "0 (the port's)"}},
+        {"call": "command.run", "params": {"command": "name.set", "params": {"text": "two"}}, "ok": false},
+        {"call": "command.run", "params": {"command": "name.set", "params": {"text": "-1"}}, "ok": false},
+        {"call": "command.run", "params": {"command": "name.set", "params": {"text": "2"}}, "expect": {"/result/ran": "group.editPromoted"}},
+        {"call": "command.run", "params": {"command": "name.edit", "params": {"promoted": {"group": "$g", "label": "times", "field": "max"}}}},
+        {"call": "command.run", "params": {"command": "name.set", "params": {"text": "1"}}, "ok": false},
+        {"call": "command.run", "params": {"command": "name.set", "params": {"text": "10"}}},
+        {"call": "graph.get", "expect": {"/result/groups/$g/promoted/0/doc": "How often the words repeat", "/result/groups/$g/promoted/0/min": 2, "/result/groups/$g/promoted/0/max": 10}},
+        {"call": "command.run", "params": {"command": "name.edit", "params": {"promoted": {"group": "$g", "label": "times", "field": "max"}}}, "expect": {"/result/text": "10"}},
+        {"call": "command.run", "params": {"command": "name.set", "params": {"text": ""}}},
+        {"call": "graph.get", "expect": {"/result/groups/$g/promoted/0/min": 2, "/result/groups/$g/promoted/0/max": {"$exists": false}}},
+        {"call": "command.run", "params": {"command": "edit.undo", "params": {}}},
+        {"call": "graph.get", "expect": {"/result/groups/$g/promoted/0/max": 10}},
+        {"call": "menu.get", "params": {"context": {"kind": "input", "port": {"node": "$b", "port": "times"}}}, "expect": {"/result/items/6/label": "Use the Port's Own Help Line", "/result/items/6/enabled": true, "/result/items/7/enabled": true}}
       ]
     },
     {
