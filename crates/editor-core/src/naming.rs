@@ -551,6 +551,18 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_number_ports_bound_must_be_whole() {
+        let (mut d, g, ..) = doc();
+        let e = set(&mut d, &g, "times", "min", "2.5").unwrap_err();
+        assert!(e.contains("the bound of a whole-number port must be a whole number"), "{e}");
+        assert!(d.naming.is_some(), "the field stays open");
+        execute(&mut d, "name.set", &json!({"text": "3.0"})).unwrap();
+        assert_eq!(promoted(&d, &g, "times").min, Some(3.0));
+        // the command itself refuses it too, whoever sends it (egui's group window)
+        assert!(execute(&mut d, "group.editPromoted", &json!({"group": g, "label": "times", "max": 7.25})).is_err());
+    }
+
+    #[test]
     fn a_bad_target_is_refused() {
         let (mut d, g, ..) = doc();
         for t in [
