@@ -613,12 +613,15 @@ pub fn browse_rect(widget: Rect) -> Rect {
 
 /// What a tap on a face's footer item does (a core gesture, the same in every shell): Save
 /// Result… saves (and Contact Sheet…, on the line's right half, when offered); a Share Result's
-/// Share Result… shares (FR9); any other line watches the node, as before.
+/// Share Result… shares (FR9); an editor's line (Edit Mask…) opens the node's editor, as the
+/// row's caption and the node's menu do (before, it watched the node and so opened its output's
+/// value window); any other line watches the node, as before.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FooterTap {
     Watch,
     Save { port: String, sheet: bool },
     Share,
+    Editor,
 }
 
 impl FooterTap {
@@ -626,6 +629,7 @@ impl FooterTap {
         match f {
             crate::scene::Footer::Save { port, sheet, .. } => FooterTap::Save { port: port.clone(), sheet: *sheet },
             crate::scene::Footer::Share { .. } => FooterTap::Share,
+            crate::scene::Footer::Editor { .. } => FooterTap::Editor,
             _ => FooterTap::Watch,
         }
     }
@@ -1480,6 +1484,12 @@ impl Snapshot {
         self.footer_rect(nid, |t| matches!(t, FooterTap::Share))
     }
 
+    /// The rect of face `nid`'s editor line in its footer (Edit Mask…), when it has one the
+    /// shell measured.
+    pub fn editor_footer_rect(&self, nid: u64) -> Option<Rect> {
+        self.footer_rect(nid, |t| matches!(t, FooterTap::Editor))
+    }
+
     fn footer_rect(&self, nid: u64, which: impl Fn(&FooterTap) -> bool) -> Option<Rect> {
         let f = self.face_by_nid(nid)?;
         let k = i32::try_from(f.footer.iter().position(which)?).ok()?;
@@ -1782,6 +1792,11 @@ pub fn locate(snap: &Snapshot, measured: &Measured, params: &Value) -> Result<Va
                     .share_footer_rect(nid)
                     .map(|f| f.center())
                     .ok_or_else(|| format!("face {} has no Share Result… line measured", crate::selection::shown_id(id)))?,
+                // the footer's editor line (Edit Mask…), its middle: where the shell measured it
+                ("editor", _) => snap
+                    .editor_footer_rect(nid)
+                    .map(|f| f.center())
+                    .ok_or_else(|| format!("face {} has no editor line measured", crate::selection::shown_id(id)))?,
                 (other, _) => match PART_NAMES.iter().find(|(n, _)| *n == other) {
                     Some((_, code)) => snap
                         .part_rect(nid, *code)
@@ -1789,7 +1804,7 @@ pub fn locate(snap: &Snapshot, measured: &Measured, params: &Value) -> Result<Va
                         .ok_or_else(|| format!("face {} has no {other} measured", crate::selection::shown_id(id)))?,
                     None => {
                         return Err(format!(
-                            "part {:?}: center, header, body, save, share, or a part the shell measured (title, chevron, icon, menu, enter, preview)",
+                            "part {:?}: center, header, body, save, share, editor, or a part the shell measured (title, chevron, icon, menu, enter, preview)",
                             other.chars().take(32).collect::<String>()
                         ));
                     }

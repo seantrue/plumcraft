@@ -582,6 +582,12 @@ fn tap(f: &Facts<'_>, snap: &Snapshot, h: &Hit, at: Point, mods: Mods, out: &mut
                     out.push(select(id, mods));
                     out.push(("node.share", json!({"node": id, "ask": true})));
                 }
+                // an editor's footer line (Edit Mask…) opens the node's editor, as the row's
+                // caption (B173) and the node's menu do
+                part::FOOTER if !mods.shift && !mods.primary && group.is_none() && matches!(snap.footer_tap(h.node, h.index), Some((FooterTap::Editor, _))) => {
+                    out.push(select(id, mods));
+                    out.push(("node.editor", json!({"node": id})));
+                }
                 _ => {
                     out.push(select(id, mods));
                     // a title, a preview or a footer's excerpt watches the node (when it has an

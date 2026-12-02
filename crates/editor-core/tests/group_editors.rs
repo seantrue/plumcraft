@@ -177,3 +177,41 @@ fn a_path_row_naming_the_mask_editor_opens_it_by_its_caption_and_the_menu() {
     );
     assert!(!items.iter().any(|i| i.command.as_deref() == Some("node.editor")));
 }
+
+/// The footer's "Edit Mask…" line (the same node as above, its `mask` input unwired, already run
+/// or not) opens the editor, as the row's caption and the node's menu do. Before, a tap on any
+/// footer line but Save Result… and Share Result… watched the node, so this one opened its
+/// output's value window (PlumImpress B16: Edit Intermediate's `edits`, a text viewer saying "no
+/// edits").
+#[test]
+fn the_footer_edit_mask_line_opens_the_editor() {
+    let catalog = serde_json::from_value(json!({"nodes": [{"id": "t.edit", "display": "Edit",
+        "editor": {"kind": "mask", "port": "mask"},
+        "inputs": [{"name": "image", "type": "ARRAY", "socket": "socket"},
+                   {"name": "mask", "type": "STRING", "default": "", "path": {"mode": "save", "filters": []}}],
+        "outputs": [{"name": "out", "type": "ARRAY"}]}]}))
+    .unwrap();
+    let mut d = Document::new(Session::new(catalog));
+    let n = execute(&mut d, "node.add", &json!({"kind": "t.edit", "pos": [0, 0]})).unwrap()["id"].as_str().unwrap().to_owned();
+    let sc = plumcraft_editor_core::control::Shell::scene(&d).unwrap();
+    let footer = &sc.nodes.iter().find(|f| f.id == n).unwrap().footer;
+    let k = footer
+        .iter()
+        .position(|f| matches!(f, plumcraft_editor_core::scene::Footer::Editor { label, .. } if label == "Edit Mask…"))
+        .expect("the footer's Edit Mask… line");
+    // each footer line measured as a 16 px strip under the rows, this one at y 100..116
+    let rects: Vec<Value> = (0..footer.len()).map(|i| json!([10, 100 + 20 * (i as i32 - k as i32), 200, 116 + 20 * (i as i32 - k as i32)])).collect();
+    execute(
+        &mut d,
+        "geometry.set",
+        &json!({"faces": [{"node": n, "size": [260, 160], "header": 28, "pins": {"in": [43, 65], "out": [43]},
+                           "rows": [null, [10, 56, 250, 74]], "parts": {"footer": rects}}]}),
+    )
+    .unwrap();
+    let t = gesture(&mut d, json!({"kind": "tap", "at": [60, 108], "slop": 1}));
+    let commands: Vec<String> = t["commands"].as_array().unwrap().iter().map(|c| c["command"].as_str().unwrap_or("").to_owned()).collect();
+    assert!(commands.iter().any(|c| c == "node.editor"), "the footer line opens the editor: {t}");
+    assert!(!commands.iter().any(|c| c == "run.watch"), "and doesn't watch the node: {t}");
+    let opened = t["commands"].as_array().unwrap().iter().find(|c| c["command"] == "node.editor").unwrap();
+    assert_eq!((opened["params"]["node"].as_str(), opened["ok"].as_bool()), (Some(n.as_str()), Some(true)), "{t}");
+}

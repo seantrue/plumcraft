@@ -292,6 +292,14 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 
 ## Fixed
 
+### B194. The footer's "Edit Mask…" line opened the node's output, not the mask editor
+
+- Reported: 2026-12-02, in PlumImpress (its B16): "edit intermediate mask still doesn't have a edit widget", then, with a screenshot: "Clicking the blue edit mask gets:" a text window titled "Edit Intermediate · edits" saying "no edits".
+- Context: the Mac app, a node naming the core's mask editor (PlumImpress's Edit Intermediate), run, its `mask` input unwired. The node's footer shows the editor's line, "Edit Mask…", drawn as a link.
+- Cause (confirmed by a test and a launch): `FooterTap::of` (`crates/editor-core/src/geometry.rs`) gave Save Result… and Share Result… their own taps and every other footer line `Watch`, so a tap on "Edit Mask…" watched the node (`run.watch`), which opened its first output's value window (the `edits` text viewer). B173 had made the row's caption and the node's menu open the editor, not the footer line.
+- Fixed: 2026-12-02, branch `fix/footer-editor-link`: `FooterTap::Editor`; a tap on the line selects the node and sends `node.editor`, as the caption and the menu do. `geometry.locate` takes `part: "editor"` (the line's middle, where the shell measured it), so a script can aim at it. Test `the_footer_edit_mask_line_opens_the_editor` (failed before: `selection.set`, `run.watch`). Launched: a scripted copy of PlumImpress for the Mac on a run Edit Intermediate; a tap at the line the shell measured sent `selection.set`, `node.editor`, and the app's windows were the graph's and "Mask".
+- Issue: none
+
 ### B191. Windows: the person check's `engine-separate-process` step is stale
 
 - Reported: 2026-11-28 (an agent, building the Windows installer; recorded on the maintainer's "10A", 2026-11-29)

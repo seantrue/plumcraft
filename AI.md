@@ -20,6 +20,16 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-02 — B194: the footer's "Edit Mask…" line opens the mask editor (Claude Opus 5.5)
+
+**What the maintainer asked for:** in PlumImpress, "edit intermediate mask still doesn't have a edit widget", then a screenshot of what clicking the blue "Edit Mask…" did (a text window, "Edit Intermediate · edits", "no edits"), then "fix it now".
+
+**What the AI did (~25 LOC, one test):** found the cause by reading the gesture path: `FooterTap::of` mapped every footer line but Save and Share to `Watch`, so the editor's line watched the node and opened its first output's value window. Added `FooterTap::Editor` and its gesture (select, then `node.editor`, as B173's caption and menu do), and `part: "editor"` for `geometry.locate` (documented in `docs/control-protocol.md`). New test `the_footer_edit_mask_line_opens_the_editor`, which failed first with `selection.set`, `run.watch`.
+
+**Checked:** fmt; clippy (`--all-targets --all-features -D warnings`); `cargo nextest run --workspace` 1825 of 1830 passed: the five failures are commonkit's two run-folder tests (pass with the CI environment) and three that fail the same way on the base (`reload_offers_a_manifest_installed_while_running`, `wordcraft_lists_and_runs_its_nodes`, `hidden_params_match_the_baseline`); Python 373 passed, 1 failed (the same commonkit run-folder test), ruff clean. Launched: PlumImpress for the Mac built against this branch, as a scripted copy on a run Edit Intermediate; `geometry.locate part: editor` found the line the shell measured, a tap there sent `selection.set`, `node.editor`, and the app's windows were the graph's and "Mask".
+
+**Slip:** to show the Mask window, the AI captured its screen region; another application's window was on top there, so the picture showed that instead. It was deleted unviewed beyond the one look, and the window's title (from System Events) is the evidence kept.
+
 ### 2026-11-29 — A promoted input's help line and range from the core's menus, decision 3A (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer decided.** On a card about a form, on a website built on an engine pack, that shows a graph's promoted inputs with their own help line and narrower range: "Decisions: 1A; 2A; 3A; 4A; go 1-3", 3A being "Add core menu items for the help line and the range (small; the shells show the core's menus)". The controller added: no shell code (a shell-side user action is a defect), prefer the core's existing one-line name editor, and a launch on the Mac before any claim.
