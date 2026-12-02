@@ -181,8 +181,8 @@ fn a_path_row_naming_the_mask_editor_opens_it_by_its_caption_and_the_menu() {
 /// The footer's "Edit Mask…" line (the same node as above, its `mask` input unwired, already run
 /// or not) opens the editor, as the row's caption and the node's menu do. Before, a tap on any
 /// footer line but Save Result… and Share Result… watched the node, so this one opened its
-/// output's value window (PlumImpress B16: Edit Intermediate's `edits`, a text viewer saying "no
-/// edits").
+/// output's value window (an application's "edit an intermediate" node: its `edits`, a text
+/// viewer saying "no edits").
 #[test]
 fn the_footer_edit_mask_line_opens_the_editor() {
     let catalog = serde_json::from_value(json!({"nodes": [{"id": "t.edit", "display": "Edit",
