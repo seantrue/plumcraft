@@ -124,3 +124,73 @@ fn what_may_cross_an_engine_border() {
     assert!(ok("LAYER", &tl, &aul).unwrap_err().contains("is Composite in text but Bytes in audio"));
     assert!(ok("LAYER", &tl, ar).unwrap_err().contains("array has no type LAYER"));
 }
+
+fn twin_port(name: &str, ty: &str) -> plumcraft_proto::catalogue::Port {
+    plumcraft_proto::catalogue::Port { name: name.into(), ty: ty.into(), ..Default::default() }
+}
+
+fn twin_node(
+    id: &str,
+    display: &str,
+    inputs: Vec<plumcraft_proto::catalogue::Port>,
+    outputs: Vec<plumcraft_proto::catalogue::Port>,
+) -> plumcraft_proto::catalogue::NodeDef {
+    plumcraft_proto::catalogue::NodeDef { id: id.into(), display: display.into(), inputs, outputs, ..Default::default() }
+}
+
+/// The first engine of the twin test: a Load Image and a Stretch.
+fn first_again() -> SchemaReply {
+    let mut c = SchemaReply::default();
+    c.engine.name = "First".into();
+    c.nodes = vec![
+        twin_node("a.load", "Load Image", vec![twin_port("path", "STRING")], vec![twin_port("rgb", "ARRAY")]),
+        twin_node("a.stretch", "Stretch", vec![twin_port("array", "ARRAY")], vec![twin_port("stretched", "ARRAY")]),
+    ];
+    c
+}
+
+/// The second: the same Load Image, a Stretch with another input, and a Paint Mask.
+fn second_again() -> SchemaReply {
+    let mut c = SchemaReply::default();
+    c.engine.name = "Second".into();
+    c.nodes = vec![
+        twin_node("b.load", "Load Image", vec![twin_port("path", "STRING")], vec![twin_port("rgb", "ARRAY")]),
+        twin_node("b.stretch", "Stretch", vec![twin_port("array", "ARRAY"), twin_port("percent", "FLOAT")], vec![twin_port("stretched", "ARRAY")]),
+        twin_node("b.paint", "Paint Mask", vec![twin_port("picture", "ARRAY")], vec![twin_port("mask", "ARRAY")]),
+    ];
+    c
+}
+
+/// Two engines offering a node under the same name (an application running its own engine and
+/// PlumCraft's array engine): the later engine's kind with the same ports is shadowed by the
+/// earlier one's, so a person is offered one Load Image; the later kind with the same name and
+/// other ports keeps its place, named for its engine; a name only the later engine has is left
+/// alone. Every kind is still in the catalogue, so a workflow naming any of them opens and runs.
+#[test]
+fn a_later_engines_twin_is_shadowed_and_a_same_named_node_with_other_ports_is_named_for_its_engine() {
+    let m = merge::catalogue(&[("first".into(), first_again()), ("second".into(), second_again())]);
+    let get = |id: &str| m.schema.node(id).unwrap_or_else(|| panic!("{id} is in the merged catalogue"));
+    assert_eq!(get("b.load").shadowed_by.as_deref(), Some("a.load"), "the twin");
+    assert_eq!(get("b.load").display, "Load Image");
+    assert_eq!((get("b.stretch").shadowed_by.as_deref(), get("b.stretch").display.as_str()), (None, "Stretch (Second)"), "other ports");
+    assert_eq!((get("b.paint").shadowed_by.as_deref(), get("b.paint").display.as_str()), (None, "Paint Mask"), "its own name");
+    for id in ["a.load", "a.stretch"] {
+        assert_eq!(
+            (get(id).shadowed_by.as_deref(), get(id).display.as_str() == "Load Image" || get(id).display == "Stretch"),
+            (None, true),
+            "{id}: the first engine's, as it was"
+        );
+    }
+    // the order decides: the same two engines the other way round shadow the other kind
+    let (f, s2) = (first_again(), second_again());
+    let m2 = merge::catalogue(&[("second".into(), s2), ("first".into(), f)]);
+    assert_eq!(m2.schema.node("a.load").and_then(|n| n.shadowed_by.clone()).as_deref(), Some("b.load"));
+    assert_eq!(m2.schema.node("b.load").and_then(|n| n.shadowed_by.clone()), None);
+}
+
+/// One engine's catalogue merged alone, as an application with one engine has it, marks nothing.
+#[test]
+fn one_engine_shadows_nothing() {
+    let m = merge::catalogue(&[("array".into(), plumcraft_array::engine().schema())]);
+    assert!(m.schema.nodes.iter().all(|n| n.shadowed_by.is_none()), "nothing to shadow");
+}

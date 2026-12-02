@@ -25,6 +25,11 @@ pub struct Merged {
 
 /// Merge `parts` (engine id, its catalogue), in order: what two engines both declare is taken
 /// from the first, and a wire type they declare with different media is a warning.
+///
+/// A later engine's kind that an earlier engine already offers under the same display name with
+/// the same ports is shadowed (`NodeDef.shadowed_by`, the earlier kind): a person is offered the
+/// earlier one. One with the same name and other ports keeps its place, named for its engine
+/// ("Stretch (Array)"), so the two can be told apart.
 pub fn catalogue(parts: &[(String, SchemaReply)]) -> Merged {
     let mut m = Merged::default();
     let s = &mut m.schema;
@@ -62,6 +67,7 @@ pub fn catalogue(parts: &[(String, SchemaReply)]) -> Merged {
                 s.families.push(f.clone());
             }
         }
+        let engine_name = if part.engine.name.is_empty() { id.clone() } else { part.engine.name.clone() };
         for n in &part.nodes {
             m.owners.entry(n.id.clone()).or_default().push(id.clone());
             match s.nodes.iter_mut().find(|x| x.id == n.id) {
@@ -69,6 +75,15 @@ pub fn catalogue(parts: &[(String, SchemaReply)]) -> Merged {
                 None => {
                     let mut n = n.clone();
                     n.engines = vec![id.clone()];
+                    // an earlier engine's kind of this name, shown to a person (not itself shadowed)
+                    let earlier = s.nodes.iter().find(|x| x.display == n.display && x.shadowed_by.is_none() && x.engines.first() != Some(id));
+                    if let Some(x) = earlier {
+                        if plumcraft_proto::catalogue::same_ports(x, &n) {
+                            n.shadowed_by = Some(x.id.clone());
+                        } else {
+                            n.display = format!("{} ({engine_name})", n.display);
+                        }
+                    }
                     s.nodes.push(n);
                 }
             }
