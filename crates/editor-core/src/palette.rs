@@ -61,9 +61,10 @@ pub fn hover(def: &NodeDef) -> String {
 pub const TESTING: &str = "Testing";
 
 /// Whether a person is offered `def` to add (the palette, Node › Add): not a kind in a
-/// [`TESTING`] category, at any depth of its path.
+/// [`TESTING`] category, at any depth of its path, and not one an earlier engine already offers
+/// under the same name with the same ports (`NodeDef::shadowed_by`, set when catalogues merge).
 pub fn offered(def: &NodeDef) -> bool {
-    !def.category.iter().any(|c| c == TESTING)
+    !def.category.iter().any(|c| c == TESTING) && def.shadowed_by.is_none()
 }
 
 /// A category path as shown (`Text › Testing`); `Other` when empty.
@@ -147,12 +148,34 @@ pub fn fitting(graph: &Graph, catalog: &SchemaReply, end: &PortRef, from_output:
 
 /// `catalog` with `starts` after its own nodes: the node types an engine not started offers,
 /// which choosing starts (N4 slice 1). Borrowed when there are none.
+///
+/// As when catalogues merge, a node type the catalogue (or an earlier one of `starts`) already
+/// offers under the same name with the same ports is shadowed (`NodeDef::shadowed_by`), so a
+/// person is offered one Load Image, not one per engine; one with the same name and other ports
+/// is named for its engine ("Stretch (Array)").
 pub fn with_starts<'a>(catalog: &'a SchemaReply, starts: &[&NodeDef]) -> std::borrow::Cow<'a, SchemaReply> {
     if starts.is_empty() {
         return std::borrow::Cow::Borrowed(catalog);
     }
     let mut c = catalog.clone();
-    c.nodes.extend(starts.iter().map(|d| (*d).clone()));
+    for d in starts {
+        let mut d = (*d).clone();
+        if d.shadowed_by.is_none() {
+            let earlier = c.nodes.iter().find(|x| x.display == d.display && x.shadowed_by.is_none() && x.id != d.id);
+            if let Some(x) = earlier {
+                if plumcraft_proto::catalogue::same_ports(x, &d) {
+                    d.shadowed_by = Some(x.id.clone());
+                } else if let Some(engine) = d.engines.first() {
+                    let mut name = engine.clone();
+                    if let Some(f) = name.get_mut(..1) {
+                        f.make_ascii_uppercase();
+                    }
+                    d.display = format!("{} ({name})", d.display);
+                }
+            }
+        }
+        c.nodes.push(d);
+    }
     std::borrow::Cow::Owned(c)
 }
 
@@ -290,6 +313,53 @@ mod tests {
     /// The maintainer's decision (2026-11-21, card 31 B): a Testing kind is not offered by
     /// `palette.items` for any query or dropped wire, nor by the Node › Add menu, but `node.add`
     /// by id still adds it.
+    /// An engine not started offers a twin of a kind the catalogue has (same name and ports), a
+    /// kind of the same name with other ports, and one of its own: the palette offers the
+    /// catalogue's Load Image once, the other Stretch named for its engine, and Paint Mask.
+    #[test]
+    fn starts_that_twin_the_catalogue_are_not_offered_twice() {
+        use plumcraft_proto::catalogue::Port;
+        let port = |n: &str, t: &str| Port { name: n.into(), ty: t.into(), ..Port::default() };
+        let def = |id: &str, display: &str, inputs: Vec<Port>| NodeDef {
+            id: id.into(),
+            display: display.into(),
+            category: vec!["Images".into()],
+            inputs,
+            outputs: vec![port("rgb", "ARRAY")],
+            ..NodeDef::default()
+        };
+        let catalog = SchemaReply {
+            nodes: vec![def("vi.op.load_image", "Load Image", vec![port("path", "STRING")]), def("vi.op.stretch", "Stretch", vec![port("array", "ARRAY")])],
+            ..SchemaReply::default()
+        };
+        let mut twin = def("array.load_image", "Load Image", vec![port("path", "STRING")]);
+        let mut other = def("array.stretch", "Stretch", vec![port("array", "ARRAY"), port("percent", "FLOAT")]);
+        let mut own = def("array.paint_mask", "Paint Mask", vec![port("picture", "ARRAY")]);
+        for d in [&mut twin, &mut other, &mut own] {
+            d.engines = vec!["array".into()];
+        }
+        let c = with_starts(&catalog, &[&twin, &other, &own]);
+        let got = |id: &str| c.nodes.iter().find(|n| n.id == id).unwrap();
+        assert_eq!(got("array.load_image").shadowed_by.as_deref(), Some("vi.op.load_image"));
+        assert!(!offered(got("array.load_image")) && offered(got("vi.op.load_image")));
+        assert_eq!((got("array.stretch").display.as_str(), offered(got("array.stretch"))), ("Stretch (Array)", true));
+        assert_eq!((got("array.paint_mask").display.as_str(), offered(got("array.paint_mask"))), ("Paint Mask", true));
+        let mut index = PaletteIndex::default();
+        index.refresh(&c);
+        let shown: Vec<&str> = index.filter("load image", 10).0.into_iter().map(|i| c.nodes[i].id.as_str()).collect();
+        assert_eq!(shown, vec!["vi.op.load_image"], "one Load Image");
+    }
+
+    /// A kind an earlier engine already offers under the same name and ports (set when
+    /// catalogues merge) is not offered to a person; the same kind unshadowed is.
+    #[test]
+    fn a_shadowed_kind_is_not_offered() {
+        let mut d = NodeDef { id: "array.load_image".into(), display: "Load Image".into(), ..NodeDef::default() };
+        assert!(offered(&d));
+        d.shadowed_by = Some("vi.op.load_image".into());
+        assert!(!offered(&d));
+    }
+
     #[test]
     fn testing_kinds_are_not_offered_but_are_added_by_id() {
         let text = plumcraft_text::engine().schema();
