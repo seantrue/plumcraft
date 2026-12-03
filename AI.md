@@ -20,6 +20,16 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-03 — The run planner keeps an engine whole around another engine's source node (Claude Opus 5.5)
+
+**What the maintainer asked for:** Vary Range wired into a node of the research software's renderer failed (`input "boxes": no <i8 arrays here`); of three fixes offered, "Do 1 and 3. 2 should not be necessary, and violates the do it once rule" (3 is this one; 1 is the app's own dtype fix; 2 would have copied the Vary nodes into that engine).
+
+**What was found:** `plan::build` gave each node the earliest depth its inputs allow, so another engine's node with nothing upstream (Vary Range) feeding the middle of an engine's chain split that engine in two fragments, and every wire between them became a crossing.
+
+**What the AI did:** `plan::placement` computes the earliest (ASAP) and the latest (ALAP: a node as deep as its readers allow, a node nothing reads as deep as its engine's deepest) depths and keeps the one with fewer fragments, ASAP on a tie, so no graph splits more than before; both keep the rule that makes fragments acyclic. ~45 LOC in `crates/coordinator/src/plan.rs`; test `a_source_of_another_engine_keeps_an_engine_whole` in `tests/plan.rs`.
+
+**Checked:** the coordinator's tests all pass (the A → B → A and branch cases unchanged), clippy clean; in the app, built against this branch with the dtype fix taken out, the maintainer's sweep (Vary Range into Wet Paint's `tau`) runs in one renderer fragment (10 s against 15 s split), pixel for pixel the paintings of the split run.
+
 ### 2026-12-03 — One shared store for every launch; persistence from 0.5 s (Claude Opus 5.5)
 
 **What the maintainer asked for:** "All launches of a commonkit app on a desktop (mac, windows, linux) should share a common, configurable cache. commonkit persistence across sessions is a key design feature. If necessary, add .app specific configuration to point it to the share commonkit. Move the threshold for persistance from 1 to .5 seconds."
