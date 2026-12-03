@@ -3263,6 +3263,15 @@
           },
           "type": "array"
         },
+        "editorsRaised": {
+          "additionalProperties": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "For an open editor asked for again, a count that rises each time (`node.editor`, B194):\nthe shell brings that editor's window forward, as for a pop-out's `raised`.",
+          "type": "object"
+        },
         "help": {
           "description": "The node whose help is shown (`node.help`, B189): a native shell shows `help.get` in a\npopover or window of its own, and closes it with `node.help {}`.",
           "type": [

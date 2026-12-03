@@ -215,6 +215,9 @@ public struct Windows: Codable, Hashable, Sendable {
     public var params: Bool?
     /// The nodes whose value editor is open (N4 slice 6): `report.get {window: "editor", node}`.
     public var editors: [String]?
+    /// For an open editor asked for again, a count that rises each time (B194): bring that
+    /// editor's window forward when it does, as for a pop-out's `raised`.
+    public var editorsRaised: [String: UInt64]?
     /// Compare is open (N4 slice 6): `compare.get`.
     public var compare: Bool?
     /// Changes when what an open report reads changes: read it again then.
@@ -225,10 +228,10 @@ public struct Windows: Codable, Hashable, Sendable {
     public var help: String?
     public init(parameters: String? = nil, popouts: [PopoutWindow]? = nil, settings: String? = nil, messages: Bool? = nil,
                 cache: Bool? = nil, params: Bool? = nil, editors: [String]? = nil, compare: Bool? = nil, reports: UInt64? = nil,
-                acknowledgements: Bool? = nil, help: String? = nil) {
+                acknowledgements: Bool? = nil, help: String? = nil, editorsRaised: [String: UInt64]? = nil) {
         self.parameters = parameters; self.popouts = popouts; self.settings = settings; self.messages = messages
         self.cache = cache; self.params = params; self.editors = editors; self.compare = compare; self.reports = reports
-        self.acknowledgements = acknowledgements; self.help = help
+        self.acknowledgements = acknowledgements; self.help = help; self.editorsRaised = editorsRaised
     }
     /// The report windows open, as `report.get`'s keys: `cache`, `params`, `editor:<node>`.
     public var reportKeys: [String] {

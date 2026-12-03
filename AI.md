@@ -20,6 +20,28 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-02 — The mask editor draws the mask as alpha; Paint Mask starts at 0.5 (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Very hard to see the mask as a pale blue overlay on a full intensity largely blue image. How about painting the alpha layer, defaulting to a 50% intensity. This should show the image becoming more or less visible as the alpha layer changes." Asked whether 50% meant the display of unmasked areas or a new mask's value, they chose "Both", then "set unmasked to 0%, not 50%".
+
+**What the AI did:** the Apple shells' mask editor (`MaskEditor.swift`) draws the picture × (`Unmasked` + (1 − `Unmasked`) × mask) over black, with an `Unmasked` slider (default 0) in place of the blue tint; `array.paint_mask` starts at `MASK_START` = 0.5 with no mask wired in and always sends the editor that start as its `base`, so the Swift and core canvases start there with no change of their own, and the other node using the mask editor (an application's "edit an intermediate", which sends no base) is untouched. Docs: `shell-interface.md`, the node's help. Test `an_unwired_paint_mask_gives_its_editor_a_half_start`; ~70 LOC with the test.
+
+**Slips:** the first check of the unwired case, in the application's demo graph, showed "Run the graph…" after a run; the AI took an hour of probes to find that the run had not finished (a slow watercolour node downstream of a mask now 0.5 everywhere), with temporary debug prints in the engine and session, removed. One probe script forgot to authenticate; one shell line was refused for an unguarded `rm -rf $D/run`. The finding is recorded as a bug: the editor's picture waits for the whole run.
+
+**Checked:** array, ffi, editor-core, session and engine tests, 761 passed; clippy and fmt clean. On a scripted copy of the application's Mac app, the Mask window captured alone: the wired sky mask at Unmasked 0.5 (the sky at full, the rest at half), the unwired start at Unmasked 0 (the picture at half), and an erase stroke darkening its band.
+
+### 2026-12-02 — B194, finished: an open editor comes forward; a double-click opens nothing over it (Claude Opus 5.5)
+
+**What the maintainer reported:** after the first B194 fix, "'edit mask' just brings up a view of the mask data", with a screenshot of the value viewer; then "One click does nothing. Two clicks opens the value viewer." They had the AI relaunch their own app with a control port ("Go with control") and asked for the fix ("Fix").
+
+**What was found:** the first fix was right but only half the story. With the control port, a tap on the line sent `node.editor` and the core answered `open: true`, yet the Mask window stayed behind the graph's: the Mac shell's `CoreWindows.follow` opens windows it doesn't have and never raises one it has. A double tap sent `view.popout`, whose window landed almost exactly over the editor.
+
+**What the AI did:** `Views.editors_raised` and `Windows.editors_raised` (`editorsRaised` in JSON), bumped by `node.editor` on an open editor and dropped when it closes; the Mac shell raises the editor's window when its count rises (`Popouts.swift`, a shared `put`); `double_tap` sends nothing on a footer line that does something. The test above (~25 lines, the B194 test's setup made a helper); `shell1.json` regenerated. ~60 LOC of Rust and Swift.
+
+**Slips:** the first B194 entry said the line was fixed after a check that only ever sent one tap to a closed editor, in a fresh scripted copy; the maintainer's app had the editor open already. The AI also first told the maintainer the window was the editor (it was, behind) and then that a double-click was to blame, before the control port showed a single click doing nothing visible.
+
+**Checked:** editor-core and session tests, 501 passed; clippy and fmt clean.
+
 ### 2026-12-02 — B194: the footer's "Edit Mask…" line opens the mask editor (Claude Opus 5.5)
 
 **What the maintainer asked for:** in an application built on the Mac shell, "edit intermediate mask still doesn't have a edit widget", then a screenshot of what clicking the blue "Edit Mask…" did (a text window naming the node's `edits`, "no edits"), then "fix it now".

@@ -86,8 +86,12 @@ fn paint_mask_strokes_are_files_beside_the_document_one_undo_step_each() {
     c.run("mask.clear", json!({"node": pm}));
     assert_eq!(c.run("mask.get", json!({"node": pm}))["value"], "");
     assert_eq!(c.call("ui.inspect", json!({}))["result"]["undo"], "Clear Mask");
+    // with no mask wired in, the mask starts at 0.5 (array.paint_mask's MASK_START): an erase
+    // changes it; a stroke with no flow changes nothing and leaves no edit
+    let r = c.run("mask.stroke", json!({"node": pm, "tool": "erase", "points": [[10, 10]], "flow": 0.0}));
+    assert_eq!(r["value"], "", "a stroke that changes nothing leaves no edit");
     let r = c.run("mask.stroke", json!({"node": pm, "tool": "erase", "points": [[10, 10]]}));
-    assert_eq!(r["value"], "", "erasing nothing leaves no edit");
+    assert_ne!(r["value"], "", "the mask starts at 0.5, so an erase is an edit");
     c.close();
 }
 
@@ -172,4 +176,31 @@ fn clean_up_removes_only_old_unreachable_files_of_its_own() {
         assert!(folder.join(f).is_file(), "{f} kept (undo, the graph)");
     }
     c.close();
+}
+
+/// With no mask wired in, Paint Mask starts at 0.5 and sends the editor that start as its `base`,
+/// alone or beside another engine (the coordinator): the editor needs the picture and the base.
+#[test]
+fn an_unwired_paint_mask_gives_its_editor_a_half_start() {
+    for (name, engines) in [
+        ("masks-half-alone", json!({"default": "array", "mode": "inproc"})),
+        ("masks-half-beside", json!({"default": "text", "mode": "inproc", "also": ["array"]})),
+    ] {
+        let mut c = Client::open(&json!({"store_root": store_root(name), "engines": engines}));
+        let src = c.run("node.add", json!({"kind": "array.mandelbrot", "pos": [0, 0]}))["id"].as_str().unwrap().to_owned();
+        let pm = c.run("node.add", json!({"kind": "array.paint_mask", "pos": [300, 0]}))["id"].as_str().unwrap().to_owned();
+        c.run("wire.connect", json!({"from": {"node": src, "port": "escape"}, "to": {"node": pm, "port": "picture"}}));
+        // computed, then from the cache
+        for pass in ["computed", "cached"] {
+            run(&mut c);
+            if pass == "cached" {
+                let st = c.call("ui.inspect", json!({}))["result"]["run"]["nodes"][&pm]["state"].clone();
+                assert_eq!(st, "cached", "{name}: the second run is the cache's");
+            }
+            let d = c.run("node.editorData", json!({"node": pm}));
+            assert_eq!(d["data"]["picture"]["kind"], "rgba8", "{name}, {pass}: the picture: {d}");
+            assert_eq!(d["data"]["base"]["kind"], "rgba8", "{name}, {pass}: the start: {d}");
+        }
+        c.close();
+    }
 }

@@ -62,6 +62,10 @@ pub struct Windows {
     /// `report.get {window: "editor", node}`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub editors: Vec<String>,
+    /// For an open editor asked for again, a count that rises each time (`node.editor`, B194):
+    /// the shell brings that editor's window forward, as for a pop-out's `raised`.
+    #[serde(default, rename = "editorsRaised", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub editors_raised: std::collections::BTreeMap<String, u64>,
     /// Compare is open (`viewer.compare {on}`, N4 slice 6): `compare.get`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compare: bool,
@@ -180,6 +184,7 @@ pub fn of(session: &Session) -> Windows {
         0
     };
     let help = v.help.as_ref().filter(|n| graph.node(n).is_some()).map(|n| n.0.clone());
+    let editors_raised = v.editors_raised.iter().filter(|(n, _)| editors.contains(n)).map(|(n, k)| (n.clone(), *k)).collect();
     Windows {
         parameters,
         help,
@@ -190,6 +195,7 @@ pub fn of(session: &Session) -> Windows {
         cache,
         params,
         editors,
+        editors_raised,
         compare,
         reports,
     }

@@ -675,6 +675,9 @@ fn double_tap(snap: &Snapshot, h: &Hit, at: Point, out: &mut Vec<(&'static str, 
             let Some(id) = snap.face_id_of(h.node) else { return };
             match id.strip_prefix("group:") {
                 Some(g) => out.push(("canvas.focus", json!({"group": g}))),
+                // a footer line that does something (Edit Mask…, Save Result…, Share…): its first
+                // click did it; the second opens nothing over it (B194)
+                None if h.part == part::FOOTER && snap.footer_tap(h.node, h.index).is_some_and(|(t, _)| !matches!(t, FooterTap::Watch)) => {}
                 None if matches!(h.part, part::PREVIEW | part::FOOTER) && snap.pin_count(h.node, true) > 0 => {
                     out.push(("view.popout", json!({"node": id})));
                 }

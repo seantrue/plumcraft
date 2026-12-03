@@ -27,15 +27,19 @@ use crate::op::{Op, array_in, array_opt, array_out, config, img, img_opt, op_err
 /// The editor kind Paint Mask names.
 pub const MASK_EDITOR: &str = "mask";
 
+/// Where a mask starts with none wired in: half, so the picture shows half-faded in the editor
+/// and a stroke can make it more or less visible from there.
+pub const MASK_START: f32 = 0.5;
+
 pub fn nodes() -> Vec<Box<dyn Node>> {
     vec![Box::new(Op {
         id: "array.paint_mask",
         display: "Paint Mask",
         group: "Masks",
-        description: "A mask painted by hand on a picture: Edit Value… opens the mask editor, whose Mask, Erase and Paint brushes paint on the picture (after a run). A mask wired in is where the painting starts, and passes through until something is painted. The mask comes out as one channel, 0-1, at the picture's size; painted is the picture with Paint's greys laid in. The edit is a file beside the graph, at the picture's size up to 2048 on its long side (scaled up beyond that).",
+        description: "A mask painted by hand on a picture: Edit Value… opens the mask editor, whose Mask, Erase and Paint brushes paint on the picture (after a run). A mask wired in is where the painting starts, and passes through until something is painted; with none, the mask starts at 0.5 everywhere. The mask comes out as one channel, 0-1, at the picture's size; painted is the picture with Paint's greys laid in. The edit is a file beside the graph, at the picture's size up to 2048 on its long side (scaled up beyond that).",
         inputs: vec![
             array_in("picture", "What to paint on: a colour stack (its first three channels) or one channel, 0-1"),
-            array_opt("mask", "A mask to start from: one channel, 0-1, the picture's size"),
+            array_opt("mask", "A mask to start from: one channel, 0-1, the picture's size; none, 0.5 everywhere"),
             path_in("edit", "The mask editor's edit: an RGBA PNG (alpha the mask) the editor writes; empty, nothing is painted"),
         ],
         outputs: vec![array_out("mask", "The mask: one channel, 0-1"), array_out("painted", "The picture with Paint's greys laid in (RGB, 0-1)")],
@@ -97,14 +101,14 @@ fn paint_mask(i: &Inputs, _: &mut Cx) -> Result<Outputs, NodeError> {
     let (h, w) = (a.h, a.w);
     let base = match img_opt(i, "mask")? {
         Some(m) if (m.h, m.w) != (h, w) || m.table => return Err(config(format!("mask: {}, the picture {h} × {w}", m.describe()))),
-        Some(m) => Some(m.plane(0).into_iter().map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }).collect::<Vec<f32>>()),
-        None => None,
+        Some(m) => m.plane(0).into_iter().map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }).collect::<Vec<f32>>(),
+        None => vec![MASK_START; h * w],
     };
     let shown = display(&a);
     let (mh, mw) = canvas_size(h, w);
     let edit = s(i, "edit", "");
     let (mask, painted) = if edit.trim().is_empty() {
-        (base.clone().unwrap_or_else(|| vec![0.0; h * w]), shown.clone())
+        (base.clone(), shown.clone())
     } else {
         let (ew, eh, px) = read_edit(edit.trim())?;
         if (eh, ew) != (mh, mw) {
@@ -138,10 +142,9 @@ fn paint_mask(i: &Inputs, _: &mut Cx) -> Result<Outputs, NodeError> {
     // what the mask editor paints on: the picture, the mask it starts from, and the mask's size
     out.insert(EDITOR_KEY.into(), Data::Json(json!({MASK_EDITOR: {"w": mw, "h": mh}})));
     out.insert(EDITOR_PICTURE_KEY.into(), Data::Array(shown.to_array()));
-    if let Some(b) = base {
-        let grey = Img { space: Some("RGB".into()), ..Img::from_planes(h, w, &[b.clone(), b.clone(), b]) };
-        out.insert(format!("{EDITOR_PICTURES_PREFIX}base"), Data::Array(grey.to_array()));
-    }
+    // where the editor starts: the mask wired in, else MASK_START everywhere
+    let grey = Img { space: Some("RGB".into()), ..Img::from_planes(h, w, &[base.clone(), base.clone(), base]) };
+    out.insert(format!("{EDITOR_PICTURES_PREFIX}base"), Data::Array(grey.to_array()));
     Ok(out)
 }
 

@@ -637,6 +637,7 @@ impl Session {
                     // a new graph: its pop-outs followed the old one's ports
                     self.views.popouts.clear();
                     self.views.editors.clear();
+                    self.views.editors_raised.clear();
                     // and its parameters inspector was on one of its nodes (N4 slice 3)
                     self.views.parameters = None;
                     self.views.help = None;
