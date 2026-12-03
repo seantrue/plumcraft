@@ -20,6 +20,16 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-03 — The mask brush paints a grey level (Claude Opus 5.5)
+
+**What the maintainer asked for:** round 5, decision 3: "One brush painting a grey g (0-1): m moves towards g; white adds, black erases; X swaps; keys 1-9 set 0.1-0.9", then "finish round 5".
+
+**What the AI did:** `Brush.level` in `plumcraft_proto::masks` and the Swift port (`MaskBrush.level`), the Mask tool's formula `base + v·(level − base)` (at level 1, `1.0 - base` as before, so old edits replay bit for bit), `mask.stroke`'s `level`, a 12th shared vector, the editor's Level slider and its `x` and `0`-`9` keys; docs in `control-protocol.md` and `shell-interface.md`. ~45 LOC and the fixture.
+
+**Investigated:** `swift test` failed in its own build step ("no library for this platform" in the FFI bundle) while `swift build --build-tests` succeeded; the tests ran with `swift test --skip-build`. Not pursued. A posted mouse drag didn't paint (background apps drop posted mouse events), and the person check's `core-drag` can't find the canvas by its identifier, so the level reaching the core was checked with `mask.stroke` instead.
+
+**Checked:** proto, editor-core, ffi and array tests, 547 of 548 (the isolation guard); the 11 existing shared vectors byte-identical after regenerating; the Swift port's fixture test (12 cases bit for bit); on a scripted copy, keys `3` and `x` by real key events, and a level-0.3 stroke over a mask of 1 giving alpha 77.
+
 ### 2026-12-03 — Paint Mask's Feather and Invert; the mask editor's View (Claude Opus 5.5)
 
 **What the maintainer asked for:** the first slice of their mask decisions, "Paint Mask with feather and invert, and the editor's display", keeping the alpha display ("Alpha, as built") with "mask-only and picture-only views on one key"; then "go".
