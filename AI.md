@@ -20,6 +20,14 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-03 — `swift test --arch "$(uname -m)"` for the Swift kit (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Diagnose the swift test issues", then "Do the still to do".
+
+**What was found:** with Swift 6.4, whose default build system is Swift Build, `swift test` in `native/apple/PlumCraftFFI` stopped with "While building for macOS, no library for this platform was found" in `PlumCraftFFI.xcframework`, every time. `swift build --build-tests` built; `swift test --build-system native` built and passed; `swift test --arch arm64` passed, and `--arch x86_64` and both together built. Ruled out: the bundle (macos-arm64 alone and macos-arm64_x86_64 failed alike) and arm64e (asked for, it fails differently, at the link). So `swift test` with no `--arch` asks Swift Build for a destination no local binary target's library matches.
+
+**What the AI did:** `build-xcframework.sh`'s header names the command, `swift test --arch "$(uname -m)"`, and why. Not reported upstream.
+
 ### 2026-12-03 — A mask edit's sidecar says what it was painted on (Claude Opus 5.5)
 
 **What the maintainer asked for:** fixing the application's bug where an "edit an intermediate" node dropped every mask edit (its own list's entry; "fix B17" in the maintainer's decision on that node: "Keep it for patching steps: fix B17, rename its mask input to edit, its help points to Paint Mask for masks").
