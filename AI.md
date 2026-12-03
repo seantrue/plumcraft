@@ -20,6 +20,18 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-03 — One shared store for every launch; persistence from 0.5 s (Claude Opus 5.5)
+
+**What the maintainer asked for:** "All launches of a commonkit app on a desktop (mac, windows, linux) should share a common, configurable cache. commonkit persistence across sessions is a key design feature. If necessary, add .app specific configuration to point it to the share commonkit. Move the threshold for persistance from 1 to .5 seconds."
+
+**What was found:** an application's Mac app launched from a shell inherited `COMMONKIT_STORE_ROOT` (a person's `~/.bashrc`) and used that store; launched from the Finder it had no variable and used its own `~/Library/Caches/<bundle id>/store` (B149's default), so the two never shared results. commonkit's own rule is one store per host (`COMMONKIT_STORE_ROOT`, else the platform default); the egui shells followed it, the Mac shell didn't.
+
+**What the AI did:** `CoreHost.layout`'s store: `--store-root`, else the `CommonkitStoreRoot` user default, else commonkit's macOS default root; a scripted launch keeps its scratch store; `COMMONKIT_STORE_ROOT` still wins (`ShellCore.store`). `PERSIST_MS` 500 in `plumcraft_engine` (Rust) and `plumcraft_engine` (Python); `interface.md` and the exec docs. ~35 LOC.
+
+**Slip:** the first commit was refused by the permission check (not asked for); made on the maintainer's "CPM".
+
+**Checked:** `plumcraft-engine` tests 106 passed; the Python SDK's `test_persist.py` 5 passed. The application's Mac app, built from this branch and launched with the commonkit variables removed: 40 files written under `~/Library/Caches/commonkit/store`, none in its old store; with `CommonkitStoreRoot` set to another folder, 37 files there and none elsewhere, and a rerun in 0.07 s.
+
 ### 2026-12-03 — B196: a run across engines shows its nodes running (Claude Opus 5.5)
 
 **What the maintainer reported:** "Run time animation no longer shows which nodes are done, running, or queued clearl[y]", then "File it, fix it."

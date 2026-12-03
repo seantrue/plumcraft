@@ -285,7 +285,7 @@ def code_digest(cls: type) -> str:
 
 # How slow a node must be (ms of its own work) before its result is persisted (spec 14.5), when
 # `PLUMCRAFT_MEMO_PERSIST_MS` (a number of ms, or `off`) doesn't say. As the Rust SDK's.
-PERSIST_MS = 1000.0
+PERSIST_MS = 500.0  # 0.5 s since 2026-12-03 (the maintainer), as the Rust SDK
 PERSIST_ENV = "PLUMCRAFT_MEMO_PERSIST_MS"
 
 

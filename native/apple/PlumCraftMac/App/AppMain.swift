@@ -167,8 +167,30 @@ enum CoreHost {
         let prefs = scratch.map { $0.appendingPathComponent("mac-prefs").path }
             ?? (fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory)
             .appendingPathComponent("Plummer").path
-        return Layout(scratch: scratch, caches: caches.path, store: options.storeRoot ?? caches.appendingPathComponent("store").path,
-                      logs: logs, prefs: prefs)
+        // The store: every launch of every commonkit app on this machine shares one (commonkit's
+        // "one store per host"; the maintainer, 2026-12-03: "All launches of a commonkit app on a
+        // desktop ... should share a common, configurable cache"). COMMONKIT_STORE_ROOT, when set,
+        // wins later (ShellCore.store); else --store-root; else this app's `CommonkitStoreRoot`
+        // default (`defaults write <bundle id> CommonkitStoreRoot <folder>`: what a launch from the
+        // Finder, with no environment, is pointed at); else commonkit's own default root. A
+        // scripted launch keeps its store in its scratch folder.
+        let store = options.storeRoot
+            ?? scratch.map { _ in caches.appendingPathComponent("store").path }
+            ?? sharedStore(UserDefaults.standard.string(forKey: storeDefaultKey))
+        return Layout(scratch: scratch, caches: caches.path, store: store, logs: logs, prefs: prefs)
+    }
+
+    /// The app's own setting for the shared store's folder (a user default).
+    static let storeDefaultKey = "CommonkitStoreRoot"
+
+    /// The shared store's folder: `configured` (a leading `~` expanded), else commonkit's default
+    /// root on macOS (`~/Library/Caches/commonkit/store`, contract 10.1), as every commonkit app
+    /// with no `COMMONKIT_STORE_ROOT` uses.
+    static func sharedStore(_ configured: String?) -> String {
+        if let c = configured?.trimmingCharacters(in: .whitespaces), !c.isEmpty {
+            return (c as NSString).expandingTildeInPath
+        }
+        return (NSHomeDirectory() as NSString).appendingPathComponent("Library/Caches/commonkit/store")
     }
 
     static func open() {
@@ -337,7 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // ~/.config/plumcraft/engines unless named; the app sets no dirs.engines of its own
             .init("PLUMCRAFT_ENGINE_FOLDER", env["PLUMCRAFT_ENGINE_FOLDER"],
                   ifUnset: "the engines folder would be the person's ~/.config/plumcraft/engines (an install would register there)"),
-            .init(options.storeRoot == nil ? "the store root (the caches' store)" : "--store-root", l.store),
+            .init(options.storeRoot == nil ? "the store root (the shared store)" : "--store-root", l.store),
             .init("the caches folder", l.caches),
             .init("the log folder", l.logs),
             .init("the preferences folder", l.prefs),
