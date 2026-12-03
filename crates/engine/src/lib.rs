@@ -472,7 +472,8 @@ pub fn is_pack_op(name: &str) -> bool {
 
 /// How slow a node must be (ms of its own work) before its result is persisted (spec 14.5),
 /// when `PLUMCRAFT_MEMO_PERSIST_MS` doesn't say.
-pub const PERSIST_MS: f64 = 1000.0;
+// 0.5 s (the maintainer, 2026-12-03: "Move the threshold for persistance from 1 to .5 seconds")
+pub const PERSIST_MS: f64 = 500.0;
 /// `PLUMCRAFT_MEMO_PERSIST_MS`: the threshold in ms, or `off`.
 pub const PERSIST_ENV: &str = "PLUMCRAFT_MEMO_PERSIST_MS";
 
