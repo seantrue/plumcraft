@@ -81,7 +81,11 @@ public final class MaskModel {
     public var flow: Double = 0.6
     public var density: Double = 1
     public var grey: Double = 0
-    public var showMask = true { didSet { recomposite(nil) } }
+    /// What the canvas shows: the picture with the mask as its alpha, the mask alone (grey), or the
+    /// picture alone. `\` cycles them (the maintainer, 2026-12-03: "mask-only and picture-only views
+    /// on one key").
+    public var view: MaskView = .alpha { didSet { recomposite(nil) } }
+    public var showMask: Bool { view != .picture }
     /// How much of the picture shows where the mask is 0 (where it is 1, all of it): the mask is
     /// drawn as the picture's alpha over black, so painting makes the picture more or less visible.
     public var unmasked: Double = 0 { didSet { recomposite(nil) } }
@@ -301,10 +305,15 @@ public final class MaskModel {
         for y in max(y0, 0)...min(y1, c.h - 1) {
             for x in max(x0, 0)...min(x1, c.w - 1) {
                 let i = y * c.w + x
-                let a = showMask ? floor + (1 - floor) * min(max(c.mask[i], 0), 1) : 1
+                let m = min(max(c.mask[i], 0), 1)
                 for k in 0..<3 {
                     let p = Float(c.rgb[i * 3 + k])
-                    shown[i * 4 + k] = UInt8(min(max((p * a).rounded(), 0), 255))
+                    let v: Float = switch view {
+                    case .alpha: p * (floor + (1 - floor) * m)
+                    case .mask: m * 255
+                    case .picture: p
+                    }
+                    shown[i * 4 + k] = UInt8(min(max(v.rounded(), 0), 255))
                 }
             }
         }
@@ -387,10 +396,30 @@ public final class MaskModel {
     /// For scripts (`--status-file`).
     public var describe: JSONValue {
         ["kind": "mask", "node": .string(node), "w": .int(Int64(w)), "h": .int(Int64(h)), "value": .string(value), "file": file.map(JSONValue.string) ?? .null,
-         "tool": .string(tool.rawValue), "radius": .double(radius), "showMask": .bool(showMask), "unmasked": .double(unmasked), "base": .bool(hasBase), "wired": .bool(wired),
+         "tool": .string(tool.rawValue), "radius": .double(radius), "showMask": .bool(showMask), "view": .string(view.rawValue), "unmasked": .double(unmasked), "base": .bool(hasBase), "wired": .bool(wired),
          "picture": .bool(!picture.isEmpty), "stroking": .bool(stroke != nil), "sent": .uint(UInt64(sent)), "undone": .uint(UInt64(undone)),
          "scale": .double(transform.scale), "approximate": .bool(approximate), "masked": .uint(UInt64(canvas?.mask.filter { $0 > 0 }.count ?? 0)), "loaded": .bool(loaded),
          "error": error.map(JSONValue.string) ?? .null]
+    }
+}
+
+/// What the mask editor's canvas shows.
+public enum MaskView: String, CaseIterable, Sendable {
+    case alpha, mask, picture
+    public var label: String {
+        switch self {
+        case .alpha: "Alpha"
+        case .mask: "Mask"
+        case .picture: "Picture"
+        }
+    }
+    /// The next view, for the key that cycles them.
+    public var next: MaskView {
+        switch self {
+        case .alpha: .mask
+        case .mask: .picture
+        case .picture: .alpha
+        }
     }
 }
 
@@ -444,7 +473,13 @@ public struct MaskEditorView: SwiftUI.View {
                 .pickerStyle(.segmented)
                 .fixedSize()
                 .accessibilityIdentifier("mask-tool")
-                Toggle("Show Mask", isOn: $model.showMask).fixedSize().accessibilityIdentifier("mask-show")
+                Picker("View", selection: $model.view) {
+                    ForEach(MaskView.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                .help("What the canvas shows: the mask as the picture's alpha, the mask alone, or the picture alone (\\ cycles them)")
+                .accessibilityIdentifier("mask-view")
                 Spacer()
                 Button("Fit") { model.fitted = false }.accessibilityIdentifier("mask-fit")
                 Button("Clear", role: .destructive) { model.clear() }.disabled(model.value.isEmpty).accessibilityIdentifier("mask-clear")
@@ -454,7 +489,7 @@ public struct MaskEditorView: SwiftUI.View {
                 slider("Hardness", $model.hardness, 0...1, "%.2f")
                 slider("Flow", $model.flow, 0...1, "%.2f")
                 slider("Density", $model.density, 0...1, "%.2f")
-                slider("Unmasked", $model.unmasked, 0...1, "%.2f")
+                if model.view == .alpha { slider("Unmasked", $model.unmasked, 0...1, "%.2f") }
                 if model.tool == .paint { slider("Grey", $model.grey, 0...255, "%.0f") }
             }
         }
@@ -600,6 +635,35 @@ final class MaskCanvasView: NSView {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+
+    private var keyMonitor: Any?
+
+    /// The editor's keys (`[`, `]`, `\`) work whenever its window is key, whichever control has
+    /// the focus (SwiftUI moves the first responder): a local monitor takes them for this window.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let m = keyMonitor {
+            NSEvent.removeMonitor(m)
+            keyMonitor = nil
+        }
+        guard window != nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            guard let self, let w = self.window, e.window === w, self.key(e) else { return e }
+            return nil
+        }
+    }
+
+    /// One of the editor's keys, without modifiers: done, and true.
+    private func key(_ e: NSEvent) -> Bool {
+        guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+        switch e.charactersIgnoringModifiers {
+        case "["?: model.radius = max(1, model.radius / 1.25)
+        case "]"?: model.radius = min(200, model.radius * 1.25)
+        case "\\"?: model.view = model.view.next
+        default: return false
+        }
+        return true
+    }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func follow() {
@@ -676,11 +740,7 @@ final class MaskCanvasView: NSView {
     }
 
     override func keyDown(with e: NSEvent) {
-        switch e.charactersIgnoringModifiers {
-        case "["?: model.radius = max(1, model.radius / 1.25)
-        case "]"?: model.radius = min(200, model.radius * 1.25)
-        default: super.keyDown(with: e)
-        }
+        if !key(e) { super.keyDown(with: e) }
     }
 }
 #endif
