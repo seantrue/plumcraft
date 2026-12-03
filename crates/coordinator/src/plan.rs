@@ -70,6 +70,45 @@ struct Wire {
     slice: Option<String>,
 }
 
+/// Each node's depth (its fragment is (engine, depth)): as early as its inputs allow (ASAP), or as
+/// late as its consumers allow (ALAP), whichever makes fewer fragments; ASAP on a tie, so a graph
+/// splits no more than it did. Both keep the rule that makes fragments acyclic: a wire goes to the
+/// same depth (the same engine) or deeper, one deeper at least where it changes engine.
+///
+/// ALAP is what keeps an engine whole when another engine's node with nothing upstream (a Vary
+/// node of the array engine, say) feeds one in the middle of its work: ASAP leaves that engine's
+/// nodes above the feed at depth 0 and the rest at 1, two fragments of one engine and every wire
+/// between them a crossing; ALAP moves them all after the feed (the maintainer, 2026-12-03: Vary
+/// Range into a renderer node split the renderer, "Do 1 and 3").
+fn placement<'a>(order: &'a [String], wires: &[Wire], engine_of: &BTreeMap<String, String>) -> BTreeMap<&'a str, usize> {
+    let step = |from: &str, to: &str| usize::from(engine_of[from] != engine_of[to]);
+    let mut asap: BTreeMap<&str, usize> = BTreeMap::new();
+    for n in order {
+        let d = wires.iter().filter(|w| &w.to.0 == n).map(|w| asap.get(w.from.0.as_str()).copied().unwrap_or(0) + step(&w.from.0, n)).max().unwrap_or(0);
+        asap.insert(n, d);
+    }
+    // ALAP: a node nothing reads goes as deep as its engine's deepest node; any other as deep as
+    // its readers allow. Never above its ASAP depth: a reader's ALAP depth is at least its ASAP
+    // depth, which is at least this node's plus the step.
+    let mut deepest: BTreeMap<&str, usize> = BTreeMap::new();
+    for n in order {
+        let e = deepest.entry(engine_of[n].as_str()).or_default();
+        *e = (*e).max(asap[n.as_str()]);
+    }
+    let mut alap: BTreeMap<&str, usize> = BTreeMap::new();
+    for n in order.iter().rev() {
+        let d = wires
+            .iter()
+            .filter(|w| &w.from.0 == n)
+            .filter_map(|w| alap.get(w.to.0.as_str()).map(|&d| d - step(n, &w.to.0)))
+            .min()
+            .unwrap_or(deepest[engine_of[n].as_str()]);
+        alap.insert(n, d);
+    }
+    let count = |depth: &BTreeMap<&str, usize>| order.iter().map(|n| (depth[n.as_str()], engine_of[n].as_str())).collect::<BTreeSet<_>>().len();
+    if count(&alap) < count(&asap) { alap } else { asap }
+}
+
 fn graph_error(message: impl Into<String>) -> NodeError {
     NodeError::new(NodeError::GRAPH, message)
 }
@@ -171,16 +210,7 @@ pub fn build(req: &RunRequest, merged: &Merged, catalogues: &BTreeMap<String, Sc
     }
     order.retain(|n| needed.contains(n));
     let wires: Vec<Wire> = wires.into_iter().filter(|w| needed.contains(&w.to.0)).collect();
-    let mut depth: BTreeMap<&str, usize> = BTreeMap::new();
-    for n in &order {
-        let d = wires
-            .iter()
-            .filter(|w| &w.to.0 == n)
-            .map(|w| depth.get(w.from.0.as_str()).copied().unwrap_or(0) + usize::from(engine_of[&w.from.0] != engine_of[n]))
-            .max()
-            .unwrap_or(0);
-        depth.insert(n, d);
-    }
+    let depth = placement(&order, &wires, &engine_of);
 
     // Fragments, numbered by depth then by the first of their nodes in the run's order.
     let mut keys: Vec<(usize, String)> = Vec::new();
