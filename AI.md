@@ -20,6 +20,16 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-03 — A mask edit's sidecar says what it was painted on (Claude Opus 5.5)
+
+**What the maintainer asked for:** fixing the application's bug where an "edit an intermediate" node dropped every mask edit (its own list's entry; "fix B17" in the maintainer's decision on that node: "Keep it for patching steps: fix B17, rename its mask input to edit, its help points to Paint Mask for masks").
+
+**What the AI did:** `mask_cmds::Step.label` from the run's editor data and `store(…, call)`: the sidecar's `call` is that label when the node sends one, else the node's id. The node's check, unchanged, now passes for an edit painted on its step and still refuses one painted on another. Chosen over accepting any sidecar the core writes, which would have dropped that guard. ~15 LOC and a unit test.
+
+**Slip:** the first commit left this entry out (the script that wrote the records stopped at AI.md); added in a second commit.
+
+**Checked:** editor-core and ffi mask tests; clippy and fmt clean. In the application's Mac app (a scripted copy, built from this branch): the node's editor data said `grad(0)`, a stroke's sidecar said `call: "grad(0)"`, and rendered headless the edit changed 5,058 of 186,000 pixels of the step.
+
 ### 2026-12-03 — The mask brush paints a grey level (Claude Opus 5.5)
 
 **What the maintainer asked for:** round 5, decision 3: "One brush painting a grey g (0-1): m moves towards g; white adds, black erases; X swaps; keys 1-9 set 0.1-0.9", then "finish round 5".
