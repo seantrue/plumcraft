@@ -966,6 +966,8 @@ final class CoreWindows: NSObject, NSWindowDelegate, UndoActions {
             content = key.hasPrefix("editor:") ? NSHostingView(rootView: AnyView(ValueEditorView(report: r, pictures: pictures))) : NSHostingView(rootView: AnyView(ReportView(report: r)))
             title = r.title
             if key == "params" { size = NSSize(width: 460, height: 420) }
+            // a value editor's two rows of controls (the mask editor's brush, view, sliders) fit
+            if key.hasPrefix("editor:") { size = NSSize(width: 660, height: 600) }
         }
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         w.title = title
