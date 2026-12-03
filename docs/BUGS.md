@@ -300,6 +300,18 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 
 ## Fixed
 
+### B196. A run across engines doesn't show which nodes are running: no `started`, and a fragment's nodes all finish at once
+
+- Reported: 2026-12-03, by the maintainer, in an application on the Mac shell: "Run time animation no longer shows which nodes are done, running, or queued clearl[y]."
+- Context: graphs that use two engines (an application's renderer and the array engine) run through the coordinator in fragments; such graphs became common in that application on 2026-12-03, when it started the array engine beside its renderer.
+- Found (control port, `ui.inspect`'s `run.nodes` polled during runs on scripted copies of the application's Mac app):
+  - Through the coordinator (38 nodes, two engines, a fresh cache): no node was ever `started`. After 2 s, 18 done and 20 queued; that stayed unchanged for 22 s while one node computed; then all 38 done at once.
+  - One engine, no coordinator (12 nodes): `queued`, then `started`, then `done`, node by node.
+- Cause (confirmed): the coordinator received every fragment's records live (an instrumented build: `paint_tilted` started, then done 22 s later) and forwarded them, and the client's reducer dropped them. Each fragment is a run of its own, counting `seq` from 1, and in-process engines share one publisher (`inproc@<pid>`), so a later fragment's records repeated an earlier fragment's `(publisher, seq)` and rule 5 (redelivered records are dropped) discarded them until the reply settled everything at once.
+- Also seen: a queued face differs from a done one only by its header's small state text (the last run's preview still shows), so even with the states right the canvas reads weakly.
+- Issue: #261
+- Fixed: 2026-12-03, branch `fix/b196-run-states`: the coordinator names each forwarded status record's publisher by its fragment (`<publisher>#<sub-run>`). Test `every_fragments_records_reduce_as_they_come` (an alternating text/ports chain; before the fix only the first node's `started` reached the reducer). In the application's Mac app (a scripted copy): the long node showed `started` for its 22 s, 27 done and 10 queued around it, where before 18 done and 20 queued showed with nothing started.
+
 ### B194. The footer's "Edit Mask…" line opened the node's output, not the mask editor
 
 - Reported: 2026-12-02, in an application built on the Mac shell (its own bug list): "edit intermediate mask still doesn't have a edit widget", then, with a screenshot: "Clicking the blue edit mask gets:" a text window titled with the node's name and "edits", saying "no edits".

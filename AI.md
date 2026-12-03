@@ -20,6 +20,18 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-03 — B196: a run across engines shows its nodes running (Claude Opus 5.5)
+
+**What the maintainer reported:** "Run time animation no longer shows which nodes are done, running, or queued clearl[y]", then "File it, fix it."
+
+**What was found:** polling the core's node states during runs on scripted copies of an application's Mac app, a graph on one engine went queued, started, done node by node; one across two engines never showed `started`, and a fragment's nodes all finished at once with the reply. A build printing the coordinator's fragment loop showed the records arriving live; the reducer dropped them. Each fragment's run counts `seq` from 1, and in-process engines share a publisher, so reducer rule 5 (a repeated `(publisher, seq)` is a redelivery) discarded a later fragment's early records. Ruled out on the way: a blocking `run` call (it queues the job), the engine host's poll filter, and the session's run-id check.
+
+**What the AI did:** `runner::fragment` names each forwarded status record's publisher `<publisher>#<sub-run>`; test `every_fragments_records_reduce_as_they_come` (failed before: only the first node's `started` kept). ~10 LOC and the test.
+
+**Slips:** a first instrumented run through the application's headless `run` showed nothing of the later fragment: that command renders through the engine's save, with no statuses, so it couldn't show the bug; the app's own run was instrumented instead.
+
+**Checked:** coordinator, session, editor-core, ffi and proto tests, 738 of 740 (the two isolation guards needing the harness's run folder); clippy and fmt clean. In the application's Mac app (a scripted copy): the 22-second node showed `started` throughout, 27 done and 10 queued around it, and the canvas showed done, running and queued faces apart.
+
 ### 2026-12-03 — `swift test --arch "$(uname -m)"` for the Swift kit (Claude Opus 5.5)
 
 **What the maintainer asked for:** "Diagnose the swift test issues", then "Do the still to do".

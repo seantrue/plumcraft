@@ -500,6 +500,13 @@ fn fragment(conn: &dyn Connection, sub: Value, sub_id: &str, client: (&str, u64)
                     }
                 }
                 Event::RunReply(_) | Event::EngineState(_) | Event::SchemaChanged { .. } => {}
+                // Each fragment is a run of its own, counting `seq` from 1, and in-process
+                // engines share a publisher: named by the fragment, its records stay distinct
+                // from another fragment's (reducer rule 5 would drop them as redeliveries, B196)
+                Event::Status(mut rec) => {
+                    rec.publisher = format!("{}#{sub_id}", rec.publisher);
+                    ring.push(Envelope::new(0, e.ts, Some(client), Event::Status(rec)));
+                }
                 other => ring.push(Envelope::new(0, e.ts, Some(client), other)),
             }
         }
