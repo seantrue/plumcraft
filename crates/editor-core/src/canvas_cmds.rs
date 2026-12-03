@@ -370,7 +370,7 @@ const COMMANDS: &[CanvasCommand] = &[
         label: "Mask Stroke",
         menu: &[],
         shortcut: None,
-        params: "{node, port?, points: [[x, y] | [x, y, pressure 0..1]] (the picture's pixels at the mask's size; a pressure is checked, not used yet), tool?: mask | erase | paint, radius? (0.5..400), hardness?, flow?, density? (0..1), value? (paint's grey, 0..255)} -> {value, w, h}: one brush stroke on the node's mask edit (docs/shell-interface.md 12.22), saved as a new file beside the document (or in the folder chosen for it), one undo step; a canvas back where it started clears the edit. Refused before a run (the editor paints on the picture a run sends), for a wired port, and with \"no folder for mask files\" when there is nowhere to write (invoked, it asks for a folder: folder.pick {purpose: \"edits\"})",
+        params: "{node, port?, points: [[x, y] | [x, y, pressure 0..1]] (the picture's pixels at the mask's size; a pressure is checked, not used yet), tool?: mask | erase | paint, radius? (0.5..400), hardness?, flow?, density? (0..1), value? (paint's grey, 0..255), level? (0..1, default 1: the value mask paints towards, up or down)} -> {value, w, h}: one brush stroke on the node's mask edit (docs/shell-interface.md 12.22), saved as a new file beside the document (or in the folder chosen for it), one undo step; a canvas back where it started clears the edit. Refused before a run (the editor paints on the picture a run sends), for a wired port, and with \"no folder for mask files\" when there is nowhere to write (invoked, it asks for a folder: folder.pick {purpose: \"edits\"})",
         enabled: always,
         shell: false,
     },

@@ -22,7 +22,7 @@ use plumcraft_proto::masks::canvas_size;
 use serde_json::json;
 
 use crate::img::Img;
-use crate::op::{Op, array_in, array_opt, array_out, config, img, img_opt, op_error, path_in, s};
+use crate::op::{Op, array_in, array_opt, array_out, b, bool_in, config, f, float_in, img, img_opt, op_error, path_in, s};
 
 /// The editor kind Paint Mask names.
 pub const MASK_EDITOR: &str = "mask";
@@ -36,11 +36,19 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
         id: "array.paint_mask",
         display: "Paint Mask",
         group: "Masks",
-        description: "A mask painted by hand on a picture: Edit Value… opens the mask editor, whose Mask, Erase and Paint brushes paint on the picture (after a run). A mask wired in is where the painting starts, and passes through until something is painted; with none, the mask starts at 0.5 everywhere. The mask comes out as one channel, 0-1, at the picture's size; painted is the picture with Paint's greys laid in. The edit is a file beside the graph, at the picture's size up to 2048 on its long side (scaled up beyond that).",
+        description: "A mask painted by hand on a picture: Edit Value… opens the mask editor, whose Mask, Erase and Paint brushes paint on the picture (after a run). A mask wired in is where the painting starts, and passes through until something is painted; with none, the mask starts at 0.5 everywhere. Feather softens the mask's edges and Invert turns it over, both after painting (the editor paints the mask before them). The mask comes out as one channel, 0-1, at the picture's size; painted is the picture with Paint's greys laid in. The edit is a file beside the graph, at the picture's size up to 2048 on its long side (scaled up beyond that).",
         inputs: vec![
             array_in("picture", "What to paint on: a colour stack (its first three channels) or one channel, 0-1"),
             array_opt("mask", "A mask to start from: one channel, 0-1, the picture's size; none, 0.5 everywhere"),
             path_in("edit", "The mask editor's edit: an RGBA PNG (alpha the mask) the editor writes; empty, nothing is painted"),
+            float_in(
+                "feather",
+                0.0,
+                0.0,
+                200.0,
+                "Softens the mask's edges after painting: a Gaussian blur of this many pixels (its sigma, at the picture's size); 0, none",
+            ),
+            bool_in("invert", false, "Turns the mask over after painting and feathering: 1 − the mask"),
         ],
         outputs: vec![array_out("mask", "The mask: one channel, 0-1"), array_out("painted", "The picture with Paint's greys laid in (RGB, 0-1)")],
         run: paint_mask,
@@ -73,6 +81,58 @@ fn read_edit(path: &str) -> Result<(usize, usize, Vec<u8>), NodeError> {
 }
 
 /// `small` (`sh × sw`, one value a pixel) at `h × w`, bilinear (pixel centres).
+/// After painting: Feather (a Gaussian blur, sigma in pixels, edges clamped so a mask that reaches
+/// the border keeps its value there), then Invert.
+fn finish(mut mask: Vec<f32>, h: usize, w: usize, feather: f64, invert: bool) -> Vec<f32> {
+    if feather.is_finite() && feather > 0.0 && h > 0 && w > 0 {
+        let taps = gaussian_taps(feather);
+        mask = blur_rows(&mask, h, w, &taps);
+        mask = transpose(&blur_rows(&transpose(&mask, h, w), w, h, &taps), w, h);
+    }
+    if invert {
+        for v in &mut mask {
+            *v = 1.0 - *v;
+        }
+    }
+    mask
+}
+
+/// A normalised Gaussian of `sigma` pixels, out to 3 sigma (at most 600 taps a side).
+fn gaussian_taps(sigma: f64) -> Vec<f32> {
+    let r = ((3.0 * sigma).ceil() as usize).clamp(1, 600);
+    let raw: Vec<f64> = (0..=2 * r).map(|k| (-((k as f64 - r as f64).powi(2)) / (2.0 * sigma * sigma)).exp()).collect();
+    let sum: f64 = raw.iter().sum();
+    raw.iter().map(|v| (v / sum) as f32).collect()
+}
+
+/// Each row convolved with `taps` (odd, centred), the row's ends repeated past its edges.
+fn blur_rows(p: &[f32], h: usize, w: usize, taps: &[f32]) -> Vec<f32> {
+    let r = taps.len() / 2;
+    let mut out = vec![0.0f32; h * w];
+    for y in 0..h {
+        let row = &p[y * w..(y + 1) * w];
+        for x in 0..w {
+            let mut acc = 0.0f32;
+            for (k, t) in taps.iter().enumerate() {
+                let xx = (x + k).saturating_sub(r).min(w - 1);
+                acc += row[xx] * t;
+            }
+            out[y * w + x] = acc;
+        }
+    }
+    out
+}
+
+fn transpose(p: &[f32], h: usize, w: usize) -> Vec<f32> {
+    let mut t = vec![0.0f32; h * w];
+    for y in 0..h {
+        for x in 0..w {
+            t[x * h + y] = p[y * w + x];
+        }
+    }
+    t
+}
+
 fn upscale(small: &[f32], sh: usize, sw: usize, h: usize, w: usize) -> Vec<f32> {
     if (sh, sw) == (h, w) {
         return small.to_vec();
@@ -135,6 +195,7 @@ fn paint_mask(i: &Inputs, _: &mut Cx) -> Result<Outputs, NodeError> {
         }
         (mask, painted)
     };
+    let mask = finish(mask, h, w, f(i, "feather", 0.0), b(i, "invert", false));
     let mask_img = Img::from_planes(h, w, &[mask]);
     let mut out = Outputs::new();
     out.insert("mask".into(), Data::Array(mask_img.to_array()));
@@ -151,6 +212,23 @@ fn paint_mask(i: &Inputs, _: &mut Cx) -> Result<Outputs, NodeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn feather_and_invert_come_after_painting() {
+        let (h, w) = (9, 12);
+        // a step: the left half 1, the right half 0
+        let step: Vec<f32> = (0..h * w).map(|i| if i % w < w / 2 { 1.0 } else { 0.0 }).collect();
+        assert_eq!(finish(step.clone(), h, w, 0.0, false), step, "nothing asked, nothing done");
+        let soft = finish(step.clone(), h, w, 1.5, false);
+        assert!(soft.iter().all(|v| (0.0..=1.0).contains(v)), "still 0-1");
+        let (a, b) = (soft[w / 2 - 1], soft[w / 2]);
+        assert!(a < 1.0 && b > 0.0 && a > b, "the edge softened: {a} {b}");
+        assert!((soft[0] - 1.0).abs() < 1e-6 && soft[w - 1].abs() < 1e-6, "the border keeps its value (edges clamped)");
+        let flat = finish(vec![0.5; h * w], h, w, 4.0, false);
+        assert!(flat.iter().all(|v| (v - 0.5).abs() < 1e-6), "a constant mask stays constant to the border");
+        let turned = finish(step.clone(), h, w, 0.0, true);
+        assert!(turned.iter().zip(&step).all(|(t, s)| (t - (1.0 - s)).abs() < 1e-6), "invert: 1 - m");
+    }
 
     #[test]
     fn the_editors_picture_is_the_masks_size() {

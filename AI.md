@@ -30,6 +30,26 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 **Checked:** editor-core and ffi mask tests; clippy and fmt clean. In the application's Mac app (a scripted copy, built from this branch): the node's editor data said `grad(0)`, a stroke's sidecar said `call: "grad(0)"`, and rendered headless the edit changed 5,058 of 186,000 pixels of the step.
 
+### 2026-12-03 — The mask brush paints a grey level (Claude Opus 5.5)
+
+**What the maintainer asked for:** round 5, decision 3: "One brush painting a grey g (0-1): m moves towards g; white adds, black erases; X swaps; keys 1-9 set 0.1-0.9", then "finish round 5".
+
+**What the AI did:** `Brush.level` in `plumcraft_proto::masks` and the Swift port (`MaskBrush.level`), the Mask tool's formula `base + v·(level − base)` (at level 1, `1.0 - base` as before, so old edits replay bit for bit), `mask.stroke`'s `level`, a 12th shared vector, the editor's Level slider and its `x` and `0`-`9` keys; docs in `control-protocol.md` and `shell-interface.md`. ~45 LOC and the fixture.
+
+**Investigated:** `swift test` failed in its own build step ("no library for this platform" in the FFI bundle) while `swift build --build-tests` succeeded; the tests ran with `swift test --skip-build`. Not pursued. A posted mouse drag didn't paint (background apps drop posted mouse events), and the person check's `core-drag` can't find the canvas by its identifier, so the level reaching the core was checked with `mask.stroke` instead.
+
+**Checked:** proto, editor-core, ffi and array tests, 547 of 548 (the isolation guard); the 11 existing shared vectors byte-identical after regenerating; the Swift port's fixture test (12 cases bit for bit); on a scripted copy, keys `3` and `x` by real key events, and a level-0.3 stroke over a mask of 1 giving alpha 77.
+
+### 2026-12-03 — Paint Mask's Feather and Invert; the mask editor's View (Claude Opus 5.5)
+
+**What the maintainer asked for:** the first slice of their mask decisions, "Paint Mask with feather and invert, and the editor's display", keeping the alpha display ("Alpha, as built") with "mask-only and picture-only views on one key"; then "go".
+
+**What the AI did:** `array.paint_mask`'s `feather` and `invert` inputs and `finish` (a separable Gaussian with clamped edges, ~60 lines in `paint.rs`; the filters' `gauss_image` zeroes a frame at the edges, which would darken a mask that reaches the border) and a unit test. The editor's `MaskView` (Alpha, Mask, Picture) in place of Show Mask, with `\` cycling it; the editor's keys moved to a local key monitor for its window; editor windows 660 points wide. Docs: `shell-interface.md` (the ports, the view, and `base`, stale since the 0.5 start). ~150 LOC.
+
+**Slips:** the first key handler (on the canvas view, then the canvas made first responder when shown) never saw the key: SwiftUI moves the focus, and the person check's `core-key` step sends events with `NSApp.sendEvent`, which skips local monitors; real key events posted to the process (`CGEvent.postToPid`) showed the monitor working. The first headless check of Feather and Invert gave two identical masks: the application's `cargo-plumcraft` doesn't redirect PlumCraft crates pinned by git, so its CLI was the pinned PlumCraft (recorded in that application's bug list). An earlier `node.set` call had the wrong shape.
+
+**Checked:** array, ffi, coordinator and editor-core tests, 500 of 501 (the one is the isolation guard that needs the harness's run folder); clippy and fmt clean. On a scripted copy of the application's Mac app: Alpha → Mask → Picture → Alpha by `\`, captured window by window; the controls fitting at 660 points. Headless, the sky mask with Feather 8 and Invert: the means of the two masks sum to 1.000, the edge goes from no grey pixels to 25,778, and the sky's corner at the border goes from 1 to 0.
+
 ### 2026-12-02 — The mask editor draws the mask as alpha; Paint Mask starts at 0.5 (Claude Opus 5.5)
 
 **What the maintainer asked for:** "Very hard to see the mask as a pale blue overlay on a full intensity largely blue image. How about painting the alpha layer, defaulting to a 50% intensity. This should show the image becoming more or less visible as the alpha layer changes." Asked whether 50% meant the display of unmasked areas or a new mask's value, they chose "Both", then "set unmasked to 0%, not 50%".
