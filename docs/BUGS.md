@@ -4,6 +4,14 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
+### B195. The mask editor waits for the whole run before it has a picture
+
+- Reported: 2026-12-02, in an application built on the Mac shell: "Why do I have to run the graph even when it was already run?", with a screenshot of the Mask window saying "Run the graph to paint on its picture." over a graph showing results.
+- Context: the editor's picture and start come in the node's `NodeReport.editor`, which the session takes from the run's final reply only (`crates/session/src/run.rs`, the reply loop) and keeps in memory, not with the graph. So a newly opened document has no picture until a run, however cached; and during a run the picture waits for the whole run, though the node finished long before.
+- Found (2026-12-02, debug prints in the session and engine, since removed): a graph where Paint Mask fed a slow stroke-watercolour simulation; Paint Mask was done in milliseconds and its editor data built, but the session had none until the run's final reply, which the slow node kept back for minutes. The editor said "Run the graph…" the whole time.
+- Open question: send the editor data as the node finishes (a status event), and run the node on its own when its editor opens with none (cached, milliseconds)?
+- Issue: none
+
 ### B187. Tests read commonkit's policy file from the real store's folder
 
 - Reported: 2026-11-28 (an agent, running the C ABI tests for B185)
@@ -291,6 +299,17 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Issue: none
 
 ## Fixed
+
+### B194. The footer's "Edit Mask…" line opened the node's output, not the mask editor
+
+- Reported: 2026-12-02, in an application built on the Mac shell (its own bug list): "edit intermediate mask still doesn't have a edit widget", then, with a screenshot: "Clicking the blue edit mask gets:" a text window titled with the node's name and "edits", saying "no edits".
+- Context: the Mac app, a node naming the core's mask editor (the application's "edit an intermediate" node), run, its `mask` input unwired. The node's footer shows the editor's line, "Edit Mask…", drawn as a link.
+- Cause (confirmed by a test and a launch): `FooterTap::of` (`crates/editor-core/src/geometry.rs`) gave Save Result… and Share Result… their own taps and every other footer line `Watch`, so a tap on "Edit Mask…" watched the node (`run.watch`), which opened its first output's value window (the `edits` text viewer). B173 had made the row's caption and the node's menu open the editor, not the footer line.
+- Fixed: 2026-12-02, branch `fix/footer-editor-link`: `FooterTap::Editor`; a tap on the line selects the node and sends `node.editor`, as the caption and the menu do. `geometry.locate` takes `part: "editor"` (the line's middle, where the shell measured it), so a script can aim at it. Test `the_footer_edit_mask_line_opens_the_editor` (failed before: `selection.set`, `run.watch`). Launched: a scripted copy of the application for the Mac on a run "edit an intermediate" node; a tap at the line the shell measured sent `selection.set`, `node.editor`, and the app's windows were the graph's and "Mask".
+- Reopened: 2026-12-02, the maintainer, in the application: "'edit mask' just brings up a view of the mask data", then "One click does nothing. Two clicks opens the value viewer."
+- Cause of the rest (confirmed in the maintainer's running app through its control port): the first click did open the editor; every later one asked for it again, and the core answered `open: true`, but the Mac shell's `CoreWindows.follow` acts only on windows it doesn't have, so an editor already open, behind the graph's window, stayed there. A double-click arrives as a tap and then a double tap, and `double_tap` sent `view.popout` for any footer line, so the value viewer opened on top, 30 points below the editor and nearly its size. The fix above was tested with a single tap on a closed editor only.
+- Fixed (the rest): 2026-12-02, same branch: `node.editor` on an open editor bumps its count in the windows' new `editorsRaised`, and the Mac shell brings that editor's window forward when the count rises (as a pop-out's `raised`); a double tap on a footer line that does something (Edit…, Save…, Share…) sends nothing. Test `edit_mask_again_raises_the_open_editor_and_a_double_click_adds_nothing`.
+- Issue: none
 
 ### B191. Windows: the person check's `engine-separate-process` step is stale
 

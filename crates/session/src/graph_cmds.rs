@@ -253,6 +253,7 @@ fn node_editor(s: &mut Session, p: &Value) -> Result<Value> {
     let id = NodeId::from(str_param(p, "node")?);
     if !opt_bool_param(p, "open", true)? {
         s.views.editors.retain(|n| *n != id);
+        s.views.editors_raised.remove(&id.0);
         return Ok(json!({"node": id, "open": false}));
     }
     let node = s.graph().node(&id).ok_or_else(|| GraphError::UnknownNode(id.clone()))?;
@@ -263,7 +264,10 @@ fn node_editor(s: &mut Session, p: &Value) -> Result<Value> {
     if s.graph().wire_into(&PortRef::new(id.clone(), port.clone())).is_some() {
         return Err(SessionError::Params(format!("{port} comes from a wire: there is no value here to edit")));
     }
-    if !s.views.editors.contains(&id) {
+    if s.views.editors.contains(&id) {
+        // open already, perhaps behind another window: its shell brings it forward (B194)
+        *s.views.editors_raised.entry(id.0.clone()).or_default() += 1;
+    } else {
         s.views.editors.push(id.clone());
     }
     Ok(json!({"node": id, "kind": kind, "port": port, "open": true}))

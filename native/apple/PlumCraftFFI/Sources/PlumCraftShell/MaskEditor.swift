@@ -82,6 +82,9 @@ public final class MaskModel {
     public var density: Double = 1
     public var grey: Double = 0
     public var showMask = true { didSet { recomposite(nil) } }
+    /// How much of the picture shows where the mask is 0 (where it is 1, all of it): the mask is
+    /// drawn as the picture's alpha over black, so painting makes the picture more or less visible.
+    public var unmasked: Double = 0 { didSet { recomposite(nil) } }
 
     // what the core says
     public var w = 0
@@ -292,14 +295,16 @@ public final class MaskModel {
             shown = [UInt8](repeating: 255, count: c.w * c.h * 4)
         }
         let (x0, y0, x1, y1) = r ?? (0, 0, c.w - 1, c.h - 1)
-        let tint: [Float] = [40, 110, 255]
+        // the mask as the picture's alpha over black: all of the picture where it is 1, `unmasked`
+        // of it where it is 0
+        let floor = Float(min(max(unmasked, 0), 1))
         for y in max(y0, 0)...min(y1, c.h - 1) {
             for x in max(x0, 0)...min(x1, c.w - 1) {
                 let i = y * c.w + x
-                let a = showMask ? c.mask[i] * 0.55 : 0
+                let a = showMask ? floor + (1 - floor) * min(max(c.mask[i], 0), 1) : 1
                 for k in 0..<3 {
                     let p = Float(c.rgb[i * 3 + k])
-                    shown[i * 4 + k] = UInt8(min(max((p * (1 - a) + tint[k] * a).rounded(), 0), 255))
+                    shown[i * 4 + k] = UInt8(min(max((p * a).rounded(), 0), 255))
                 }
             }
         }
@@ -382,7 +387,7 @@ public final class MaskModel {
     /// For scripts (`--status-file`).
     public var describe: JSONValue {
         ["kind": "mask", "node": .string(node), "w": .int(Int64(w)), "h": .int(Int64(h)), "value": .string(value), "file": file.map(JSONValue.string) ?? .null,
-         "tool": .string(tool.rawValue), "radius": .double(radius), "showMask": .bool(showMask), "base": .bool(hasBase), "wired": .bool(wired),
+         "tool": .string(tool.rawValue), "radius": .double(radius), "showMask": .bool(showMask), "unmasked": .double(unmasked), "base": .bool(hasBase), "wired": .bool(wired),
          "picture": .bool(!picture.isEmpty), "stroking": .bool(stroke != nil), "sent": .uint(UInt64(sent)), "undone": .uint(UInt64(undone)),
          "scale": .double(transform.scale), "approximate": .bool(approximate), "masked": .uint(UInt64(canvas?.mask.filter { $0 > 0 }.count ?? 0)), "loaded": .bool(loaded),
          "error": error.map(JSONValue.string) ?? .null]
@@ -449,6 +454,7 @@ public struct MaskEditorView: SwiftUI.View {
                 slider("Hardness", $model.hardness, 0...1, "%.2f")
                 slider("Flow", $model.flow, 0...1, "%.2f")
                 slider("Density", $model.density, 0...1, "%.2f")
+                slider("Unmasked", $model.unmasked, 0...1, "%.2f")
                 if model.tool == .paint { slider("Grey", $model.grey, 0...255, "%.0f") }
             }
         }

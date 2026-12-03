@@ -94,6 +94,9 @@ pub struct Views {
     pub help: Option<NodeId>,
     /// The nodes whose own editors are open (`node.editor`), oldest first.
     pub editors: Vec<NodeId>,
+    /// Rises for an open editor each time it is asked for again (`node.editor` on a node whose
+    /// editor is open): its shell brings the window forward, as a pop-out's `raised` (B194).
+    pub editors_raised: std::collections::BTreeMap<String, u64>,
     /// The panel's probe and zoom.
     pub tools: Tools,
     /// The compare view (the panel's).

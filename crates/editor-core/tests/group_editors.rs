@@ -177,3 +177,64 @@ fn a_path_row_naming_the_mask_editor_opens_it_by_its_caption_and_the_menu() {
     );
     assert!(!items.iter().any(|i| i.command.as_deref() == Some("node.editor")));
 }
+
+/// The footer's "Edit Mask…" line (the same node as above, its `mask` input unwired, already run
+/// or not) opens the editor, as the row's caption and the node's menu do. Before, a tap on any
+/// footer line but Save Result… and Share Result… watched the node, so this one opened its
+/// output's value window (an application's "edit an intermediate" node: its `edits`, a text
+/// viewer saying "no edits").
+#[test]
+fn the_footer_edit_mask_line_opens_the_editor() {
+    let (mut d, n) = edit_mask_node();
+    let t = gesture(&mut d, json!({"kind": "tap", "at": [60, 108], "slop": 1}));
+    let commands: Vec<String> = t["commands"].as_array().unwrap().iter().map(|c| c["command"].as_str().unwrap_or("").to_owned()).collect();
+    assert!(commands.iter().any(|c| c == "node.editor"), "the footer line opens the editor: {t}");
+    assert!(!commands.iter().any(|c| c == "run.watch"), "and doesn't watch the node: {t}");
+    let opened = t["commands"].as_array().unwrap().iter().find(|c| c["command"] == "node.editor").unwrap();
+    assert_eq!((opened["params"]["node"].as_str(), opened["ok"].as_bool()), (Some(n.as_str()), Some(true)), "{t}");
+}
+
+/// B194, its second half: a click on Edit Mask… with the editor open (its window behind the
+/// graph's) asks for it again, and the windows say so, so the shell brings it forward; a
+/// double-click (a click, then a double tap) opens nothing over it.
+#[test]
+fn edit_mask_again_raises_the_open_editor_and_a_double_click_adds_nothing() {
+    let (mut d, n) = edit_mask_node();
+    let raised = |d: &Document| plumcraft_editor_core::control::Shell::scene(d).unwrap().view.windows.editors_raised.get(&n).copied();
+    gesture(&mut d, json!({"kind": "tap", "at": [60, 108], "slop": 1}));
+    assert_eq!(raised(&d), None, "opened, not raised");
+    gesture(&mut d, json!({"kind": "tap", "at": [60, 108], "slop": 1}));
+    assert_eq!(raised(&d), Some(1), "asked for again while open: raised");
+    let t = gesture(&mut d, json!({"kind": "doubleTap", "at": [60, 108], "slop": 1}));
+    assert_eq!(t["commands"].as_array().map(Vec::len), Some(0), "a double tap on the line adds nothing (no value viewer): {t}");
+    execute(&mut d, "node.editor", &json!({"node": n, "open": false})).unwrap();
+    assert_eq!(raised(&d), None, "closed: its count goes with it");
+}
+
+/// A node with a mask editor, its footer's Edit Mask… line measured at y 100..116.
+fn edit_mask_node() -> (Document, String) {
+    let catalog = serde_json::from_value(json!({"nodes": [{"id": "t.edit", "display": "Edit",
+        "editor": {"kind": "mask", "port": "mask"},
+        "inputs": [{"name": "image", "type": "ARRAY", "socket": "socket"},
+                   {"name": "mask", "type": "STRING", "default": "", "path": {"mode": "save", "filters": []}}],
+        "outputs": [{"name": "out", "type": "ARRAY"}]}]}))
+    .unwrap();
+    let mut d = Document::new(Session::new(catalog));
+    let n = execute(&mut d, "node.add", &json!({"kind": "t.edit", "pos": [0, 0]})).unwrap()["id"].as_str().unwrap().to_owned();
+    let sc = plumcraft_editor_core::control::Shell::scene(&d).unwrap();
+    let footer = &sc.nodes.iter().find(|f| f.id == n).unwrap().footer;
+    let k = footer
+        .iter()
+        .position(|f| matches!(f, plumcraft_editor_core::scene::Footer::Editor { label, .. } if label == "Edit Mask…"))
+        .expect("the footer's Edit Mask… line");
+    // each footer line measured as a 16 px strip under the rows, this one at y 100..116
+    let rects: Vec<Value> = (0..footer.len()).map(|i| json!([10, 100 + 20 * (i as i32 - k as i32), 200, 116 + 20 * (i as i32 - k as i32)])).collect();
+    execute(
+        &mut d,
+        "geometry.set",
+        &json!({"faces": [{"node": n, "size": [260, 160], "header": 28, "pins": {"in": [43, 65], "out": [43]},
+                           "rows": [null, [10, 56, 250, 74]], "parts": {"footer": rects}}]}),
+    )
+    .unwrap();
+    (d, n)
+}
