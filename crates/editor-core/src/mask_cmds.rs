@@ -197,7 +197,7 @@ fn set(s: &mut Session, label: &str, node: NodeId, port: String, value: String) 
 
 /// `mask.stroke`: one stroke on the node's edit, saved as a new file; one undo step.
 pub fn stroke(s: &mut Session, p: &Value) -> Result<Value, String> {
-    check_fields(p, &["node", "port", "points", "tool", "radius", "hardness", "flow", "density", "value"])?;
+    check_fields(p, &["node", "port", "points", "tool", "radius", "hardness", "flow", "density", "value", "level"])?;
     let (node, port, value) = target(s, p)?;
     let spec = masks::parse_stroke(p)?;
     let st = step(s, &node)?;

@@ -119,7 +119,7 @@ pub fn pressure_flow(flow: f32, p: f32) -> f32 {
 /// What a stroke does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
-    /// Add to the mask.
+    /// Paint the mask towards the brush's [`Brush::level`] (1, white, adds; a grey sets a level).
     Mask,
     /// Take away from the mask.
     Erase,
@@ -156,11 +156,14 @@ pub struct Brush {
     pub density: f32,
     /// The grey [`Tool::Paint`] lays down, 0..255 (the picture's 8-bit units).
     pub value: u8,
+    /// 0..1: the mask value [`Tool::Mask`] paints towards (1, white, by default): a stroke moves
+    /// the mask from where it was towards this level by its coverage, up or down.
+    pub level: f32,
 }
 
 impl Default for Brush {
     fn default() -> Self {
-        Brush { tool: Tool::Mask, radius: 24.0, hardness: 0.5, flow: 0.6, density: 1.0, value: 0 }
+        Brush { tool: Tool::Mask, radius: 24.0, hardness: 0.5, flow: 0.6, density: 1.0, value: 0, level: 1.0 }
     }
 }
 
@@ -283,7 +286,8 @@ impl MaskCanvas {
                 let v = *v;
                 let (Some(m), Some(rgb)) = (self.mask.get_mut(i), self.rgb.get_mut(i)) else { continue };
                 match s.brush.tool {
-                    Tool::Mask => *m = base_m + v * (1.0 - base_m),
+                    // at level 1 the same operations as before levels: `1.0 - base_m`
+                    Tool::Mask => *m = base_m + v * (s.brush.level.clamp(0.0, 1.0) - base_m),
                     Tool::Erase => *m = base_m * (1.0 - v),
                     Tool::Paint => {
                         let g = f32::from(s.brush.value);
@@ -361,6 +365,7 @@ pub fn parse_stroke(p: &Value) -> Result<StrokeSpec, String> {
         flow: number(p, "flow", f64::from(d.flow), 0.0, 1.0)? as f32,
         density: number(p, "density", f64::from(d.density), 0.0, 1.0)? as f32,
         value: number(p, "value", f64::from(d.value), 0.0, 255.0)?.round() as u8,
+        level: number(p, "level", f64::from(d.level), 0.0, 1.0)? as f32,
     };
     let bad = "\"points\" must be a non-empty list of [x, y] or [x, y, pressure 0..1], in the picture's pixels";
     let list = p.get("points").and_then(Value::as_array).filter(|l| !l.is_empty() && l.len() <= MAX_STROKE_POINTS).ok_or(bad)?;
@@ -426,6 +431,13 @@ mod tests {
                 ],
             ),
             ("pressures given, not used", vec![json!({"points": [[6, 20, 0.2], [42, 12, 0.9]], "radius": 5})]),
+            (
+                "grey levels: up to 0.7, then down to 0.3 across it",
+                vec![
+                    json!({"points": [[6, 10], [42, 10]], "radius": 7, "level": 0.7}),
+                    json!({"points": [[24, 2], [24, 30]], "radius": 6, "level": 0.3, "flow": 0.8}),
+                ],
+            ),
         ]
     }
 
@@ -467,7 +479,7 @@ mod tests {
     fn the_shared_vectors_hold() {
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(fixture()).unwrap()).unwrap();
         let cases = doc["cases"].as_array().unwrap();
-        assert_eq!(cases.len(), 11);
+        assert_eq!(cases.len(), 12);
         for c in cases {
             let strokes = c["strokes"].as_array().unwrap();
             let got = painted(strokes);

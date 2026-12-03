@@ -18,14 +18,18 @@ public struct MaskBrush: Hashable, Sendable {
     public var flow: Float
     public var density: Float
     public var value: UInt8
+    /// 0..1: the mask value the Mask tool paints towards (1, white, by default), up or down.
+    public var level: Float
 
-    public init(tool: MaskTool = .mask, radius: Double = 24, hardness: Double = 0.5, flow: Float = 0.6, density: Float = 1, value: UInt8 = 0) {
+    public init(tool: MaskTool = .mask, radius: Double = 24, hardness: Double = 0.5, flow: Float = 0.6, density: Float = 1, value: UInt8 = 0,
+                level: Float = 1) {
         self.tool = tool
         self.radius = radius
         self.hardness = hardness
         self.flow = flow
         self.density = density
         self.value = value
+        self.level = level
     }
 
     public static let maxRadius = 400.0
@@ -221,7 +225,8 @@ public enum Masks {
                 s.coverage[i] = v
                 let bm = s.base.mask[i]
                 switch s.brush.tool {
-                case .mask: c.mask[i] = bm + v * (1.0 - bm)
+                // at level 1 the same operations as before levels (the core's)
+                case .mask: c.mask[i] = bm + v * (unit(s.brush.level) - bm)
                 case .erase: c.mask[i] = bm * (1.0 - v)
                 case .paint:
                     let g = Float(s.brush.value)
