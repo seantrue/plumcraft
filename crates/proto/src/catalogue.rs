@@ -569,6 +569,12 @@ pub struct NodeDef {
     /// list: it offers none. Ids the catalogue doesn't list are skipped.
     #[serde(default, deserialize_with = "lenient_opt_strings", skip_serializing_if = "Option::is_none")]
     pub save_formats: Option<Vec<String>>,
+    /// In a catalogue merged from several (spec 7.3): the kind an earlier engine offers under
+    /// this display name with the same ports (each input's and output's name and type). A person
+    /// is offered that one instead (the palette, Node › Add); a workflow naming this kind still
+    /// opens and runs it. Absent from a single engine's catalogue and for a kind nothing shadows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadowed_by: Option<String>,
 }
 
 /// A list of strings, or `None`: anything else (a number, a map) is `None`, and items that
@@ -576,6 +582,14 @@ pub struct NodeDef {
 fn lenient_opt_strings<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, D::Error> {
     let v = Value::deserialize(d).unwrap_or(Value::Null);
     Ok(v.as_array().map(|items| items.iter().filter_map(Value::as_str).filter(|s| !s.is_empty()).take(256).map(str::to_owned).collect()))
+}
+
+/// Whether `a` and `b` have the same ports: each input's and output's name and type, in order.
+/// Two engines' kinds with the same display name and the same ports are one node to a person
+/// (`NodeDef::shadowed_by`).
+pub fn same_ports(a: &NodeDef, b: &NodeDef) -> bool {
+    let eq = |x: &[Port], y: &[Port]| x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.name == q.name && p.ty == q.ty);
+    eq(&a.inputs, &b.inputs) && eq(&a.outputs, &b.outputs)
 }
 
 impl Default for NodeDef {
@@ -599,6 +613,7 @@ impl Default for NodeDef {
             engines: Vec::new(),
             converts: Vec::new(),
             save_formats: None,
+            shadowed_by: None,
         }
     }
 }

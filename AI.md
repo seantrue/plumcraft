@@ -52,6 +52,22 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 **Slip:** to show the Mask window, the AI captured its screen region; another application's window was on top there, so the picture showed that instead. It was deleted unviewed beyond the one look, and the window's title (from System Events) is the evidence kept.
 
+### 2026-12-02 — One node per name across engines: `NodeDef.shadowed_by` (Claude Opus 5.5)
+
+**What the maintainer asked for:** for an application that runs its own engine and offers PlumCraft's array engine beside it, where Load Image showed twice in the palette: "How about masking nodes that are already named in an existing engine?", then "Go."
+
+**Measured first:** the array engine's 68 kinds against the application engine's catalogue, by display name and by ports (each input's and output's name and type): 42 same name and same ports, 6 same name and other ports (Stack, Stretch, Apply Curve, Simplex Noise, Draw Shapes, Draw Text; in several the array one has more settings), 20 with names of their own. Hiding by name alone would have hidden those six, so the rule compares ports too. A probe of the running application showed its palette already listed the array engine's kinds through the not-started list (`starts`), so the rule covers that list as well as the merge.
+
+**What the AI did (~60 LOC, three tests):**
+- `plumcraft_proto::catalogue`: `NodeDef.shadowed_by` (absent unless set, so single-engine catalogues are unchanged; schema regenerated) and `same_ports`.
+- `coordinator/src/merge.rs`: a later engine's kind with an earlier engine's display name and ports is shadowed by it; one with the name and other ports is named for its engine, "Stretch (Array)".
+- `editor-core/src/palette.rs`: `offered` leaves shadowed kinds out (the palette, a dropped wire's palette and Node › Add follow); `with_starts` applies the same rule to kinds of engines not started.
+- `docs/interface.md` 7.3 documents the field. Tests: `a_later_engines_twin_is_shadowed_and_a_same_named_node_with_other_ports_is_named_for_its_engine` (both engine orders), `one_engine_shadows_nothing`, `a_shadowed_kind_is_not_offered`, `starts_that_twin_the_catalogue_are_not_offered_twice`.
+
+**Defects caught on the way:** the first merge test merged an already-merged catalogue with an empty one and proved nothing about order; replaced by the same two engines in the other order. Clippy refused two test catalogues built by assigning after `Default`.
+
+**Checked:** fmt; clippy (`--all-targets --all-features -D warnings`); workspace tests 1830 of 1833 (the three that fail the same way on the base); Python 373 passed (+ the commonkit run-folder test that needs CI's environment), ruff clean.
+
 ### 2026-11-29 — A promoted input's help line and range from the core's menus, decision 3A (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer decided.** On a card about a form, on a website built on an engine pack, that shows a graph's promoted inputs with their own help line and narrower range: "Decisions: 1A; 2A; 3A; 4A; go 1-3", 3A being "Add core menu items for the help line and the range (small; the shells show the core's menus)". The controller added: no shell code (a shell-side user action is a defect), prefer the core's existing one-line name editor, and a launch on the Mac before any claim.

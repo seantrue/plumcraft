@@ -1793,6 +1793,13 @@
             "null"
           ]
         },
+        "shadowed_by": {
+          "description": "In a catalogue merged from several (spec 7.3): the kind an earlier engine offers under\nthis display name with the same ports (each input's and output's name and type). A person\nis offered that one instead (the palette, Node › Add); a workflow naming this kind still\nopens and runs it. Absent from a single engine's catalogue and for a kind nothing shadows.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "version": {
           "default": 1,
           "description": "Part of the memo key; absent → 1.",
