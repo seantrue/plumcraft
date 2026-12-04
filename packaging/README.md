@@ -9,16 +9,26 @@ The Mac's release is the native app's, `native/apple/release.sh`: no egui image 
 
 | Script | Runs on | Makes |
 |---|---|---|
-| `linux.sh` | Linux | The egui editor: `plumcraft-VERSION-linux-ARCH.tar.gz`, `.deb` |
+| `linux.sh` | Linux | Plummer for Linux (the egui editor): `plummer-VERSION-linux-ARCH.tar.gz`, `.deb` |
 | `windows-plummer.sh` | Windows, under Git for Windows' bash | Plummer: `Plummer-VERSION-windows-x86_64-setup.exe`, `Plummer-VERSION-windows-x86_64.zip` |
 | `release.sh` | Linux, or macOS with a host named | The gate, a Linux machine's images (this one's, or `--linux-host`'s), Plummer from a Windows host if named, `SHA256SUMS`, and a GitHub release if asked |
 
 All of them write to `dist/`. Each script's header lists its options.
 
-## Linux
+## Linux: Plummer
 
 Install a Rust toolchain, `pkg-config` and ALSA's headers (Debian: `libasound2-dev`). The `.deb`
 needs `dpkg-deb`, and is skipped with a warning without it.
+
+On Linux the egui editor is **Plummer** (the maintainer's decision 7A, note 24 section 27), with the
+Mac's and Windows' plums icon. The package `plummer` installs the programs into `/usr/lib/plummer`,
+puts `plummer`, `plumcraft-editor` and `plumcraft` on PATH, and registers the `.plum` type: a desktop
+entry (`plumcraft-editor.desktop`: its ID is the window's app id, so the desktop matches the window to
+it; it opens `.plum` files with Plummer), the shared-mime-info type `application/x-plumcraft-graph`
+(`plummer-mime.xml`, as the Mac declares it) and the graph's document icon. Debian's triggers update
+the MIME and desktop databases. It conflicts with and replaces the earlier `plumcraft` package. The
+tarball has the same files under `share/`; copy them into `~/.local/share` and run
+`update-mime-database ~/.local/share/mime` for a hand install.
 
 ## Windows: Plummer
 

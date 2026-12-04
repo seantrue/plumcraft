@@ -1112,9 +1112,10 @@ final class GraphViewController: UIViewController, UIAdaptivePresentationControl
         }
     }
 
-    @objc func zoomIn(_ sender: Any?) { canvasView.map { $0.canvas.zoom(to: $0.canvas.viewport.zoom * 1.25) } }
-    @objc func zoomOut(_ sender: Any?) { canvasView.map { $0.canvas.zoom(to: $0.canvas.viewport.zoom / 1.25) } }
-    @objc func actualSize(_ sender: Any?) { canvasView?.canvas.zoom(to: 1) }
+    // the core's (`canvas.zoom`), as on the Mac and Windows; the canvas follows `view.zoom`
+    @objc func zoomIn(_ sender: Any?) { canvasView?.canvas.requestZoom(by: 1.25) }
+    @objc func zoomOut(_ sender: Any?) { canvasView?.canvas.requestZoom(by: 0.8) }
+    @objc func actualSize(_ sender: Any?) { canvasView?.canvas.requestZoom(to: 1) }
 
     /// A menu bar item from the model (its place is the command's property list).
     @objc func runMenuItem(_ sender: Any?) {

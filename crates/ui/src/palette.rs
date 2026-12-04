@@ -53,6 +53,9 @@ pub const SEARCH_HINT: &str = "Search nodes…";
 pub fn show(ctx: &egui::Context, state: &mut PaletteState, index: &PaletteIndex, catalog: &SchemaReply, own: usize) -> PaletteOutcome {
     let (shown, total) = index.filter_in(&state.query, MAX_SHOWN, |i| state.fits.as_ref().is_none_or(|f| f.contains(&i)));
     let mut outcome = PaletteOutcome::Open;
+    // shown before this frame: the click that opened it (a toolbar button, note 24 section 27)
+    // is not a click elsewhere that closes it
+    let shown_before = state.focus_requested;
     let (up, down, enter, escape) = ctx.input_mut(|i| {
         (
             i.consume_key(egui::Modifiers::NONE, Key::ArrowUp),
@@ -132,7 +135,7 @@ pub fn show(ctx: &egui::Context, state: &mut PaletteState, index: &PaletteIndex,
             });
         });
     });
-    if outcome == PaletteOutcome::Open && r.response.clicked_elsewhere() && state.focus_requested && !ctx.input(|i| i.pointer.secondary_clicked()) {
+    if outcome == PaletteOutcome::Open && r.response.clicked_elsewhere() && shown_before && !ctx.input(|i| i.pointer.secondary_clicked()) {
         return PaletteOutcome::Closed;
     }
     outcome

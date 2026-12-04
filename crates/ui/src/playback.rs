@@ -10,7 +10,7 @@
 
 use std::any::Any;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 
@@ -28,14 +28,30 @@ pub struct Device {
     pub rate: u32,
 }
 
-/// What the stream and the UI share: the position (frames into the buffer), and whether it is
-/// playing and looping. The stream's callback writes the position and clears `playing` at the
-/// end of a clip that doesn't loop.
-#[derive(Debug, Default)]
+/// What the stream and the UI share: the position (frames into the buffer), whether it is
+/// playing and looping, and the level. The stream's callback writes the position and clears
+/// `playing` at the end of a clip that doesn't loop.
+#[derive(Debug)]
 pub struct Shared {
     pub pos: AtomicU64,
     pub playing: AtomicBool,
     pub looping: AtomicBool,
+    /// The level, 0 to 1, as `f32` bits (a pop-out's is the core's, `viewer.audio {level}`).
+    pub level: AtomicU32,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Shared { pos: AtomicU64::new(0), playing: AtomicBool::new(false), looping: AtomicBool::new(false), level: AtomicU32::new(1f32.to_bits()) }
+    }
+}
+
+impl Shared {
+    /// The level, 0 to 1.
+    pub fn level(&self) -> f32 {
+        let l = f32::from_bits(self.level.load(Ordering::Relaxed));
+        if l.is_finite() { l.clamp(0.0, 1.0) } else { 1.0 }
+    }
 }
 
 /// An audio output.
@@ -159,6 +175,7 @@ pub fn render(out: &mut [f32], channels: usize, buf: &[f32], shared: &Shared) {
     let mut pos = usize::try_from(shared.pos.load(Ordering::Relaxed)).unwrap_or(usize::MAX);
     let mut playing = shared.playing.load(Ordering::Relaxed);
     let looping = shared.looping.load(Ordering::Relaxed);
+    let level = shared.level();
     for frame in out.chunks_mut(channels.max(1)) {
         if playing && pos >= frames {
             if looping && frames > 0 {
@@ -170,7 +187,7 @@ pub fn render(out: &mut [f32], channels: usize, buf: &[f32], shared: &Shared) {
         let (l, r) = if playing {
             let s = (buf.get(pos * 2).copied().unwrap_or(0.0), buf.get(pos * 2 + 1).copied().unwrap_or(0.0));
             pos += 1;
-            s
+            (s.0 * level, s.1 * level)
         } else {
             (0.0, 0.0)
         };
@@ -190,8 +207,22 @@ pub fn render(out: &mut [f32], channels: usize, buf: &[f32], shared: &Shared) {
     }
 }
 
+/// Every player made from now on plays to a silent output ([`NullOutput`] at [`SILENT_RATE`]):
+/// for tests that play through a pop-out's viewer, whose player is its own.
+static SILENT: AtomicBool = AtomicBool::new(false);
+/// The silent output's rate.
+pub const SILENT_RATE: u32 = 8000;
+
+/// Make every player made from now on silent ([`SILENT`]).
+pub fn use_silent_output() {
+    SILENT.store(true, Ordering::Relaxed);
+}
+
 /// The output the app starts with: the system's (feature `audio-out`), else none.
 pub fn default_output() -> Box<dyn AudioOut> {
+    if SILENT.load(Ordering::Relaxed) {
+        return Box::new(NullOutput { rate: SILENT_RATE, starts: Arc::default() });
+    }
     #[cfg(feature = "audio-out")]
     {
         Box::new(CpalOutput)
@@ -242,6 +273,11 @@ impl Player {
 
     /// Play `clip` (whose key is `key`) from the start.
     pub fn play(&mut self, key: &str, clip: &Clip) -> Result<(), String> {
+        self.play_at(key, clip, 0.0)
+    }
+
+    /// Play `clip` (whose key is `key`) from `seconds` in.
+    pub fn play_at(&mut self, key: &str, clip: &Clip, seconds: f64) -> Result<(), String> {
         self.stop();
         self.error = None;
         let dev = self.device()?;
@@ -253,7 +289,8 @@ impl Player {
                 b
             }
         };
-        self.shared.pos.store(0, Ordering::Relaxed);
+        let at = if seconds.is_finite() { (seconds.max(0.0) * f64::from(dev.rate)) as u64 } else { 0 };
+        self.shared.pos.store(at, Ordering::Relaxed);
         self.shared.playing.store(true, Ordering::Relaxed);
         match self.out.start(dev.rate, buf, Arc::clone(&self.shared)) {
             Ok(stream) => {
@@ -292,6 +329,16 @@ impl Player {
         self.shared.looping.store(on, Ordering::Relaxed);
     }
 
+    /// The level, 0 to 1.
+    pub fn level(&self) -> f32 {
+        self.shared.level()
+    }
+
+    pub fn set_level(&mut self, level: f32) {
+        let l = if level.is_finite() { level.clamp(0.0, 1.0) } else { 1.0 };
+        self.shared.level.store(l.to_bits(), Ordering::Relaxed);
+    }
+
     /// The position in seconds.
     pub fn position_s(&self) -> f64 {
         let rate = match &self.device {
@@ -327,7 +374,7 @@ impl Player {
             Some(Ok(d)) => json!({"name": d.name, "rate": d.rate}),
             Some(Err(e)) => json!({"error": e}),
         };
-        json!({"playing": self.is_playing(), "loop": self.looping(), "position": self.position_s(), "output": output, "error": self.error})
+        json!({"playing": self.is_playing(), "loop": self.looping(), "level": self.level(), "position": self.position_s(), "output": output, "error": self.error})
     }
 }
 
@@ -369,6 +416,22 @@ mod tests {
         render(&mut [0.0; 4], 0, &[], &s);
         s.pos.store(u64::MAX, Ordering::Relaxed);
         render(&mut [0.0; 4], 2, &buf, &s);
+    }
+
+    /// A pop-out's level (`viewer.audio {level}`) scales what is played; anything not a level
+    /// plays at full.
+    #[test]
+    fn render_plays_at_the_level() {
+        let buf = vec![0.4, -0.8];
+        let s = Shared::default();
+        assert_eq!(s.level(), 1.0, "full by default");
+        s.playing.store(true, Ordering::Relaxed);
+        s.level.store(0.5f32.to_bits(), Ordering::Relaxed);
+        let mut out = vec![0.0; 2];
+        render(&mut out, 2, &buf, &s);
+        assert_eq!(out, vec![0.2, -0.4]);
+        s.level.store(f32::NAN.to_bits(), Ordering::Relaxed);
+        assert_eq!(s.level(), 1.0);
     }
 
     #[test]

@@ -37,6 +37,14 @@ impl Host for EditorApp {
     fn session(&self) -> &Session {
         &self.doc.session
     }
+    fn document_windows(&self) -> bool {
+        self.open_elsewhere.is_some()
+    }
+    fn open_document(&mut self, path: Option<PathBuf>, _by: By) {
+        if let Some(open) = &mut self.open_elsewhere {
+            open(path);
+        }
+    }
     fn session_mut(&mut self) -> &mut Session {
         &mut self.doc.session
     }
@@ -132,6 +140,7 @@ fn ask_dialogs(dialogs: &mut dyn FileDialogs, a: &Ask) -> Option<Value> {
         dialogs.start_in(start.as_str().map(PathBuf::from));
     }
     let current = path_param(a, "current");
+    let title = a.param_str("title").unwrap_or("Choose");
     let hint = || a.params.get("hint").and_then(|h| serde_json::from_value::<PathHint>(h.clone()).ok()).unwrap_or_default();
     let one = |p: Option<PathBuf>| p.map(|p| if a.kind == Kind::FileOpen { json!({"paths": [p]}) } else { json!({"path": p}) });
     match (a.kind, purpose) {
@@ -151,11 +160,46 @@ fn ask_dialogs(dialogs: &mut dyn FileDialogs, a: &Ask) -> Option<Value> {
             (!chosen.is_empty()).then(|| json!({"paths": chosen}))
         }
         (_, "path") => one(dialogs.pick_path(&hint(), a.param_str("current").unwrap_or_default())),
+        // every other purpose by its kind, as the Mac's panels answer any ask (Move To, a folder
+        // for mask files, Save a Copy): a dismissed dialog is the only cancel
+        (Kind::FolderPick, _) => one(dialogs.pick_folder(title)),
+        (Kind::FileSave, _) => one(dialogs.save_file(title, a.param_str("name").unwrap_or_default(), current.as_deref())),
+        (Kind::FileOpen, _) => one(dialogs.open_file(title)),
         _ => None,
     }
 }
 
 impl EditorApp {
+    /// Graphs dropped on the window open as File › Open opens a chosen one (the Mac's drop,
+    /// note 24 section 27): in this window while its document is untouched, else each in a window
+    /// of its own. Other files are left alone, said once.
+    pub(crate) fn open_dropped(&mut self, ctx: &egui::Context) {
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()).collect());
+        self.open_paths(dropped);
+    }
+
+    /// [`Self::open_dropped`]'s rule for `paths`.
+    pub fn open_paths(&mut self, paths: Vec<PathBuf>) {
+        let openable = |p: &PathBuf| {
+            let ext = p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+            plumcraft_session::graph_file::EXTENSIONS.contains(&ext.as_str())
+                || ext == "zip"
+                || plumcraft_session::file_cmds::openers().iter().any(|o| o.extensions.contains(&ext.as_str()))
+        };
+        let (graphs, others): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(openable);
+        if let Some(other) = others.first() {
+            self.doc.last_error.set(format!("{} isn't a graph this editor opens", other.display()));
+        }
+        for p in graphs {
+            if invoke::untouched(self) || self.open_elsewhere.is_none() {
+                // its error (unsaved changes here) is kept for the status line
+                self.run("graph.open", &json!({"path": p}));
+            } else {
+                self.open_document(Some(p), By::Person);
+            }
+        }
+    }
+
     /// Run a command as its menu item does, for a person or a script ([`invoke::invoke`]).
     pub fn invoke_by(&mut self, id: &str, by: By) {
         invoke::invoke(self, id, by);

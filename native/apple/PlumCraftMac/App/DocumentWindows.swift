@@ -3,7 +3,7 @@
 // (`graph.new`, `graph.open`): the core makes the new document and the feed's `window` domain,
 // `changed {doc, domain: "window", open: true, from, by, path?}`, says so; this makes an NSDocument
 // and its window for that document, so the Mac keeps what makes it a Mac app: the title bar with
-// its proxy icon and edited dot, Save, Save As, Revert and Rename through NSDocument, Open Recent
+// its proxy icon and edited dot, Save, Save As and Rename through NSDocument, Open Recent
 // (a file the core opened is noted there, except in a scripted launch, B50), tabs and the Window
 // menu. A file the core opens into an untouched window (its rule, as AppKit's) moves the
 // document's file there (GraphDocument.follow).

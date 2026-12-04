@@ -246,3 +246,25 @@ fn shot_for_review() {
     h.run_steps(8);
     h.render().unwrap().save(std::path::Path::new(&dir).join("seam.png")).unwrap();
 }
+
+/// B194 on egui (note 24 section 27): Edit… on an editor already open, behind another, brings it
+/// forward, as `editorsRaised` asks.
+#[test]
+fn asking_for_an_open_editor_again_brings_it_forward() {
+    setup();
+    let mut s = Session::new(catalog());
+    let a = add(&mut s, "test.dialled", 40.0, 40.0);
+    let b = add(&mut s, "test.dialled", 300.0, 40.0);
+    let mut h = harness(EditorApp::new(s));
+    let layer = |n: &str| egui::LayerId::new(egui::Order::Middle, egui::Id::new(("plumcraft-value-editor", &n.to_owned())));
+    let rank = |h: &Harness<'_, EditorApp>, n: &str| h.ctx.memory(|m| m.layer_ids().position(|l| l == layer(n)));
+    for n in [&a, &b] {
+        h.state_mut().run("node.editor", &json!({"node": n})).unwrap();
+        h.run_steps(3);
+    }
+    assert!(rank(&h, &a) < rank(&h, &b), "the later editor is on top");
+    h.state_mut().run("node.editor", &json!({"node": a})).unwrap();
+    h.run_steps(3);
+    assert!(rank(&h, &a) > rank(&h, &b), "asked for again, the first comes forward");
+    assert_eq!(h.state().session.views.editors.len(), 2, "still two editors, not a third");
+}

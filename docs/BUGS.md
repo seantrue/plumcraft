@@ -4,6 +4,14 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
+### B197. An engine too old to state its hash algorithm is refused with advice about the hash setting, not "update the engine"
+
+- Reported: 2026-12-04
+- Report: "bug:" (the maintainer, filing the message problem found while opening the OpenCV engine in the Windows app: "Opening CV engine gave: OpenCV: engine: OpenCV · Process (mode 2): 5 crashes in a minute; stopped. Last: engine unstated, editor b3: set HASH in the tree's .policy.json or COMMONKIT_HASH")
+- Context: Plummer for Windows (branch `feat/parity-small-gaps` build, on the Windows VM), Engine → OpenCV. The VM's `uv` tool install of `seantrue/plumcraft-opencv-engine` was old: `opencv_engine` 0.1.0 on `plumcraft_engine` 0.1.1, whose hello has no `algos`; the engine's `main` needs `plumcraft-engine>=0.3.1,<0.4`, which sends `{"algos": [current]}`. The shell had set `COMMONKIT_HASH=b3` (`ShellConfig.Prepare`), so the advice in the message could not help. Reinstalling the tool (`uv tool install --force --reinstall`) gave 0.1.1 on `plumcraft-engine` 0.3.1.
+- Where: `DataInfo::refusal`, `crates/proto/src/session.rs:172`: an empty `algos` gets the same advice as a mismatch ("engine unstated, editor b3: set HASH …"). Seen in the same message: the refusal was retried as a crash until the limit (5 in a minute) stopped the engine, though a retry can't change the engine's answer.
+- Issue: #266
+
 ### B195. The mask editor waits for the whole run before it has a picture
 
 - Reported: 2026-12-02, in an application built on the Mac shell: "Why do I have to run the graph even when it was already run?", with a screenshot of the Mask window saying "Run the graph to paint on its picture." over a graph showing results.
@@ -39,15 +47,6 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Report: the `gate` job fails in "Post Run astral-sh/setup-uv@v6" with "Timeout (300s) when waiting for lock on" the setup-uv cache folder; every step before it, the tests among them, has passed. A re-run of the job passed each time it was tried.
 - Effect: `main` is protected on this job, so a merge waits for a re-run; `main`'s own run after a merge can show red with nothing wrong.
 - Cause: not looked for.
-- Issue: none
-
-### B176. Windows: a running node's face is never seen in "progress"; two conformance cases fail
-
-- Reported: 2026-11-25, found by an agent launching the Windows shell before 0.8.0; not reported by the maintainer.
-- Report: against the running Windows app, the conformance edit half passes 42 of 44. The two failures, on every run and each alone: "the engine's run as the faces show it: queued, progress, error, skipped, done, its time and its text" and "the engine's run changed while it goes: stale, cancel, latest wins, a partial re-run, auto-run". The slow test node goes from queued straight to done ("wanted progress, got done" after 20 s of polling).
-- Reproduce: wire `text.literal` to `text.slow` (`seconds` 0.9) to `text.upper`; `run.start`; poll `scene.get`: the slow node never shows `run.state: "progress"`.
-- Where (the agent's reading, not diagnosed further): the Windows shell, probably how it pumps the core's events. On the same guest the C ABI's own conformance run passes both cases, so the core built for Windows does stream progress.
-- Also seen there, in the C ABI test's harness on Windows and not in the app: `graph.saveAs` refuses a verbatim path joined with "/", and the test engine is looked for under `target\release` when a `--target` folder is used.
 - Issue: none
 
 ### B170. Mac: the offscreen picture of a window hosting an AppKit view draws the SwiftUI controls as a black band when the screen is locked
@@ -299,6 +298,17 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Issue: none
 
 ## Fixed
+
+### B176. Windows: a running node's face is never seen in "progress"; two conformance cases fail
+
+- Reported: 2026-11-25, found by an agent launching the Windows shell before 0.8.0; not reported by the maintainer.
+- Report: against the running Windows app, the conformance edit half passes 42 of 44. The two failures, on every run and each alone: "the engine's run as the faces show it: queued, progress, error, skipped, done, its time and its text" and "the engine's run changed while it goes: stale, cancel, latest wins, a partial re-run, auto-run". The slow test node goes from queued straight to done ("wanted progress, got done" after 20 s of polling).
+- Reproduce: wire `text.literal` to `text.slow` (`seconds` 0.9) to `text.upper`; `run.start`; poll `scene.get`: the slow node never shows `run.state: "progress"`.
+- Where (the agent's reading, not diagnosed further): the Windows shell, probably how it pumps the core's events. On the same guest the C ABI's own conformance run passes both cases, so the core built for Windows does stream progress.
+- Also seen there, in the C ABI test's harness on Windows and not in the app: `graph.saveAs` refuses a verbatim path joined with "/", and the test engine is looked for under `target\release` when a `--target` folder is used.
+- Issue: none
+- Cause (an agent, 2026-12-04, measured on the Windows VM): not the shell's faces or its event pump but the core's control port. Each reply went out as dozens of small writes (`writeln!` of a JSON value: 58 writes for one test reply) on a socket with Nagle's algorithm on, so the tail of each reply waited for the client's delayed ACK. Against the Windows app a call took about 130 ms, and a step that changes the scene about 450 ms, because the suite's settle after each step makes several calls. The 0.9 s slow node finished between the suite seeing it run and its next step: "wanted progress, got done", and `run.superseded` stayed 0. macOS's loopback hid it. The C ABI's own run and the kit's in-process run pass because they skip the settle.
+- Fixed: 2026-12-04, branch `feat/parity-small-gaps` (uncommitted): the control server sets `TCP_NODELAY` on each connection and writes each reply as one buffer (`crates/automation/src/server.rs`), with a test that a reply is one write (it fails with the old code: 58 writes). On the Windows VM, 48 scene-changing steps went from 21.5 s to 1.7 s; the app's edit half passed 36 of 36 twice and its read half 52 of 52.
 
 ### B196. A run across engines doesn't show which nodes are running: no `started`, and a fragment's nodes all finish at once
 
@@ -756,6 +766,7 @@ Closed without a fix: the maintainer decided they need no more work unless they 
   - **Proven by hand** (the maintainer, 2026-11-24, in an application built on the Mac shell from the dev branch at `22f5884`): "Drag works fine now."
   - **Not checked:** the live preview in the running app. A gesture sent through the control port does not pass through the canvas's own drag, so it was read in process only. No hand drag, no device.
   - **Not done:** egui still draws a handle at every bend point, always (its wire does follow a drag). The iPad has no hover, so an unselected wire's bend points can be taken but not seen. Windows: nothing written.
+  - **egui (2026-12-04, branch `feat/parity-small-gaps`):** dots of radius 3 show only while the wire or one of its points is under the pointer, while an end is on a selected node, or while it is being bent; a hidden point can still be taken (its reach unchanged). Kittest `bend_points_show_only_when_wanted`.
 
 ### B155. A wire's automatic 90-degree bends can't be interacted with
 
@@ -774,6 +785,7 @@ Closed without a fix: the maintainer decided they need no more work unless they 
   - **Open decision:** an existing wire whose own bend points happen to line up exactly is now drawn right-angled where it was a curve. The other way is a stored per-wire style, a graph-format change.
   - **Not checked:** a real mouse or finger drag; a device.
   - **Not done:** egui draws a right-angled wire and has the two menu items, but can't drag an automatic corner (its canvas handles wires itself). Windows: nothing written; it needs rings at bend points, the drag on a corner or leg, and drag code 9. Automatic corners show no handle until dragged.
+  - **egui (2026-12-04, branch `feat/parity-small-gaps`, the parity round's decision 3A):** a right-angled route's inner corners and inner legs can be held and dragged, as on the Mac. Where they are is the core's (its geometry snapshot of what egui measured; egui now publishes its scene whenever the snapshot is stale, `Document::snapshot_current`), and so is the drag's arithmetic (`wire_path::route_drag`); the hold areas are egui's own, so a press is decided by egui, not the core's hit test (the cost decision 3A accepted). One `wire.route` at the end, one undo step; nothing drawn on automatic corners, the pointer shows they move. Kittest `an_automatic_routes_leg_and_corner_can_be_dragged`. Not checked: a hand drag.
 
 ### B156. Mac: after grouping nodes, no group header appears and the group can't be collapsed
 

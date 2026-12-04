@@ -78,6 +78,9 @@ pub enum Prompt {
     /// Clean Up Mask Files (S4b): remove the `count` files (`files`, mask files and their
     /// sidecars) nothing reaches, in `folder`?
     PruneMasks { count: usize, files: Vec<String>, folder: String, age_s: Option<u64> },
+    /// File › Revert to Saved (note 24 section 27): drop the unsaved changes and read the
+    /// graph's file again?
+    Revert,
 }
 
 /// An answer to a [`Prompt`]: its buttons, and `ui.prompt`'s `answer`.
@@ -97,6 +100,8 @@ pub enum PromptAnswer {
     Npy,
     /// Remove the files ([`Prompt::PruneMasks`]).
     Remove,
+    /// Read the file again, dropping the changes ([`Prompt::Revert`]).
+    Revert,
 }
 
 impl PromptAnswer {
@@ -109,6 +114,7 @@ impl PromptAnswer {
             PromptAnswer::Png => "png",
             PromptAnswer::Npy => "npy",
             PromptAnswer::Remove => "remove",
+            PromptAnswer::Revert => "revert",
         }
     }
 
@@ -123,13 +129,23 @@ impl PromptAnswer {
             PromptAnswer::Png => "Save as PNG anyway",
             PromptAnswer::Npy => "Save as NumPy (.npy)",
             PromptAnswer::Remove => "Remove",
+            PromptAnswer::Revert => "Revert",
         }
     }
 
     pub fn from_name(name: &str) -> Option<PromptAnswer> {
-        [PromptAnswer::Discard, PromptAnswer::Save, PromptAnswer::Cancel, PromptAnswer::Trust, PromptAnswer::Png, PromptAnswer::Npy, PromptAnswer::Remove]
-            .into_iter()
-            .find(|a| a.name() == name)
+        [
+            PromptAnswer::Discard,
+            PromptAnswer::Save,
+            PromptAnswer::Cancel,
+            PromptAnswer::Trust,
+            PromptAnswer::Png,
+            PromptAnswer::Npy,
+            PromptAnswer::Remove,
+            PromptAnswer::Revert,
+        ]
+        .into_iter()
+        .find(|a| a.name() == name)
     }
 }
 
@@ -142,6 +158,7 @@ impl Prompt {
             Prompt::Uploads(_) => "allowUploads",
             Prompt::SaveShape { .. } => "saveShape",
             Prompt::PruneMasks { .. } => "pruneMasks",
+            Prompt::Revert => "revertToSaved",
         }
     }
 
@@ -161,6 +178,7 @@ impl Prompt {
             Prompt::Discard { then: AfterDiscard::Quit } => "The graph has unsaved changes. Discard them and quit?",
             Prompt::Discard { then: AfterDiscard::Close } => "The graph has unsaved changes. Discard them and close the window?",
             Prompt::SaveShape { .. } => "",
+            Prompt::Revert => "Discard the unsaved changes and go back to the graph as it was last saved? This can't be undone.",
             Prompt::PruneMasks { count, folder, .. } => {
                 return format!(
                     "{count} mask file{} in {folder} {} nothing in this graph, its undo history or the graphs beside it names. Remove {}? This can't be undone.",
@@ -181,6 +199,7 @@ impl Prompt {
             Prompt::Uploads(_) => "Send files to this engine?",
             Prompt::SaveShape { .. } => "Not shaped like a picture",
             Prompt::PruneMasks { .. } => "Clean up mask files?",
+            Prompt::Revert => "Revert to Saved?",
         }
     }
 
@@ -191,6 +210,7 @@ impl Prompt {
             Prompt::Review(_) | Prompt::Uploads(_) => &["trust", "cancel"],
             Prompt::SaveShape { .. } => &["png", "npy", "cancel"],
             Prompt::PruneMasks { .. } => &["remove", "cancel"],
+            Prompt::Revert => &["revert", "cancel"],
         }
     }
 
@@ -233,7 +253,7 @@ impl Prompt {
                 }
             }
             Prompt::Uploads(files) => out.extend(files.iter().map(|(to, file)| format!("{file}  to {to}"))),
-            Prompt::Discard { .. } | Prompt::SaveShape { .. } | Prompt::PruneMasks { .. } => {}
+            Prompt::Discard { .. } | Prompt::SaveShape { .. } | Prompt::PruneMasks { .. } | Prompt::Revert => {}
         }
         out
     }
@@ -250,6 +270,7 @@ impl Prompt {
             Prompt::Uploads(files) => p["detail"] = Value::Array(files.iter().map(|(to, file)| json!({"to": to, "file": file})).collect()),
             Prompt::SaveShape { shape, npy, .. } => p["detail"] = json!({"shape": shape, "npy": npy}),
             Prompt::PruneMasks { files, folder, .. } => p["detail"] = json!({"folder": folder, "files": files}),
+            Prompt::Revert => {}
         }
         let lines = self.lines();
         if !lines.is_empty() {
@@ -518,6 +539,14 @@ pub fn invoke_with(h: &mut impl Host, id: &str, params: &Value, by: By) {
         "graph.new" if h.document_windows() => h.open_document(None, by),
         "graph.open" if h.document_windows() => {
             ask_workflow(h, by, Then::OpenWorkflow { discard: false });
+        }
+        // Revert to Saved: asks first when there is anything to lose
+        "graph.revert" => {
+            if h.session().is_dirty() {
+                raise_prompt(h, Prompt::Revert, by);
+            } else {
+                let _ = h.run("graph.revert", &json!({}));
+            }
         }
         "graph.new" | "graph.open" => {
             let then = if id == "graph.new" { AfterDiscard::New } else { AfterDiscard::Open };
@@ -949,6 +978,7 @@ fn prompt_cancelled(h: &mut impl Host, p: &Prompt) {
         }
         Prompt::SaveShape { .. } => h.say("not saved".into()),
         Prompt::PruneMasks { .. } => h.say("nothing removed".into()),
+        Prompt::Revert => {}
     }
 }
 
@@ -1021,6 +1051,9 @@ fn go(h: &mut impl Host, ask: Ask, cont: Cont, answer: Answer) {
                 if let Err(e) = h.run("run.save", &params) {
                     h.say(format!("can't save: {e}"));
                 }
+            }
+            (Prompt::Revert, Some(PromptAnswer::Revert)) => {
+                let _ = h.run("graph.revert", &json!({"discard": true}));
             }
             (Prompt::PruneMasks { age_s, .. }, Some(PromptAnswer::Remove)) => {
                 let mut p = json!({"dry_run": false});

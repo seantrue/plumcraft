@@ -1,7 +1,10 @@
 // The core's config for a Windows shell (docs/shell-interface.md 4.1), the counterpart of the
-// Swift kit's ShellConfig (PlumCraftShell). Every root is under one folder; the environment the
-// store and the core read (COMMONKIT_STORE_ROOT wins over store_root) is set to the same folder
-// before the core opens, so nothing a launcher inherited can point the core at another store.
+// Swift kit's ShellConfig (PlumCraftShell). Every root but the store's is under one folder. The
+// store is the one every commonkit app on this machine shares (the maintainer, 2026-12-03: "All
+// launches of a commonkit app on a desktop ... should share a common, configurable cache"), as on
+// the Mac: StoreRoot when the app resolved one (CoreHost: COMMONKIT_STORE_ROOT, --store-root, the
+// preference, commonkit's default), else the folder's own store (a scripted --root launch, a test).
+// The environment the store reads is set to it before the core opens.
 
 using System.Text.Json.Nodes;
 
@@ -25,14 +28,43 @@ public sealed class ShellConfig
     /// each engine. Install Engine… is offered when it is (B71).</summary>
     public bool? Python { get; init; }
 
+    /// <summary>The store's folder; null: `store` under Root (a scripted launch, a test).</summary>
+    public string? StoreRoot { get; init; }
+
     public string Dir(string name) => Path.Combine(Root, name);
+
+    /// <summary>The store's folder this core uses.</summary>
+    public string Store => StoreRoot ?? Dir("store");
+
+    /// <summary>commonkit's own default root on Windows (contract 10.1): what every commonkit app with no
+    /// COMMONKIT_STORE_ROOT uses.</summary>
+    public static string SharedStoreDefault() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "commonkit", "store");
+
+    /// <summary>The shared store's folder for an app's launch, as the Mac shell resolves it: COMMONKIT_STORE_ROOT
+    /// when set (it wins), else `flag` (--store-root), else `configured` (the preferences' store_root), else
+    /// commonkit's default. A leading `~` is the home folder.</summary>
+    public static string ResolveSharedStore(string? env, string? flag, string? configured)
+    {
+        foreach (var c in new[] { env, flag, configured })
+            if (c is { } v && v.Trim().Length > 0) return ExpandHome(v.Trim());
+        return SharedStoreDefault();
+    }
+
+    static string ExpandHome(string p)
+    {
+        if (p == "~" || p.StartsWith("~/", StringComparison.Ordinal) || p.StartsWith("~\\", StringComparison.Ordinal))
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), p.Length > 2 ? p[2..] : "");
+        return p;
+    }
 
     /// <summary>Make the folders and set the environment the store reads, for this process.</summary>
     public void Prepare()
     {
-        foreach (var d in new[] { "documents", "caches", "store", "scratch", "prefs", "logs", "marks", "run", "craft" })
+        foreach (var d in new[] { "documents", "caches", "scratch", "prefs", "logs", "marks", "run", "craft" })
             Directory.CreateDirectory(Dir(d));
-        Environment.SetEnvironmentVariable("COMMONKIT_STORE_ROOT", Dir("store"));
+        Directory.CreateDirectory(Store);
+        Environment.SetEnvironmentVariable("COMMONKIT_STORE_ROOT", Store);
         Environment.SetEnvironmentVariable("COMMONKIT_MARK_DIR", Dir("marks"));
         Environment.SetEnvironmentVariable("COMMONKIT_TEST_RUN", Dir("run"));
         Environment.SetEnvironmentVariable("COMMONKIT_HASH", "b3");
@@ -47,12 +79,12 @@ public sealed class ShellConfig
         var o = new JsonObject
         {
             ["shell"] = 1,
-            ["store_root"] = Dir("store"),
+            ["store_root"] = Store,
             ["demo"] = Demo,
             ["app"] = new JsonObject { ["id"] = "com.plumcraft.windows", ["name"] = "PlumCraft", ["version"] = ShellVersion },
             ["dirs"] = new JsonObject
             {
-                ["documents"] = Dir("documents"), ["caches"] = Dir("caches"), ["store"] = Dir("store"),
+                ["documents"] = Dir("documents"), ["caches"] = Dir("caches"), ["store"] = Store,
                 ["scratch"] = Dir("scratch"), ["prefs"] = Dir("prefs"), ["logs"] = Dir("logs"),
             },
             ["platform"] = new JsonObject

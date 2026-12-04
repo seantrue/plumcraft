@@ -6,5 +6,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 fn main() -> std::process::ExitCode {
-    plumcraft_editor::run(plumcraft_editor::AppConfig::default())
+    // shown as Plummer, the name of PlumCraft's application everywhere (the maintainer's decision
+    // 7A, note 24 section 27); the program and its preferences keep `plumcraft-editor`
+    plumcraft_editor::run(plumcraft_editor::AppConfig { title: "Plummer", ..plumcraft_editor::AppConfig::default() })
 }

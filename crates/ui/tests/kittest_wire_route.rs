@@ -145,3 +145,94 @@ fn bent_wire_picture() {
     h.run_steps(8);
     h.render().unwrap().save(std::path::Path::new(&dir).join("bent-wire.png")).unwrap();
 }
+
+/// B158: a wire's bend points show only while it or a point is under the pointer, or while it
+/// has an end on a selected node; they can still be taken where they don't show.
+#[test]
+fn bend_points_show_only_when_wanted() {
+    let (mut h, to) = harness();
+    h.state_mut().try_run("wire.route", &json!({"to": to, "via": [[300, 120]]})).unwrap();
+    h.run_steps(4);
+    // nothing under the pointer, nothing selected: no dots
+    h.hover_at(egui::pos2(5.0, 880.0));
+    h.run_steps(2);
+    assert!(h.state().canvas.dots_shown.is_empty(), "quiet: {:?}", h.state().canvas.dots_shown);
+    // the pointer on the wire: its dots show
+    let on_wire = h.state().canvas.routed_point(&to, 0.2).unwrap();
+    h.hover_at(on_wire);
+    h.run_steps(2);
+    assert_eq!(h.state().canvas.dots_shown, vec![to.clone()], "hovered");
+    h.hover_at(egui::pos2(5.0, 880.0));
+    h.run_steps(2);
+    assert!(h.state().canvas.dots_shown.is_empty());
+    // an end on a selected node: they show
+    h.state_mut().try_run("selection.set", &json!({"nodes": [to.node.0]})).unwrap();
+    h.run_steps(2);
+    assert_eq!(h.state().canvas.dots_shown, vec![to.clone()], "an end selected");
+    h.state_mut().try_run("selection.set", &json!({"nodes": []})).unwrap();
+    h.run_steps(2);
+    assert!(h.state().canvas.dots_shown.is_empty());
+    // hidden, a point can still be dragged
+    let handle = h.state().canvas.bend_points()[0].2;
+    h.event(egui::Event::PointerMoved(handle));
+    h.run_steps(1);
+    h.event(egui::Event::PointerButton { pos: handle, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+    h.run_steps(1);
+    for k in 1..=4 {
+        h.event(egui::Event::PointerMoved(handle + egui::vec2(10.0 * k as f32, 0.0)));
+        h.run_steps(1);
+    }
+    h.event(egui::Event::PointerButton {
+        pos: handle + egui::vec2(40.0, 0.0),
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.run_steps(3);
+    assert!(via(&h, &to)[0][0] > 300, "{:?}", via(&h, &to));
+}
+
+/// B155: a wire running right to left is routed round the faces with right angles; a leg of the
+/// route dragged makes its corners the wire's own bend points, the leg moved, in one undo step.
+#[test]
+fn an_automatic_routes_leg_and_corner_can_be_dragged() {
+    let mut s = session();
+    let a = add(&mut s, "text.literal", 600.0, 300.0);
+    let u = add(&mut s, "text.upper", 0.0, 0.0);
+    s.execute("wire.connect", &json!({"from": {"node": a, "port": "text"}, "to": {"node": u, "port": "text"}})).unwrap();
+    let mut h = Harness::builder()
+        .with_size(egui::vec2(1400.0, 900.0))
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(|ui, app: &mut EditorApp| app.show(ui), EditorApp::new(s));
+    h.run_steps(10);
+    let to = PortRef::new(u.as_str(), "text");
+    let holds = h.state().canvas.route_holds();
+    assert!(holds.iter().any(|(t, _, leg, _)| t == &to && *leg), "the backward route has legs to hold: {holds:?}");
+    assert!(holds.iter().any(|(t, _, leg, _)| t == &to && !*leg), "and corners: {holds:?}");
+    let (_, index, _, at) = holds.iter().find(|(t, _, leg, _)| t == &to && *leg).cloned().unwrap();
+    let before = h.state().doc.snapshot.wire_by_id(&format!("{u}.text")).unwrap().corners;
+    let horizontal = (before[index + 1].y - before[index + 2].y).abs() < 0.5;
+    let push = if horizontal { egui::vec2(0.0, 30.0) } else { egui::vec2(30.0, 0.0) };
+    h.event(egui::Event::PointerMoved(at));
+    h.run_steps(1);
+    h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+    h.run_steps(1);
+    for k in 1..=5 {
+        h.event(egui::Event::PointerMoved(at + push * (k as f32 / 5.0)));
+        h.run_steps(1);
+    }
+    assert!(via(&h, &to).is_empty(), "nothing is sent before the drag ends");
+    h.event(egui::Event::PointerButton { pos: at + push, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+    h.run_steps(4);
+    let v = via(&h, &to);
+    assert_eq!(v.len(), before.len() - 2, "the route's corners became the wire's own: {v:?}");
+    assert!(plumcraft_editor_core::wire_path::right_angled(&v), "still right-angled: {v:?}");
+    let scale = h.state().canvas.to_global.scaling;
+    let (a0, a1) = (before[index + 1], before[index + 2]);
+    let moved = if horizontal { v[index][1] as f32 - a0.y } else { v[index][0] as f32 - a0.x };
+    assert!((moved - 30.0 / scale).abs() <= 2.0, "the leg moved across itself by the drag: {moved} ({a0:?} {a1:?}, {v:?})");
+    assert_eq!(h.state().session.undo_label(), Some("Route Wire"));
+    h.state_mut().try_run("edit.undo", &json!({})).unwrap();
+    h.run_steps(3);
+    assert!(via(&h, &to).is_empty(), "one undo step");
+}

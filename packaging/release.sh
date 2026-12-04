@@ -90,7 +90,7 @@ if [[ -n $linux_host ]]; then
     remote="plumcraft-release-$VERSION"
     git archive --format=tar HEAD | ssh "$linux_host" "rm -rf '$remote' && mkdir '$remote' && tar -xC '$remote'"
     ssh "$linux_host" "cd '$remote' && . \"\$HOME/.cargo/env\" 2>/dev/null; packaging/linux.sh"
-    scp "$linux_host:$remote/dist/plumcraft-$VERSION-linux-*" "$DIST/"
+    scp "$linux_host:$remote/dist/plummer-$VERSION-linux-*" "$DIST/"
     ssh "$linux_host" "rm -rf '$remote'"
 fi
 

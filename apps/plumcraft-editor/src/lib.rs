@@ -12,7 +12,7 @@
 //!
 //! ```text
 //! plumcraft-editor [WORKFLOW.plum] [--engine text|audio|array|vectorcraft|ID] [--engine-manifest FILE]... [--inproc | --process | --python | --http [--python]]
-//!                  [--screenshot OUT.png [--shot-runs N]] [--control PORT [--control-token-file PATH]]
+//!                  [--screenshot OUT.png [--shot-runs N]] [--control PORT [--control-token-file PATH]] [--store-root DIR]
 //! ```
 //!
 //! A workflow given opens as File › Open would (`graph.open`): it becomes the session's file,
@@ -184,7 +184,7 @@ fn has_own_view(wire: &str, media: &str, app: &str) -> bool {
 const APP_ICON: &[u8] = include_bytes!("../assets/plumcraft.png");
 
 /// Flags followed by a value.
-const VALUE_FLAGS: &[&str] = &["--screenshot", "--shot-runs", "--control", "--control-token-file", "--engine", "--engine-manifest"];
+const VALUE_FLAGS: &[&str] = &["--screenshot", "--shot-runs", "--control", "--control-token-file", "--engine", "--engine-manifest", "--store-root"];
 
 /// The workflow path: the first argument that is neither a flag nor a flag's value.
 fn workflow_arg(args: &[String]) -> Option<PathBuf> {
@@ -401,6 +401,69 @@ fn editor_starting(
 }
 
 /// Run the application `config` describes.
+/// Start this program again on `path`, or untitled (`--new`), for a document in a window of its
+/// own. The store root and the rest of the environment go with it.
+fn open_in_new_process(program: &str, path: Option<PathBuf>) {
+    let started = std::env::current_exe().and_then(|exe| {
+        let mut cmd = std::process::Command::new(exe);
+        match &path {
+            Some(p) => cmd.arg(p),
+            None => cmd.arg("--new"),
+        };
+        cmd.spawn()
+    });
+    if let Err(e) = started {
+        say(Level::Error, &format!("{program}: opening a window for {}: {e}", path.as_deref().map_or("a new graph".into(), |p| p.display().to_string())));
+    }
+}
+
+/// commonkit's store root (contract 10.4). The engines this editor hosts in its own process read
+/// it from the environment only.
+const STORE_ROOT_ENV: &str = "COMMONKIT_STORE_ROOT";
+
+/// The store root this launch must set before anything reads it, as the Mac shell does (note 24
+/// section 27): `--store-root`, else the preferences' `store_root`; `None` when the environment
+/// already names one (it wins) or nothing is configured (commonkit's own default root).
+fn store_root_to_set(args: &[String], env: Option<std::ffi::OsString>, prefs: &plumcraft_editor_core::prefs::Store) -> Option<std::ffi::OsString> {
+    if env.is_some_and(|v| !v.is_empty()) {
+        return None;
+    }
+    flag_value(args, "--store-root")
+        .map(std::ffi::OsString::from)
+        .or_else(|| prefs.prefs().store_root.clone().map(PathBuf::into_os_string))
+        .filter(|v| !v.is_empty())
+}
+
+/// Start this program again with the store root in its environment (this crate sets no
+/// variables in its own process: `unsafe_code` is forbidden). On Unix the process is replaced;
+/// elsewhere the second one is waited for.
+fn relaunch_with_store_root(program: &str, root: &std::ffi::OsStr) -> ExitCode {
+    let exe = match std::env::current_exe() {
+        Ok(e) => e,
+        Err(e) => {
+            say(Level::Error, &format!("{program}: this program's path, for the store root: {e}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(std::env::args_os().skip(1)).env(STORE_ROOT_ENV, root);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let e = cmd.exec();
+        say(Level::Error, &format!("{program}: starting again with the store root: {e}"));
+        ExitCode::FAILURE
+    }
+    #[cfg(not(unix))]
+    match cmd.status() {
+        Ok(s) => ExitCode::from(u8::try_from(s.code().unwrap_or(1)).unwrap_or(1)),
+        Err(e) => {
+            say(Level::Error, &format!("{program}: starting again with the store root: {e}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
 pub fn run(config: AppConfig) -> ExitCode {
     let AppConfig { name: program, title, version, versions, help, icon, packs, default_engine, commands, forms, viewers, editors, openers, hooks } = config;
     let added = plumcraft_session::commands::register(commands)
@@ -437,6 +500,10 @@ pub fn run(config: AppConfig) -> ExitCode {
     if args.iter().any(|a| a == "-h" || a == "--help") {
         print!("{}{help}", usage(program));
         return ExitCode::SUCCESS;
+    }
+    // the shared store's folder: COMMONKIT_STORE_ROOT, else --store-root, else the preference
+    if let Some(root) = store_root_to_set(&args, std::env::var_os(STORE_ROOT_ENV), &plumcraft_editor_core::prefs::Store::for_app(program)) {
+        return relaunch_with_store_root(program, &root);
     }
     let mut args = with_file_engines(args);
     if let Some(engine) = default_engine.filter(|_| !args.iter().any(|a| a == "--engine" || a == "--engine-manifest")) {
@@ -484,7 +551,10 @@ pub fn run(config: AppConfig) -> ExitCode {
         }
     };
     let all_kinds: Vec<EngineKind> = std::iter::once(kind).chain(extras.iter().copied()).collect();
+    // `--new`: an untitled graph, not the demo (File › New in a window of its own)
+    let new = args.iter().any(|a| a == "--new");
     let read = match (path.as_deref(), multi_demo(&all_kinds)) {
+        (None, _) if new => Ok((Graph::default(), "Untitled".to_owned())),
         (None, Some((demo, title))) => plumcraft_session::file_cmds::parse_workflow(demo).map(|g| (g, title.to_owned())).map_err(|e| format!("the demo: {e}")),
         (p, _) => read_workflow(p, kind),
     };
@@ -495,7 +565,10 @@ pub fn run(config: AppConfig) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let mut viewport = egui::ViewportBuilder::default().with_title(title).with_inner_size([1440.0, 860.0]).with_min_inner_size([720.0, 440.0]);
+    // the app id is the program's name: a Linux desktop matches the window to its desktop entry
+    // by it (`packaging/plumcraft-editor.desktop`), on Wayland and X11 alike
+    let mut viewport =
+        egui::ViewportBuilder::default().with_title(title).with_app_id(program).with_inner_size([1440.0, 860.0]).with_min_inner_size([720.0, 440.0]);
     // A bad icon costs the icon, not the editor.
     match eframe::icon_data::from_png_bytes(icon) {
         Ok(icon) => viewport = viewport.with_icon(icon),
@@ -516,6 +589,12 @@ pub fn run(config: AppConfig) -> ExitCode {
             app.session.set_trust_file(file);
         }
         app.session.about = about(title, version, &versions());
+        // New, Open and dropped graphs with this window's document in use: a window of their own,
+        // as on the Mac, by a second process (note 24 section 27, decision 4A). Not for a scripted
+        // launch: a control client drives the one document it started.
+        if !unattended && control.is_none() {
+            app.open_elsewhere = Some(Box::new(move |path| open_in_new_process(program, path)));
+        }
         // this application's own preferences, by its name
         app.use_prefs(plumcraft_ui::prefs::Store::for_app(program), &cc.egui_ctx);
         // The control channel opens once the engine has connected and the graph is open, so a
@@ -573,7 +652,7 @@ fn version_text(title: &str, version: &str, parts: &[(String, String)]) -> Strin
 fn usage(program: &str) -> String {
     format!(
         "usage: {program} [WORKFLOW] [--engine ID[,ID...]] [--engine-manifest FILE]... [--inproc | --process | --python | --http]
-               [--screenshot OUT.png [--shot-runs N]] [--control PORT [--control-token-file PATH]]
+               [--screenshot OUT.png [--shot-runs N]] [--control PORT [--control-token-file PATH]] [--store-root DIR] [--new]
        {program} run FILE [--out DIR] [--node NODE[.PORT]]... [--format EXT] [--sheet] [--engine ID[,ID...]]
        {program} check FILE [--engine ID[,ID...]]
        {program} tidy FILE [--engine ID[,ID...]]
@@ -592,6 +671,9 @@ fn usage(program: &str) -> String {
   tidy FILE         no window: lay FILE out as Edit › Tidy does, and save it
   nodes             no window: list the engine's node types
     --engine        default for run, check and tidy: the engines FILE names in its engines list
+  --new             an untitled graph, not the demo
+  --store-root DIR  the shared commonkit store's folder (default: the preferences' store_root,
+                    else commonkit's own; COMMONKIT_STORE_ROOT wins)
   -V, --version     show the version and what this build is made of
   -h, --help        show this help
 "
@@ -632,6 +714,24 @@ mod tests {
 
     fn strings(args: &[&str]) -> Vec<String> {
         args.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_store_root_comes_from_the_environment_then_the_flag_then_the_preferences() {
+        let dir = plumcraft_scratch::dir("editor-store-root");
+        let _ = std::fs::remove_file(dir.join("prefs.json"));
+        let prefs = plumcraft_editor_core::prefs::Store::at(dir.join("prefs.json"));
+        let flag = strings(&["--store-root", "/flagged", "wf.plum"]);
+        assert_eq!(workflow_arg(&flag), Some(PathBuf::from("wf.plum")), "the flag's value is not the workflow");
+        // the environment wins: nothing to set
+        assert_eq!(store_root_to_set(&flag, Some("/env".into()), &prefs), None);
+        assert_eq!(store_root_to_set(&flag, None, &prefs), Some("/flagged".into()));
+        assert_eq!(store_root_to_set(&flag, Some("".into()), &prefs), Some("/flagged".into()), "an empty variable is unset");
+        assert_eq!(store_root_to_set(&[], None, &prefs), None, "nothing configured: commonkit's own");
+        std::fs::write(dir.join("prefs.json"), r#"{"store_root": "~/stores/shared"}"#).unwrap();
+        let prefs = plumcraft_editor_core::prefs::Store::at(dir.join("prefs.json"));
+        assert_eq!(store_root_to_set(&[], None, &prefs), Some("~/stores/shared".into()));
+        assert_eq!(store_root_to_set(&flag, None, &prefs), Some("/flagged".into()), "the flag wins over the preference");
     }
 
     #[test]

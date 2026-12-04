@@ -334,9 +334,12 @@ impl Server {
                     if stream.set_nonblocking(false).is_err() {
                         continue;
                     }
+                    // a reply goes out as soon as it is written: with Nagle's algorithm on, Windows held
+                    // each small reply for the client's delayed ACK, about 100 ms a call (B176)
+                    let _ = stream.set_nodelay(true);
                     if active.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
                         active.fetch_sub(1, Ordering::AcqRel);
-                        let _ = writeln!(stream, "{}", json!({"id": null, "ok": false, "error": "connection limit reached"}));
+                        let _ = write_line(&mut stream, &json!({"id": null, "ok": false, "error": "connection limit reached"}));
                         continue;
                     }
                     let n = next.fetch_add(1, Ordering::Relaxed);
@@ -384,8 +387,12 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn write_line(out: &mut TcpStream, v: &Value) -> bool {
-    writeln!(out, "{v}").and_then(|()| out.flush()).is_ok()
+/// One reply, a line of JSON, in one write (B176): `writeln!` wrote the value and its newline apart,
+/// and the second small write waited for the first's ACK.
+fn write_line(out: &mut impl Write, v: &Value) -> bool {
+    let mut line = v.to_string().into_bytes();
+    line.push(b'\n');
+    out.write_all(&line).and_then(|()| out.flush()).is_ok()
 }
 
 /// Serve one connection until it closes.
@@ -463,6 +470,26 @@ pub fn default_token_file() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// B176: a reply is one write, so no small tail waits for an ACK (Nagle's algorithm).
+    #[test]
+    fn a_reply_goes_out_in_one_write() {
+        struct Counting(Vec<usize>);
+        impl Write for Counting {
+            fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                self.0.push(b.len());
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut w = Counting(Vec::new());
+        let v = json!({"id": 7, "ok": true, "result": {"nodes": [{"id": "a", "run": {"state": "progress"}}], "text": "x".repeat(300)}});
+        assert!(write_line(&mut w, &v));
+        assert_eq!(w.0.len(), 1, "one write, not {:?}", w.0);
+        assert_eq!(w.0[0], v.to_string().len() + 1, "the value and its newline");
+    }
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

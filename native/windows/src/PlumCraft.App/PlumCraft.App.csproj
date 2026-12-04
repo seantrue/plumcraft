@@ -62,4 +62,41 @@
     <None Include="$(PlumFfiDir)\plumcraft-audio-engine.exe" Condition="'$(PlumFfiDir)' != '' And Exists('$(PlumFfiDir)\plumcraft-audio-engine.exe')" CopyToOutputDirectory="PreserveNewest" Link="plumcraft-audio-engine.exe" />
     <None Include="$(PlumFfiDir)\plumcraft-craft-engine.exe" Condition="'$(PlumFfiDir)' != '' And Exists('$(PlumFfiDir)\plumcraft-craft-engine.exe')" CopyToOutputDirectory="PreserveNewest" Link="plumcraft-craft-engine.exe" />
   </ItemGroup>
+  <!-- Which build this is (B151, as native/apple/stamp-build.sh stamps the Apple apps): the git commit of the
+       source (short), whether tracked files had uncommitted changes, and the time (UTC), as the assembly's
+       metadata PlumBuildCommit, PlumBuildDirty ("yes", "no", "unknown") and PlumBuildDate. The app hands them
+       to the core (`app.built`), whose About line shows them. With no git they read "unknown" and the build
+       goes on. Nothing personal is written: no path, no name. -->
+  <Target Name="PlumStampBuild" BeforeTargets="GetAssemblyAttributes">
+    <Exec Command="git -C &quot;$(MSBuildProjectDirectory)&quot; rev-parse --short=7 HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="PlumCommitOut" />
+      <Output TaskParameter="ExitCode" PropertyName="PlumCommitExit" />
+    </Exec>
+    <Exec Command="git --no-optional-locks -C &quot;$(MSBuildProjectDirectory)&quot; status --porcelain --untracked-files=no" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low" Condition="'$(PlumCommitExit)' == '0'">
+      <Output TaskParameter="ConsoleOutput" PropertyName="PlumDirtyOut" />
+      <Output TaskParameter="ExitCode" PropertyName="PlumDirtyExit" />
+    </Exec>
+    <PropertyGroup>
+      <PlumBuildCommit Condition="'$(PlumCommitExit)' == '0' And '$(PlumCommitOut)' != ''">$(PlumCommitOut)</PlumBuildCommit>
+      <PlumBuildCommit Condition="'$(PlumBuildCommit)' == ''">unknown</PlumBuildCommit>
+      <PlumBuildDirty>unknown</PlumBuildDirty>
+      <PlumBuildDirty Condition="'$(PlumDirtyExit)' == '0' And '$(PlumDirtyOut)' == ''">no</PlumBuildDirty>
+      <PlumBuildDirty Condition="'$(PlumDirtyExit)' == '0' And '$(PlumDirtyOut)' != ''">yes</PlumBuildDirty>
+      <PlumBuildDate>$([System.DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))</PlumBuildDate>
+    </PropertyGroup>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>PlumBuildCommit</_Parameter1>
+        <_Parameter2>$(PlumBuildCommit)</_Parameter2>
+      </AssemblyAttribute>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>PlumBuildDirty</_Parameter1>
+        <_Parameter2>$(PlumBuildDirty)</_Parameter2>
+      </AssemblyAttribute>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>PlumBuildDate</_Parameter1>
+        <_Parameter2>$(PlumBuildDate)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
 </Project>

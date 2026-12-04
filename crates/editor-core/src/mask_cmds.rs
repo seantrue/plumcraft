@@ -59,8 +59,8 @@ fn target(s: &Session, p: &Value) -> Result<(NodeId, String, String), String> {
 }
 
 /// RGBA pixels from a resolved picture's bytes: raw, or an array file's (`.npy`) whose last
-/// `w × h × 4` bytes are its pixels.
-fn pixels(bytes: &[u8], w: usize, h: usize) -> Option<Vec<[u8; 4]>> {
+/// `w × h × 4` bytes are its pixels. The shells' mask editors read the run's picture with it too.
+pub fn pixels(bytes: &[u8], w: usize, h: usize) -> Option<Vec<[u8; 4]>> {
     let need = w.checked_mul(h)?.checked_mul(4)?;
     let body = if bytes.len() == need {
         bytes
@@ -131,10 +131,28 @@ fn doc_folder(s: &Session) -> Option<PathBuf> {
 
 /// A value's file: relative values are relative to the document's folder.
 fn resolve(value: &str, s: &Session) -> PathBuf {
-    match doc_folder(s) {
+    edit_file(value, s.path())
+}
+
+/// An edit value's file, for a document at `doc` (none: unsaved): relative values are relative to
+/// its folder. The shells' mask editors find the file they read back with it.
+pub fn edit_file(value: &str, doc: Option<&Path>) -> PathBuf {
+    match doc.and_then(Path::parent).filter(|d| !d.as_os_str().is_empty()) {
         Some(base) if !paths::is_anchored(value) => base.join(value),
         _ => paths::expand_user(value),
     }
+}
+
+/// An edit file's canvas, at the picture's size: what [`stroke`] paints onto, and what a shell's
+/// mask editor shows after a stroke (the core's file, read as the core reads it).
+pub fn read_edit(file: &Path, w: usize, h: usize) -> Result<MaskCanvas, String> {
+    let name = file.display();
+    let bytes = std::fs::read(file).map_err(|e| format!("the edit {name}: {e}"))?;
+    let rgba = plumcraft_media::decode::decode_png(&bytes, u32::MAX).map_err(|e| format!("the edit {name}: {e}"))?;
+    if (rgba.w as usize, rgba.h as usize) != (w, h) {
+        return Err(format!("the edit is {} × {}, the picture {w} × {h}: clear the mask and paint again", rgba.w, rgba.h));
+    }
+    MaskCanvas::from_rgba(w, h, rgba.pixels.as_chunks::<4>().0).ok_or_else(|| format!("the edit {name} is torn"))
 }
 
 /// The canvas the node's edit holds now: its file, or where painting starts when it has none.
@@ -142,13 +160,7 @@ fn current(s: &Session, value: &str, st: &Step) -> Result<MaskCanvas, String> {
     if value.trim().is_empty() {
         return Ok(st.start());
     }
-    let file = resolve(value.trim(), s);
-    let bytes = std::fs::read(&file).map_err(|e| format!("the edit {value}: {e}"))?;
-    let rgba = plumcraft_media::decode::decode_png(&bytes, u32::MAX).map_err(|e| format!("the edit {value}: {e}"))?;
-    if (rgba.w as usize, rgba.h as usize) != (st.w, st.h) {
-        return Err(format!("the edit is {} × {}, the picture {} × {}: clear the mask and paint again", rgba.w, rgba.h, st.w, st.h));
-    }
-    MaskCanvas::from_rgba(st.w, st.h, rgba.pixels.as_chunks::<4>().0).ok_or_else(|| format!("the edit {value} is torn"))
+    read_edit(&resolve(value.trim(), s), st.w, st.h)
 }
 
 /// The folder this document's edit files go in, made if it isn't there. Err: nowhere to write.

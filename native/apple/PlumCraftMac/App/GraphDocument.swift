@@ -31,6 +31,9 @@ final class GraphDocument: NSDocument {
     /// A graph is a JSON object with `nodes`; anything else is refused here with the reason, as
     /// the Mac does for a file an app can't read.
     override nonisolated func read(from data: Data, ofType typeName: String) throws {
+        // a bundle (`.zip`, note 24 section 27): the core unpacks it beside itself and opens its graph
+        // (`graph.open`), and the document follows the graph's file there; the core says what is wrong with one
+        if Self.isBundle(type: typeName) { return }
         let v = try? JSONSerialization.jsonObject(with: data)
         guard let o = v as? [String: Any], o["nodes"] != nil else {
             throw NSError(domain: NSCocoaErrorDomain, code: NSFileReadCorruptFileError,
@@ -86,6 +89,10 @@ final class GraphDocument: NSDocument {
 
     /// The document type of a graph's file at `url` (the Info.plist's, FR2): `.json` is the
     /// alternate `public.json`; anything else is a graph of Plummer's own type.
+    nonisolated static func isBundle(type typeName: String) -> Bool {
+        typeName == "public.zip-archive" || typeName == "com.pkware.zip-archive"
+    }
+
     static func type(of url: URL) -> String {
         url.pathExtension.lowercased() == "json" ? "public.json" : GraphFiles.typeIdentifier
     }
@@ -120,10 +127,11 @@ final class GraphDocument: NSDocument {
                                         "formats": .array(panel.allowedContentTypes.map { .string($0.identifier) })])
     }
 
-    /// Revert to Saved: the core opens the file again, dropping what changed.
+    /// A revert AppKit starts itself (the file changed on disk): the core reads the file again,
+    /// dropping what changed. File › Revert to Saved is the core's `graph.revert`, which asks first.
     override func revert(toContentsOf url: URL, ofType typeName: String) throws {
         guard let model else { return }
-        Task { _ = try? await model.run("graph.open", ["path": .string(url.path), "discard": true]) }
+        Task { _ = try? await model.run("graph.revert", ["discard": true]) }
     }
 
     override func close() {
@@ -149,7 +157,7 @@ final class DropView: NSView {
 
     func urls(_ s: NSDraggingInfo) -> [URL] {
         (s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])
-            .filter { GraphFiles.isGraph($0) }
+            .filter { GraphFiles.isGraph($0) || $0.pathExtension.lowercased() == "zip" }
     }
 
     override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { urls(s).isEmpty ? [] : .copy }

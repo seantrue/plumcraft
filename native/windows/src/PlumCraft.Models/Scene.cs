@@ -181,6 +181,9 @@ public sealed record DocumentWindows
     public bool? Cache { get; init; }
     public bool? Params { get; init; }
     public List<string>? Editors { get; init; }
+    /// <summary>For an open editor asked for again, a count that rises each time (B194): bring that editor's
+    /// window forward when it does, as for a pop-out's `raised`.</summary>
+    public Dictionary<string, ulong>? EditorsRaised { get; init; }
     public bool? Compare { get; init; }
     /// <summary>Changes when what an open report reads changes: read it again then.</summary>
     public ulong? Reports { get; init; }

@@ -13,7 +13,15 @@
 //! - right-click a wire › Add Bend Point (at the click);
 //! - drag a bend point to move it;
 //! - double-click one to remove it;
-//! - right-click › Route Automatically removes them all; Make Right-Angled squares them (B155).
+//! - right-click › Route Automatically removes them all; Make Right-Angled squares them (B155);
+//! - drag a right-angled route's inner corner, or a leg between two of them, as the core's
+//!   gesture does (B155): an automatic route's corners become the wire's own bend points. Where
+//!   the corners are is the core's (its geometry snapshot, from what this canvas measured), and so
+//!   is the drag's arithmetic ([`wire_path::route_drag`]); only the hold is this canvas's.
+//!
+//! Bend points show as small dots only while the wire or a point is under the pointer, while the
+//! wire has an end on a selected node, or while it is being bent (B158); they can be taken where
+//! they don't show.
 //!
 //! Each edit is one `wire.route`: one undo step, and nothing goes stale.
 
@@ -28,8 +36,11 @@ use plumcraft_editor_core::wire_path;
 use crate::canvas::{Action, Canvas};
 use crate::plain::{ToCore, ToEgui};
 use crate::run_view::PinKey;
-/// A bend point's handle radius, in screen points.
+/// A bend point's reach (where a press takes it), in screen points.
 pub const HANDLE: f32 = 5.0;
+
+/// A bend point's dot, where it shows (B158: small, as on the Mac).
+pub const DOT: f32 = 3.0;
 
 /// A wire the canvas draws itself: its pins in the snarl, its ports, its bend points, its colour.
 #[derive(Debug, Clone, PartialEq)]
@@ -48,6 +59,25 @@ pub struct RouteDrag {
     pub to: PortRef,
     pub index: usize,
     pub via: Vec<[i32; 2]>,
+    /// A right-angled route's corner (`Some(false)`) or leg (`Some(true)`) being dragged (B155),
+    /// with the route's corners between its pins as they were (`base`) and the drag so far
+    /// (graph units); `None` for a bend point.
+    pub leg: Option<bool>,
+    pub base: Vec<[i32; 2]>,
+    pub moved: Vec2,
+}
+
+/// Where a right-angled route can be taken hold of (B155): an inner corner, or a leg between two.
+#[derive(Debug, Clone, PartialEq)]
+struct Hold {
+    to: PortRef,
+    /// The route's corners between its pins, as bend points.
+    base: Vec<[i32; 2]>,
+    index: usize,
+    leg: bool,
+    /// On screen: the corner's point, or the leg's two ends.
+    a: Pos2,
+    b: Pos2,
 }
 
 /// The colour of a wire from `from`: its output's wire type, as snarl colours pins.
@@ -123,6 +153,60 @@ impl Canvas {
         let mut out: Vec<_> =
             self.routed_paths().into_iter().filter_map(|(i, path, color)| self.routed.get(i).map(|r| (r.from.clone(), r.to.clone(), path, color))).collect();
         out.extend(self.backward.iter().map(|b| (b.from.clone(), b.to.clone(), b.path.clone(), b.color)));
+        // an automatic route being dragged (B155) is drawn as the bend points it would have
+        if let Some(d) = self.route_drag.as_ref().filter(|d| d.leg.is_some())
+            && let Some(entry) = out.iter_mut().find(|(_, to, ..)| to == &d.to)
+            && let Some((a, b)) = self.wire_ends(&d.to)
+            && let Some(c) = wire_path::orthogonal_corners(a.to_core(), b.to_core(), &d.via)
+        {
+            entry.2 = c.into_iter().map(ToEgui::to_egui).collect();
+        }
+        out
+    }
+
+    /// The pins (graph coordinates) of a wire the canvas draws, by its input.
+    fn wire_ends(&self, to: &PortRef) -> Option<(Pos2, Pos2)> {
+        let pins = self.pins.borrow();
+        if let Some(r) = self.routed.iter().find(|r| &r.to == to) {
+            return Some((*pins.get(&PinKey::Out(r.out))?, *pins.get(&PinKey::In(r.inp))?));
+        }
+        let w = self.geometry.wire_by_id(&format!("{}.{}", to.node.0, to.port))?;
+        let (a, b) = w.ends?;
+        Some((a.to_egui(), b.to_egui()))
+    }
+
+    /// The places a right-angled route can be taken hold of, on screen (B155): each wire the canvas
+    /// draws whose route the core has corners for, its inner corners (not where a bend point is:
+    /// that is the bend point's) and the legs between them (not the legs at the pins).
+    /// Where a right-angled route can be taken hold of, on screen, by the wire's input: the
+    /// index (a corner, or the leg from that corner), whether it is a leg, and its middle (tests
+    /// and the control channel press it).
+    pub fn route_holds(&self) -> Vec<(PortRef, usize, bool, Pos2)> {
+        self.holds().into_iter().map(|h| (h.to, h.index, h.leg, h.a.lerp(h.b, 0.5))).collect()
+    }
+
+    fn holds(&self) -> Vec<Hold> {
+        let t = self.to_global;
+        let mut out = Vec::new();
+        for (_, to, ..) in self.drawn_paths() {
+            let Some(w) = self.geometry.wire_by_id(&format!("{}.{}", to.node.0, to.port)) else { continue };
+            let n = w.corners.len();
+            if n < 4 {
+                continue;
+            }
+            let base: Vec<[i32; 2]> = w.corners[1..n - 1].iter().map(|c| [c.x.round() as i32, c.y.round() as i32]).collect();
+            let at = |k: usize| t * w.corners[k].to_egui();
+            for k in 1..n - 2 {
+                out.push(Hold { to: to.clone(), base: base.clone(), index: k - 1, leg: true, a: at(k), b: at(k + 1) });
+            }
+            for k in 1..n - 1 {
+                let c = w.corners[k];
+                if w.via.iter().any(|v| wire_path::as_point(v).distance(c) < 1.0) {
+                    continue;
+                }
+                out.push(Hold { to: to.clone(), base: base.clone(), index: k - 1, leg: false, a: at(k), b: at(k) });
+            }
+        }
         out
     }
 
@@ -183,14 +267,97 @@ impl Canvas {
         Some(out)
     }
 
+    /// The right-angled routes' corners and legs, held and dragged (B155): nothing is drawn on
+    /// them (as on the Mac); the pointer shows they can be moved. The drag's end is one
+    /// `wire.route`, the bend points [`wire_path::route_drag`] makes of the route's corners.
+    fn hold_overlay(&mut self, ctx: &egui::Context) -> Vec<Action> {
+        let mut actions = Vec::new();
+        if self.route_drag.as_ref().is_some_and(|d| d.leg.is_none()) {
+            return actions;
+        }
+        let scale = self.to_global.scaling.max(0.05);
+        for h in self.holds() {
+            // a corner's square, or a leg's band less its ends (the corners' own)
+            let reach = HANDLE + 3.0;
+            let rect = if h.leg {
+                let r = egui::Rect::from_two_pos(h.a, h.b);
+                let along_x = (h.a.y - h.b.y).abs() < 0.5;
+                let r = if along_x { r.expand2(Vec2::new(-reach, 4.0)) } else { r.expand2(Vec2::new(4.0, -reach)) };
+                if r.width() <= 0.0 || r.height() <= 0.0 {
+                    continue;
+                }
+                r
+            } else {
+                egui::Rect::from_center_size(h.a, Vec2::splat(2.0 * reach))
+            };
+            if !self.rect.intersects(rect) {
+                continue;
+            }
+            let id = egui::Id::new(("plumcraft-route-hold", h.to.node.0.as_str(), h.to.port.as_str(), h.index, h.leg));
+            let resp = egui::Area::new(id)
+                .order(egui::Order::Middle)
+                .constrain(false)
+                .fixed_pos(rect.min)
+                .show(ctx, |ui| {
+                    let (resp, _) = ui.allocate_painter(rect.size(), egui::Sense::drag());
+                    let cursor = match (h.leg, (h.a.y - h.b.y).abs() < 0.5) {
+                        (false, _) => egui::CursorIcon::Move,
+                        (true, true) => egui::CursorIcon::ResizeVertical,
+                        (true, false) => egui::CursorIcon::ResizeHorizontal,
+                    };
+                    resp.on_hover_cursor(cursor).on_hover_text(if h.leg {
+                        "Drag to move this part of the wire"
+                    } else {
+                        "Drag to move this corner of the wire"
+                    })
+                })
+                .inner;
+            if resp.dragged() {
+                let d = resp.drag_delta() / scale;
+                let drag = self.route_drag.get_or_insert_with(|| RouteDrag {
+                    to: h.to.clone(),
+                    index: h.index,
+                    via: h.base.clone(),
+                    leg: Some(h.leg),
+                    base: h.base.clone(),
+                    moved: Vec2::ZERO,
+                });
+                if drag.to == h.to && drag.leg == Some(h.leg) && drag.index == h.index {
+                    drag.moved += d;
+                    drag.via = wire_path::route_drag(&drag.base, drag.index, h.leg, drag.moved.x, drag.moved.y);
+                    ctx.request_repaint();
+                }
+            }
+            if resp.drag_stopped()
+                && let Some(drag) = self.route_drag.take_if(|d| d.to == h.to && d.leg == Some(h.leg) && d.index == h.index)
+                && drag.moved != Vec2::ZERO
+            {
+                actions.push(("wire.route", json!({"to": drag.to, "via": drag.via})));
+            }
+        }
+        actions
+    }
+
     /// Bend point handles: drag to move, double-click to remove. Also a right-click on a
     /// routed wire opens the wire menu. Returns the commands.
     pub(crate) fn route_overlay(&mut self, ctx: &egui::Context) -> Vec<Action> {
         let mut actions = Vec::new();
         let t = self.to_global;
         let routed = self.routed.clone();
+        let pointer = ctx.input(|i| i.pointer.hover_pos());
+        let selected = self.selection();
+        self.dots_shown.clear();
         for r in &routed {
             let via = self.shown_via(r).to_vec();
+            // B158: a wire's dots show while it or one of its points is under the pointer, while
+            // an end is on a selected node, or while it is being bent
+            let shown = self.route_drag.as_ref().is_some_and(|d| d.to == r.to)
+                || self.hover_wire.as_ref().is_some_and(|(_, to, _)| to.as_ref() == Some(&r.to))
+                || pointer.is_some_and(|p| via.iter().any(|v| (t * as_pos(v)).distance(p) <= HANDLE + 3.0))
+                || selected.iter().any(|n| *n == r.from.node || *n == r.to.node);
+            if shown {
+                self.dots_shown.push(r.to.clone());
+            }
             for (k, v) in via.iter().enumerate() {
                 let screen = t * as_pos(v);
                 if !self.rect.contains(screen) {
@@ -202,18 +369,27 @@ impl Canvas {
                     .show(ctx, |ui| {
                         let (resp, painter) = ui.allocate_painter(Vec2::splat(2.0 * HANDLE + 4.0), egui::Sense::click_and_drag());
                         let hot = resp.hovered() || resp.dragged();
-                        painter.circle(
-                            resp.rect.center(),
-                            if hot { HANDLE + 1.5 } else { HANDLE },
-                            r.color,
-                            egui::Stroke::new(1.0, Color32::from_black_alpha(160)),
-                        );
+                        if shown || hot {
+                            painter.circle(
+                                resp.rect.center(),
+                                if hot { DOT + 1.5 } else { DOT },
+                                r.color,
+                                egui::Stroke::new(1.0, Color32::from_black_alpha(160)),
+                            );
+                        }
                         resp.on_hover_cursor(egui::CursorIcon::Grab).on_hover_text("Drag to bend the wire; double-click to remove the point")
                     })
                     .inner;
                 if resp.dragged() {
                     let d = resp.drag_delta() / t.scaling;
-                    let drag = self.route_drag.get_or_insert_with(|| RouteDrag { to: r.to.clone(), index: k, via: via.clone() });
+                    let drag = self.route_drag.get_or_insert_with(|| RouteDrag {
+                        to: r.to.clone(),
+                        index: k,
+                        via: via.clone(),
+                        leg: None,
+                        base: Vec::new(),
+                        moved: Vec2::ZERO,
+                    });
                     if let Some(p) = drag.via.get_mut(drag.index) {
                         let moved = as_pos(p) + d;
                         *p = [moved.x.round() as i32, moved.y.round() as i32];
@@ -228,6 +404,7 @@ impl Canvas {
                 // canvas's clicks, crate::edit_view)
             }
         }
+        actions.extend(self.hold_overlay(ctx));
         // a right-click on a routed wire: the wire menu (snarl doesn't know these wires)
         if self.palette.is_none()
             && self.wire_menu.is_none()

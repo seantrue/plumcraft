@@ -543,9 +543,17 @@ fn table(d: &Display, media: &MediaService, st: &ViewerState, sel: Option<&Selec
         }
         (None, None) => return json!({"status": "failed", "error": "this table has nothing to read"}),
     };
+    table_page(&t, order, st, sel, spec)
+}
+
+/// A page of table `t` as a viewer shows it (`viewer.data {part: "table"}`'s reply): the rows in
+/// `order` (the state's sort: [`Table::order`]; none: as they came), the state's page of
+/// [`TABLE_PAGE`] rows, each cell's text, tints and whether it is selected. A shell that holds the
+/// table's bytes itself (the egui editor) draws this, as a native shell draws `viewer.data`'s.
+pub fn table_page(t: &Table, order: Option<Arc<Vec<u32>>>, st: &ViewerState, sel: Option<&Selection>, spec: Option<&Value>) -> Value {
     // the value's selection (note 26 slice 8): each row shown says whether it is selected, and
     // `selectedOnly` shows only those, in the order sorted
-    let mask = sel.map(|s| mask_of(s, &t, x_column(spec, &t).as_deref()));
+    let mask = sel.map(|s| mask_of(s, t, x_column(spec, t).as_deref()));
     let chosen = mask.as_ref().map(|m| m.iter().filter(|b| **b).count());
     let order: Option<Arc<Vec<u32>>> = match (&mask, st.table_selected_only) {
         (Some(m), true) => {
@@ -663,13 +671,19 @@ fn tree(d: &Display, media: &MediaService, st: &ViewerState) -> Value {
         Ok(v) => v,
         Err(e) => return e,
     };
+    tree_page(&v, st)
+}
+
+/// A JSON outline as a viewer shows it (`viewer.data {part: "tree"}`'s reply): the root, and the
+/// children of every member the state has open (`viewer.tree`), by JSON pointer.
+pub fn tree_page(v: &Value, st: &ViewerState) -> Value {
     let mut nodes = Map::new();
     for at in &st.expanded {
         if let Some(n) = v.pointer(at) {
             nodes.insert(at.clone(), children(n, at));
         }
     }
-    json!({"root": {"kind": kind_of(&v), "text": leaf_text(&v)}, "nodes": nodes, "expanded": st.expanded})
+    json!({"root": {"kind": kind_of(v), "text": leaf_text(v)}, "nodes": nodes, "expanded": st.expanded})
 }
 
 fn yaml(d: &Display, media: &MediaService) -> Value {

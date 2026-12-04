@@ -125,7 +125,42 @@ pub struct AudioView {
     overview: Option<(usize, Peaks)>,
     spectro: SpectroState,
     pub player: Player,
+    /// A pop-out's play, position, loop and level, the core's (`viewer.audio`, decision 5A); none
+    /// in the Watched panel, whose player is driven here and by `ui.audio`.
+    pub core: Option<CoreAudio>,
+    /// The core's (playing, seq) this view last followed: a change starts or stops the player.
+    followed: Option<(bool, u64)>,
+    /// The player was started for the core: when it stops at the clip's end, the core is told.
+    started: bool,
+    /// A level being dragged (sent when the drag ends).
+    level_edit: Option<f32>,
+    /// What the controls asked of the core, taken by the viewer each frame.
+    pub asks: Vec<crate::canvas::Action>,
 }
+
+/// What the core keeps of a pop-out's sound (`plumcraft_session::viewer_state`): playing or not,
+/// the position asked for, looping, the level, and `seq`, which rises with every seek or start.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct CoreAudio {
+    pub playing: bool,
+    /// Seconds.
+    pub at: f64,
+    pub looped: bool,
+    /// 0 to 1.
+    pub level: f32,
+    pub seq: u64,
+}
+
+impl CoreAudio {
+    pub fn of(st: &plumcraft_session::viewer_state::ViewerState) -> CoreAudio {
+        CoreAudio { playing: st.playing, at: st.at_ms as f64 / 1000.0, looped: st.looped, level: f32::from(st.level) / 100.0, seq: st.seq }
+    }
+}
+
+/// The audio transport's buttons (tests find them by these labels).
+pub const PLAY: &str = "Play";
+pub const PAUSE: &str = "Pause";
+pub const LOOP: &str = "Loop";
 
 impl AudioView {
     /// Take the watched display and its full value: decode a new value, and start its
@@ -135,7 +170,7 @@ impl AudioView {
         let key = full_ref.map(key_of);
         if key != self.key {
             self.player.stop();
-            *self = AudioView { player: std::mem::take(&mut self.player), key, ..Default::default() };
+            *self = AudioView { player: std::mem::take(&mut self.player), key, core: self.core, asks: std::mem::take(&mut self.asks), ..Default::default() };
         }
         if self.clip.is_some() || self.clip_error.is_some() {
             return;
@@ -217,6 +252,7 @@ impl AudioView {
             "error": self.clip_error,
             "spectrogram": spectro,
             "playback": self.player.inspect(),
+            "core": self.core.map(|c| json!({"playing": c.playing, "at": c.at, "loop": c.looped, "level": c.level, "seq": c.seq})),
         })
     }
 
@@ -238,6 +274,7 @@ impl AudioView {
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
         }
         self.player.tick();
+        self.follow();
         self.transport(ui, tokens);
         if let Some(e) = &self.clip_error {
             ui.colored_label(tokens.error, e);
@@ -270,24 +307,113 @@ impl AudioView {
             }
         }
         let seconds = self.clip.as_ref().map(|c| c.seconds()).or_else(|| d.full.as_ref().and_then(|f| form_seconds(&f.meta.form))).unwrap_or(0.0);
-        // a click seeks while playing
+        // a click seeks: in a pop-out, always, through the core (`viewer.audio {at}`); in the
+        // panel, while playing
         if resp.clicked()
             && let Some(at) = resp.interact_pointer_pos()
             && seconds > 0.0
         {
-            self.player.seek(f64::from((at.x - rect.left()) / rect.width().max(1.0)) * seconds);
+            let to = f64::from(((at.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0)) * seconds;
+            if self.core.is_some() {
+                self.asks.push(("viewer.audio", json!({"at": (to * 1000.0).round() / 1000.0})));
+            } else {
+                self.player.seek(to);
+            }
         }
-        if self.player.is_playing() && seconds > 0.0 {
-            let x = rect.left() + (self.player.position_s() / seconds).clamp(0.0, 1.0) as f32 * rect.width();
+        let head = if self.player.is_playing() { Some(self.player.position_s()) } else { self.core.map(|c| c.at).filter(|a| *a > 0.0) };
+        if let Some(head) = head
+            && seconds > 0.0
+        {
+            let x = rect.left() + (head / seconds).clamp(0.0, 1.0) as f32 * rect.width();
             painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(1.5, tokens.playhead));
-            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            if self.player.is_playing() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            }
         }
         time_axis(ui, rect.left(), rect.width(), seconds, tokens);
         ui.add_space(6.0);
         self.spectro_ui(ui, tokens);
     }
 
+    /// A pop-out's player follows the core: its loop and level always; a start or a seek (`seq`
+    /// rising) plays from the position asked, a pause stops it. The clock while playing is the
+    /// player's (the module doc of `plumcraft_session::viewer_state`); at the clip's end the core
+    /// is told (`viewer.audio {play: false, at: 0}`), as the Mac's player does.
+    fn follow(&mut self) {
+        let Some(c) = self.core else { return };
+        self.player.set_looping(c.looped);
+        self.player.set_level(c.level);
+        if self.started && !self.player.is_playing() && c.playing && self.followed == Some((c.playing, c.seq)) {
+            self.started = false;
+            self.asks.push(("viewer.audio", json!({"play": false, "at": 0})));
+            return;
+        }
+        let now = (c.playing, c.seq);
+        if self.followed == Some(now) {
+            return;
+        }
+        if c.playing {
+            // the samples aren't decoded yet: start when they are
+            let (Some(key), Some(clip)) = (self.key.clone(), self.clip.clone()) else { return };
+            match self.player.play_at(&key, &clip, c.at) {
+                Ok(()) => self.started = true,
+                Err(e) => {
+                    self.started = false;
+                    self.player.error = Some(e);
+                }
+            }
+        } else {
+            self.started = false;
+            self.player.stop();
+        }
+        self.followed = Some(now);
+    }
+
+    /// A pop-out's transport: each control asks the core (`viewer.audio`) and shows what it says.
+    fn core_transport(&mut self, ui: &mut egui::Ui, c: CoreAudio, tokens: &Tokens) {
+        let device = self.player.device();
+        let mut asks = Vec::new();
+        ui.horizontal(|ui| {
+            let (label, tip) = if c.playing { (PAUSE, "viewer.audio {play: false}") } else { (PLAY, "viewer.audio {play: true}") };
+            if ui.add(egui::Button::new(label)).on_hover_text(tip).clicked() {
+                let at = if self.player.is_playing() { self.player.position_s() } else { c.at };
+                asks.push(if c.playing { json!({"play": false, "at": (at * 1000.0).round() / 1000.0}) } else { json!({"play": true}) });
+            }
+            if ui.selectable_label(c.looped, LOOP).on_hover_text("viewer.audio {loop}").clicked() {
+                asks.push(json!({"loop": !c.looped}));
+            }
+            let total = self.clip.as_ref().map_or(0.0, |c| c.seconds());
+            let at = if self.player.is_playing() { self.player.position_s() } else { c.at };
+            let r = ui.label(egui::RichText::new(format!("{at:.2} / {total:.2} s")).monospace().color(tokens.text_dim));
+            match &device {
+                Ok(dev) => {
+                    r.on_hover_text(format!("{} at {} Hz", dev.name, dev.rate));
+                }
+                Err(e) => {
+                    ui.colored_label(tokens.text_dim, e);
+                }
+            }
+            let mut level = self.level_edit.unwrap_or(c.level);
+            let r = ui.add(egui::Slider::new(&mut level, 0.0..=1.0).text("Level").fixed_decimals(2)).on_hover_text("viewer.audio {level}");
+            if r.dragged() {
+                self.level_edit = Some(level);
+            } else if r.drag_stopped() || r.changed() || self.level_edit.is_some() {
+                self.level_edit = None;
+                if (level - c.level).abs() > 0.004 {
+                    asks.push(json!({"level": (f64::from(level) * 100.0).round() / 100.0}));
+                }
+            }
+        });
+        self.asks.extend(asks.into_iter().map(|p| ("viewer.audio", p)));
+        if let Some(e) = &self.player.error {
+            ui.colored_label(tokens.error, e);
+        }
+    }
+
     fn transport(&mut self, ui: &mut egui::Ui, tokens: &Tokens) {
+        if let Some(c) = self.core {
+            return self.core_transport(ui, c, tokens);
+        }
         let device = self.player.device();
         let playing = self.player.is_playing();
         let mut toggle = None;
@@ -412,6 +538,49 @@ fn time_axis(ui: &mut egui::Ui, left: f32, width: f32, seconds: f64, tokens: &To
 mod tests {
     use super::*;
     use plumcraft_proto::data::BlobMeta;
+
+    /// Decision 5A: a pop-out's player follows the core's `viewer.audio` state. A start plays
+    /// from the position asked, a seek (`seq` rising) starts it again from there, a pause stops
+    /// it, loop and level are taken as they are, and the clip's end tells the core.
+    #[test]
+    fn a_popouts_player_follows_the_cores_state() {
+        let rate = 8000;
+        let clip = Clip { rate, channels: 1, frames: 16_000, samples: vec![0.25; 16_000] };
+        let out = crate::playback::NullOutput { rate, starts: Arc::default() };
+        let starts = Arc::clone(&out.starts);
+        let mut v = AudioView { key: Some("k".into()), clip: Some(Arc::new(clip)), player: Player::new(Box::new(out)), ..Default::default() };
+        let pos = |v: &AudioView| (v.player.position_s() * 1000.0).round() / 1000.0;
+        // paused, nothing asked: nothing plays
+        v.core = Some(CoreAudio { level: 1.0, ..Default::default() });
+        v.follow();
+        assert!(!v.player.is_playing() && v.asks.is_empty());
+        // play from 0.5 s, looping, at a quarter level
+        v.core = Some(CoreAudio { playing: true, at: 0.5, looped: true, level: 0.25, seq: 1 });
+        v.follow();
+        assert!(v.player.is_playing());
+        assert_eq!((pos(&v), v.player.looping(), v.player.level()), (0.5, true, 0.25));
+        // the same state again: the player's own clock is left alone
+        v.player.seek(0.75);
+        v.follow();
+        assert_eq!((pos(&v), starts.load(std::sync::atomic::Ordering::Relaxed)), (0.75, 1));
+        // a seek while playing (seq rises): from there
+        v.core = Some(CoreAudio { playing: true, at: 1.25, looped: true, level: 0.25, seq: 2 });
+        v.follow();
+        assert_eq!((pos(&v), starts.load(std::sync::atomic::Ordering::Relaxed)), (1.25, 2));
+        // a pause stops it
+        v.core = Some(CoreAudio { playing: false, at: 1.3, looped: true, level: 0.25, seq: 2 });
+        v.follow();
+        assert!(!v.player.is_playing() && v.asks.is_empty());
+        // played to the end: the core is told, once
+        v.core = Some(CoreAudio { playing: true, at: 0.0, looped: false, level: 1.0, seq: 3 });
+        v.follow();
+        assert!(v.player.is_playing());
+        v.player.shared().playing.store(false, std::sync::atomic::Ordering::Relaxed);
+        v.player.tick();
+        v.follow();
+        v.follow();
+        assert_eq!(v.asks, vec![("viewer.audio", json!({"play": false, "at": 0}))]);
+    }
 
     fn sine(hz: f32, rate: u32, frames: usize) -> Vec<f32> {
         (0..frames).map(|i| (2.0 * std::f32::consts::PI * hz * i as f32 / rate as f32).sin()).collect()

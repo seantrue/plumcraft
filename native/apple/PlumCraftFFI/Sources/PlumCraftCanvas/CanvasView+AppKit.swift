@@ -237,9 +237,10 @@ public final class CanvasView: NSView, NSMenuItemValidation {
         }
     }
 
-    @objc public func zoomIn(_ sender: Any?) { canvas.zoom(to: canvas.viewport.zoom * 1.25) }
-    @objc public func zoomOut(_ sender: Any?) { canvas.zoom(to: canvas.viewport.zoom / 1.25) }
-    @objc public func actualSize(_ sender: Any?) { canvas.zoom(to: 1) }
+    // the core's (`canvas.zoom`: by 1.25, by 0.8, to 1), as on Windows; the canvas follows `view.zoom`
+    @objc public func zoomIn(_ sender: Any?) { canvas.requestZoom(by: 1.25) }
+    @objc public func zoomOut(_ sender: Any?) { canvas.requestZoom(by: 0.8) }
+    @objc public func actualSize(_ sender: Any?) { canvas.requestZoom(to: 1) }
     @objc public func fitView(_ sender: Any?) {
         smartReturn = nil
         canvas.requestFit()

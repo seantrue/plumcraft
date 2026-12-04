@@ -204,6 +204,25 @@ public sealed class DocWindow : Window
         Grid.SetRow(status, 5);
         root.Children.Add(status);
         root.KeyDown += OnKey;
+        // graph files dropped on the window open, each in its own window, as on the Mac (note 24 section 27)
+        root.AllowDrop = true;
+        root.DragOver += (_, e) =>
+        {
+            if (e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
+                e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+        };
+        root.Drop += async (_, e) =>
+        {
+            if (!e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems)) return;
+            var deferral = e.GetDeferral();
+            try
+            {
+                foreach (var item in await e.DataView.GetStorageItemsAsync())
+                    if (item is Windows.Storage.StorageFile f && IsGraphFile(f.Path))
+                        await CoreHost.OpenWindowAsync(f.Path);
+            }
+            finally { deferral.Complete(); }
+        };
         Content = root;
         FollowTheme();
         ShowEngine(Model.Engine);
@@ -506,6 +525,10 @@ public sealed class DocWindow : Window
         }
     }
 
+    /// <summary>A file the core opens as a graph: a workflow (`.plum`, `.json`) or a bundle (`.zip`).</summary>
+    static bool IsGraphFile(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".plum" or ".json" or ".zip";
+
     /// <summary>The file picker is showing (scripts screenshot it).</summary>
     public bool Picking { get; private set; }
 
@@ -515,6 +538,8 @@ public sealed class DocWindow : Window
         var a = await Model.RunAsync("app.about");
         var lines = new List<string>();
         if (a.Get("version").Str() is { } v) lines.Add($"Version {v}");
+        // which build (B151): the core's line from the stamp the app handed it
+        if (a.Get("build").Get("line").Str() is { Length: > 0 } built) lines.Add(built);
         if (a.Get("parts") is { ValueKind: JsonValueKind.Array } parts)
             foreach (var p in parts.EnumerateArray())
                 if (p.ValueKind == JsonValueKind.Array && p.GetArrayLength() >= 2) lines.Add($"{((JsonElement?)p[0]).Str()}: {((JsonElement?)p[1]).Str()}");

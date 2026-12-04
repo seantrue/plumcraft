@@ -82,6 +82,12 @@ pub struct Prefs {
     /// [`RECENT_MAX`]. Each shell's menu is built from it by the core.
     #[serde(default, deserialize_with = "lenient_paths", skip_serializing_if = "Vec::is_empty")]
     pub recent: Vec<PathBuf>,
+    /// The shared commonkit store's folder for this application's launches (note 24 section
+    /// 27, the Mac's `CommonkitStoreRoot`): what a launch from a desktop entry, with no
+    /// `COMMONKIT_STORE_ROOT`, is pointed at. A leading `~` is the home folder. Unset: commonkit's
+    /// own default root. `COMMONKIT_STORE_ROOT` and `--store-root` win.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store_root: Option<PathBuf>,
     /// Fields this build doesn't know, kept for the file.
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,

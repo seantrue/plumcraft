@@ -74,11 +74,14 @@ pub struct ZoomPan {
     /// The largest zoom: a picture of many pixels fits small, and pixel work goes far past that
     /// ([`crate::picture_tools`] sets it).
     pub limit: f32,
+    /// The picture's size and its fit when last placed ([`ZoomPan::adapt`]): what the zoom and pan
+    /// mean in the picture's own terms (B159).
+    pub seen: Option<(Vec2, f32)>,
 }
 
 impl Default for ZoomPan {
     fn default() -> Self {
-        ZoomPan { zoom: 1.0, pan: Vec2::ZERO, limit: MAX_ZOOM }
+        ZoomPan { zoom: 1.0, pan: Vec2::ZERO, limit: MAX_ZOOM, seen: None }
     }
 }
 
@@ -96,6 +99,31 @@ impl ZoomPan {
         let f = z / self.zoom;
         self.pan = at - (at - self.pan) * f;
         self.zoom = z;
+    }
+
+    /// The zoom and view kept for a picture of `size` in `view` (B159, as the Mac's pop-out keeps
+    /// them): when the picture before was another size and a zoom was made, the same scale (view
+    /// points per picture pixel) about the same relative point of the picture; with nothing made
+    /// it fits. Nothing changes before the view has a size.
+    pub fn adapt(&mut self, view: Rect, size: Vec2) {
+        if !(size.x > 0.0 && size.y > 0.0) {
+            return;
+        }
+        let fit = (view.width() / size.x).min(view.height() / size.y);
+        if !(fit.is_finite() && fit > 0.0) {
+            return;
+        }
+        if let Some((was, was_fit)) = self.seen
+            && was != size
+            && (self.zoom != 1.0 || self.pan != Vec2::ZERO)
+        {
+            let z = self.zoom * was_fit / fit;
+            if z.is_finite() && z > 0.0 {
+                self.zoom = z.min(self.limit.max(MAX_ZOOM));
+                self.pan = self.pan * (size / was) * (self.zoom / z);
+            }
+        }
+        self.seen = Some((size, fit));
     }
 
     /// Where a picture of `size` (in its own pixels) lies in `view` at this zoom and pan.
@@ -178,6 +206,17 @@ fn checker(p: &egui::Painter, rect: Rect, tokens: &Tokens) {
 /// Draw `tex` (a picture of `size`) zoomed and panned in a new view; returns the view.
 pub(crate) fn draw_picture(ui: &mut egui::Ui, zp: &mut ZoomPan, tex: &egui::TextureHandle, size: Vec2, label: &str, tokens: &Tokens) -> Rect {
     let (view, r) = view_rect(ui, size);
+    zp.interact(ui, &r);
+    paint_picture(ui, zp, tex, view, size, tokens);
+    r.on_hover_text(label);
+    view
+}
+
+/// [`draw_picture`] for a value's own picture, whose zoom and view carry over to the next item or
+/// value of another size ([`ZoomPan::adapt`], B159); a rendition standing in for it doesn't.
+pub(crate) fn draw_kept_picture(ui: &mut egui::Ui, zp: &mut ZoomPan, tex: &egui::TextureHandle, size: Vec2, label: &str, tokens: &Tokens) -> Rect {
+    let (view, r) = view_rect(ui, size);
+    zp.adapt(view, size);
     zp.interact(ui, &r);
     paint_picture(ui, zp, tex, view, size, tokens);
     r.on_hover_text(label);
@@ -492,7 +531,7 @@ impl MediaViewer for ImageView {
                 self.tools.readout(ui, tokens);
             }
             (Some(t), Some((w, h)), None) => {
-                draw_picture(ui, &mut self.zoom, &t, vec2(w as f32, h as f32), &format!("{w}×{h} px"), tokens);
+                draw_kept_picture(ui, &mut self.zoom, &t, vec2(w as f32, h as f32), &format!("{w}×{h} px"), tokens);
             }
             _ if self.job.is_some() => {
                 ui.label(egui::RichText::new("decoding…").color(tokens.text_dim));
@@ -628,7 +667,7 @@ impl MediaViewer for SvgView {
         let ctx = ui.ctx().clone();
         match (self.size(), self.picture.texture(&ctx, SVG_TEXTURE), self.picture.size()) {
             (Some(size), Some(t), Some((w, h))) => {
-                let view = draw_picture(ui, &mut self.zoom, &t, size, &format!("{:.0}×{:.0} SVG", size.x, size.y), tokens);
+                let view = draw_kept_picture(ui, &mut self.zoom, &t, size, &format!("{:.0}×{:.0} SVG", size.x, size.y), tokens);
                 // the long side the picture covers on screen, in pixels: the next raster's size
                 let shown = self.zoom.place(view, size);
                 self.want = shown.width().max(shown.height()) * ui.ctx().pixels_per_point();
@@ -917,6 +956,39 @@ mod tests {
         assert_eq!(z.zoom, MAX_ZOOM);
         z.fit();
         assert_eq!(z, ZoomPan::default());
+    }
+
+    /// B159: a zoom made on one picture is the same scale about the same relative point on the
+    /// next picture of another size; with nothing made the next one fits.
+    #[test]
+    fn a_zoom_made_carries_to_a_picture_of_another_size_in_its_own_terms() {
+        let view = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 400.0));
+        let big = vec2(2400.0, 1200.0);
+        let half = vec2(1200.0, 600.0);
+        let mut z = ZoomPan::default();
+        z.adapt(view, big);
+        z.adapt(view, half);
+        assert_eq!((z.zoom, z.pan), (1.0, Vec2::ZERO), "nothing made: it fits");
+        z.adapt(view, big);
+        z.zoom_at(4.0, vec2(50.0, -20.0));
+        let scale = |z: &ZoomPan, size: Vec2| z.place(view, size).width() / size.x;
+        let centre = |z: &ZoomPan, size: Vec2| {
+            let at = z.place(view, size);
+            (view.center() - at.min) / at.size()
+        };
+        let (s0, c0) = (scale(&z, big), centre(&z, big));
+        z.adapt(view, half);
+        assert!((scale(&z, half) - s0).abs() < 1e-4, "the same points per pixel");
+        assert!((centre(&z, half) - c0).length() < 1e-4, "about the same relative point");
+        z.adapt(view, half);
+        assert!((scale(&z, half) - s0).abs() < 1e-4, "the same size again changes nothing");
+        z.fit();
+        z.adapt(view, big);
+        assert_eq!((z.zoom, z.pan), (1.0, Vec2::ZERO), "Fit forgets it");
+        // no zoom worked out before the view has a size
+        let mut z = ZoomPan { zoom: 2.0, ..ZoomPan::default() };
+        z.adapt(Rect::from_min_size(pos2(0.0, 0.0), Vec2::ZERO), big);
+        assert_eq!((z.zoom, z.seen), (2.0, None));
     }
 
     #[test]

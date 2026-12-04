@@ -49,6 +49,7 @@ pub mod canvas;
 pub mod compare_view;
 pub mod control;
 pub mod craft_ui;
+pub mod curves_editor;
 pub mod diff;
 pub mod edit_view;
 pub mod engine_view;
@@ -59,6 +60,7 @@ pub mod graph_params_view;
 pub mod groups_view;
 mod icon_data;
 pub mod icons;
+pub mod mask_editor;
 pub use plumcraft_session::layout;
 pub mod link;
 pub mod media;
@@ -169,6 +171,19 @@ pub trait FileDialogs {
     fn save_theme(&mut self, _name: &str) -> Option<PathBuf> {
         None
     }
+    /// A folder, for any folder ask (Move To, a folder for mask files), titled `title`.
+    fn pick_folder(&mut self, _title: &str) -> Option<PathBuf> {
+        None
+    }
+    /// Where to save a file for an ask no other method names (Save a Copy), titled `title`,
+    /// offered `name`, starting beside `current` when it has one.
+    fn save_file(&mut self, _title: &str, _name: &str, _current: Option<&Path>) -> Option<PathBuf> {
+        None
+    }
+    /// A file to open for an ask no other method names, titled `title`.
+    fn open_file(&mut self, _title: &str) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// The name it had in E1.
@@ -246,6 +261,25 @@ impl FileDialogs for NativeDialogs {
 
     fn save_theme(&mut self, name: &str) -> Option<PathBuf> {
         self.dialog().set_title("Export Theme").add_filter("PlumCraft theme", &["json"]).set_can_create_directories(true).set_file_name(name).save_file()
+    }
+
+    fn pick_folder(&mut self, title: &str) -> Option<PathBuf> {
+        self.dialog().set_title(title).set_can_create_directories(true).pick_folder()
+    }
+
+    fn save_file(&mut self, title: &str, name: &str, current: Option<&Path>) -> Option<PathBuf> {
+        let mut d = self.dialog().set_title(title).set_can_create_directories(true);
+        if let Some(dir) = current.and_then(Path::parent).filter(|d| d.is_dir()) {
+            d = d.set_directory(dir);
+        }
+        if !name.is_empty() {
+            d = d.set_file_name(name);
+        }
+        d.save_file()
+    }
+
+    fn open_file(&mut self, title: &str) -> Option<PathBuf> {
+        self.dialog().set_title(title).pick_file()
     }
 
     fn save_bundle(&mut self, current: Option<&Path>) -> Option<PathBuf> {
@@ -441,10 +475,18 @@ pub struct EditorApp {
     /// the editor was started with [`EditorApp::start_engines`]: the application starts its
     /// control channel there, so a client sees what it saw when startup waited.
     pub on_ready: Option<OnReady>,
+    /// Where New, Open and dropped graphs go when this window's document is in use: set, each
+    /// document is a window of its own (the core's `document_windows`), as on the Mac; unset (an
+    /// embedded editor, a test), New and Open replace this document's graph.
+    pub open_elsewhere: Option<OpenElsewhere>,
 }
 
 /// What runs once the editor's first engine has connected ([`EditorApp::on_ready`]).
 pub type OnReady = Box<dyn FnOnce(&mut EditorApp)>;
+
+/// Opens a document in a window of its own, on a graph's file or untitled (`None`): the editor
+/// application starts a second process (note 24 section 27, decision 4A).
+pub type OpenElsewhere = Box<dyn FnMut(Option<PathBuf>)>;
 
 impl std::ops::Deref for EditorApp {
     type Target = Document;
@@ -523,6 +565,7 @@ impl EditorApp {
             control_ctx: None,
             repaint_cell: Default::default(),
             on_ready: None,
+            open_elsewhere: None,
         }
     }
 
@@ -595,6 +638,8 @@ impl EditorApp {
         self.tokens.apply(ctx);
         self.canvas.wire_default = self.tokens.wire;
         ctx.set_zoom_factor(self.prefs.prefs().appearance.zoom.unwrap_or(1.0));
+        // Command or Ctrl with + - 0 zoom the canvas (`canvas.zoom`), not egui's whole interface
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
         self.canvas.invalidate();
         self.audio.recolor(ctx, &self.tokens);
     }
@@ -739,6 +784,15 @@ impl EditorApp {
                 }
                 continue;
             }
+            // a command as the person's (`ui.invoke {command, params}`): the core may ask first, as a
+            // mask stroke on a document with nowhere to write asks for a folder once
+            if id == "ui.invoke" {
+                let command = params.get("command").and_then(Value::as_str).unwrap_or_default().to_owned();
+                let p = params.get("params").cloned().unwrap_or_else(|| serde_json::json!({}));
+                plumcraft_editor_core::invoke::invoke_with(self, &command, &p, By::Person);
+                self.present_asks();
+                continue;
+            }
             // Save Result…: the core asks where, then runs run.save
             if id == "run.save" && params.get("ask").and_then(Value::as_bool) == Some(true) {
                 plumcraft_editor_core::invoke::save_result(self, params, By::Person);
@@ -838,7 +892,7 @@ impl EditorApp {
             let files = files.clone();
             return self.uploads_modal(ctx, &files);
         }
-        if matches!(prompt, Prompt::SaveShape { .. }) {
+        if matches!(prompt, Prompt::SaveShape { .. } | Prompt::PruneMasks { .. } | Prompt::Revert) {
             let prompt = prompt.clone();
             return self.answers_modal(ctx, &prompt);
         }
@@ -1225,6 +1279,53 @@ impl EditorApp {
             }
         });
         let Some(item) = clicked else { return };
+        let ctx = ui.ctx().clone();
+        self.menu_clicked(&ctx, item);
+    }
+
+    /// The toolbar under the menu bar (note 24 section 27, as the Mac's): the core's
+    /// [`plumcraft_editor_core::menu::toolbar`], each button enabled, checked and explained as the
+    /// core says.
+    fn toolbar(&mut self, ui: &mut egui::Ui) {
+        let facts = self.menu_facts();
+        let items = plumcraft_editor_core::menu::toolbar(&self.doc.session, &facts);
+        let (text, dim, accent) = (self.tokens.text, self.tokens.text_dim, self.tokens.accent);
+        let mut clicked = None;
+        ui.horizontal(|ui| {
+            for it in &items {
+                if it.separator {
+                    ui.separator();
+                    continue;
+                }
+                let Some(name) = it.icon.as_deref() else { continue };
+                let on = it.checked == Some(true);
+                let tint = if !it.enabled {
+                    dim
+                } else if on {
+                    accent
+                } else {
+                    text
+                };
+                let help =
+                    if it.enabled { it.hover.as_deref().unwrap_or(&it.label) } else { it.reason.as_deref().or(it.hover.as_deref()).unwrap_or(&it.label) };
+                let r = ui.add_enabled(it.enabled, egui::Button::image(icons::image(name, 18.0, tint)).frame(false).selected(on));
+                // named by what it does (the core's hover), so a dialog's Cancel or the Run menu stays the only one by that name
+                let name = it.hover.as_deref().unwrap_or(&it.label);
+                r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, it.enabled, on, name));
+                let r = r.on_hover_text(help).on_disabled_hover_text(help);
+                if r.clicked() {
+                    clicked = Some(it.clone());
+                }
+            }
+        });
+        if let Some(item) = clicked {
+            let ctx = ui.ctx().clone();
+            self.menu_clicked(&ctx, item);
+        }
+    }
+
+    /// A menu bar or toolbar item clicked: its command, asking first what it needs.
+    fn menu_clicked(&mut self, ctx: &egui::Context, item: plumcraft_editor_core::menu::Item) {
         match (&item.command, &item.params) {
             // a registry command as its menu item: asks first what it needs
             (Some(id), None) => self.invoke(id),
@@ -1232,8 +1333,7 @@ impl EditorApp {
             // Align ›, Distribute ›: the shell's, with the sizes it measured
             (None, _) => {
                 if let Some(op) = edit_view::EditOp::from_item(&item) {
-                    let ctx = ui.ctx().clone();
-                    self.edit_op(&ctx, op);
+                    self.edit_op(ctx, op);
                 }
             }
         }
@@ -1491,15 +1591,6 @@ impl EditorApp {
         self.doc.build_scene(&tokens, self.shown_anim(), &self.app.texts, &value_editors::scene_editors())
     }
 
-    /// The faces the canvas draws this frame, by id, with the scene's frames and wires
-    /// ([`plumcraft_editor_core::scene::build`]): faces where they are shown (pushed out of each
-    /// other's way), frames grown round them, wires along the core's routes (N4 slice 4).
-    fn scene_shown(&self) -> (std::collections::HashMap<String, plumcraft_editor_core::scene::Face>, plumcraft_editor_core::scene::Scene) {
-        let mut scene = self.scene_now();
-        let faces = std::mem::take(&mut scene.nodes).into_iter().map(|f| (f.id.clone(), f)).collect();
-        (faces, scene)
-    }
-
     /// Tell the core what the canvas measured (`geometry.set`'s, in process): only what changed
     /// is kept again, so a frame that changed nothing changes nothing. A script's `geometry.set`
     /// is put right the next frame.
@@ -1540,6 +1631,7 @@ impl EditorApp {
         if !self.offscreen {
             self.handle_close(&ctx);
             self.drain_control(&ctx);
+            self.open_dropped(&ctx);
         }
         // (an install under way is followed there too: the core's step)
         if let Some(Err(e)) = self.pump_engine() {
@@ -1565,6 +1657,7 @@ impl EditorApp {
         self.shortcuts(&ctx);
         self.pump_runs(&ctx);
         egui::Panel::top("plumcraft-menu").show(ui, |ui| self.menu_bar(ui));
+        egui::Panel::top("plumcraft-toolbar").show(ui, |ui| self.toolbar(ui));
         self.banner(ui);
         // View › Status Line (research note 28): an option, on by default
         if !self.doc.session.views.status_line_off {
@@ -1576,7 +1669,15 @@ impl EditorApp {
         let frame = egui::Frame::new().fill(self.tokens.canvas);
         let source = self.source();
         // what the faces show is the core's scene (N2 slice 2)
-        let (faces, scene) = self.scene_shown();
+        let mut scene = self.scene_now();
+        // the corners of right-angled routes are the core's (B155): its snapshot of what this
+        // canvas measured, published again only when the document or the geometry changed
+        if !self.doc.snapshot_current() {
+            self.doc.publish_scene(scene.clone());
+        }
+        self.canvas.geometry = std::sync::Arc::clone(&self.doc.snapshot);
+        let faces: std::collections::HashMap<String, plumcraft_editor_core::scene::Face> =
+            std::mem::take(&mut scene.nodes).into_iter().map(|f| (f.id.clone(), f)).collect();
         let runs = RunView {
             run: &self.doc.session.run,
             thumbs: &mut self.thumbs,

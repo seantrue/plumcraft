@@ -20,6 +20,32 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-04 — Windows and Linux towards parity with the Mac, first round (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Update the windows native app and the linux egui port to parity with the Mac OS app"; ten decisions from a checklist page, "1A; 2A; 3A; 4A; 5A; 6A; 7A; 8A; 9A; 10B" (note 24 section 27); then, mid-round, "finish the egui locallty, then finish on yellowfin", and on installing the Linux package over the old one there, "Install it. You have sido." The maintainer also found and filed B197 ("bug:") from an OpenCV engine error in the Windows app.
+
+**What the AI did:** two audits of the shells against the Mac (`claude-debug/windows-vs-mac-2026-12-04.md`, `claude-debug/egui-vs-mac-2026-12-04.md`) and the decision cards; then, measured by `git diff --numstat` (icons and lockfiles aside), ~6,600 added and ~270 removed lines:
+
+- **egui, `crates/ui` (~3,460):** the curves and mask editors as egui widgets; `canvas.zoom` keys; B158's bend points; B155's corner and leg drags; a second process for another document; pop-out viewers on the core's viewer state (that part by a subagent: table, outline, audio, charts, with a level and seek in the audio player). Kittests for each.
+- **Core (~280):** `graph.revert`; `Document::snapshot_current`; `viewers::table_page`/`tree_page` public; the control port's one-write replies with `TCP_NODELAY`, B176's cause, found by timing calls on the Windows VM.
+- **Windows (~2,610 with tests):** the curves and mask editors (models ported from Swift, a PNG reader that keeps unpremultiplied colours), single instance by a named pipe, the shared store's folder; kit tests 82 of 82.
+- **The Mac and iPad (~45):** zoom keys through `canvas.zoom`, opening a `.zip`, Revert as `graph.revert`.
+- **Linux packaging (~60):** Plummer's `.deb` and tarball, desktop entry, MIME type, icons; built, validated and installed on yellowfin, a `.plum` opened from the desktop's association.
+
+**Defects in AI-written code, and how each was caught:**
+
+- The Windows curves window crashed on opening (COMMException 0x800F1000): the native layout re-parented a heading that already had a parent. Caught by launching it on the VM.
+- The Windows status file reported `native: null` for an open editor: model changes never noted the status. Caught by the VM screenshot script reading it.
+- egui never published its scene to the core, so the core's geometry snapshot was empty and B155's corners had nowhere to come from. Caught by the new B155 kittest finding no handles.
+- Renaming the window and `--version` to Plummer broke `version_and_help_say_what_they_should`, which wasn't run locally. Caught by the full run on yellowfin.
+- The desktop entry named two main categories (a `desktop-file-validate` hint); caught by the validator.
+- Two clippy failures (a collapsible `if`, a complex type).
+- One process slip, not a code defect: the package was rebuilt on yellowfin without Cargo's environment, failed, and the first `.deb` was installed; caught by the exit code and redone.
+
+**Investigated and ruled out:** the egui conformance suite failed once in the subagent's run (a node already "done" where "progress" was expected); with a fresh store, as the test tiers use, it passes, so it came from a cached result in the shared store. The engine-menu failures on yellowfin's first run came from the engine programs not being built in a fresh checkout; built, all 961 passed.
+
+**Not checked:** the Mac's new zoom, `.zip` and Revert in the launched app; Windows single instance from Explorer; any new drag or viewer interaction by hand.
+
 ### 2026-12-03 — The dev branch retired: development on `main` (Claude Opus 5.5)
 
 **What the maintainer asked for:** "Seems like it's time to move plumcraft to main, too. Downside?", then, shown the downsides (a release is then its tag, not the tip of `main`; one more CI run per merge; #161 to retarget), "CPM".

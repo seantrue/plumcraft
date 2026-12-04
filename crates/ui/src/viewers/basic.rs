@@ -176,14 +176,32 @@ impl Viewer for Text {
 
 // ---------- table ----------
 
-/// A table (`{"columns": [{name, type, values}]}`): sortable columns, colour by value.
+/// A table (`{"columns": [{name, type, values}]}`, rows, a CSV, a numeric array): the page the
+/// core makes of it ([`plumcraft_editor_core::viewers::table_page`]: its rows in the order sorted,
+/// the page of 500 shown, each cell's text, tint and whether it is selected), drawn. In a pop-out
+/// the sort, order, page, colour and "selected only" are the core's (`viewer.table`, decision 5A):
+/// a header click, the page buttons and the toggles send it, and what a script sets shows. Where
+/// there is no pop-out (the Watched panel) the same state is kept here.
 #[derive(Default)]
 pub struct Table {
-    sort: Option<(usize, bool)>,
-    colored: bool,
+    /// The table read from the value, and what it was read from.
+    table: Option<(String, Result<std::sync::Arc<plumcraft_media::table::Table>, String>)>,
+    /// The rows' order for a sort (column, largest first).
+    order: Option<(Sort, Rows)>,
+    /// The page drawn, and what it was made from.
+    page: Option<(String, Value)>,
+    /// The state where there is no pop-out to keep it.
+    local: plumcraft_session::viewer_state::ViewerState,
     /// The port shown (`node.port`): another port's value starts unsorted.
     port: String,
+    /// The state drawn last, and whether it was a pop-out's (for `ui.inspect`).
+    shown: Option<(plumcraft_session::viewer_state::ViewerState, bool)>,
 }
+
+/// A sort: the column, largest first.
+type Sort = (usize, bool);
+/// Rows by their index in the value.
+type Rows = std::sync::Arc<Vec<u32>>;
 
 /// A cell's text.
 fn cell(v: &Value) -> String {
@@ -198,13 +216,67 @@ pub fn heat(tokens: &Tokens, t: f64) -> egui::Color32 {
     egui::Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()))
 }
 
+/// The table pager's buttons (tests find them by these labels).
+pub const PREVIOUS_PAGE: &str = "◀ Previous";
+pub const NEXT_PAGE: &str = "Next ▶";
+
+impl Table {
+    /// The next sort a click on column `j`'s header asks for: ascending, then descending, then
+    /// as the rows came.
+    fn next_sort(st: &plumcraft_session::viewer_state::ViewerState, j: usize) -> Value {
+        match (st.sort, st.desc) {
+            (Some(s), false) if s == j => json!({"sort": j, "desc": true}),
+            (Some(s), true) if s == j => json!({"sort": null}),
+            _ => json!({"sort": j, "desc": false}),
+        }
+    }
+
+    /// Where there is no pop-out: `viewer.table`'s fields applied to the state kept here, as the
+    /// core applies them to a pop-out's (a new sort or filter shows the first page).
+    fn apply_local(&mut self, p: &Value) {
+        let st = &mut self.local;
+        if let Some(s) = p.get("sort") {
+            let s = s.as_u64().and_then(|n| usize::try_from(n).ok());
+            if s != st.sort {
+                st.page = 0;
+            }
+            st.sort = s;
+        }
+        if let Some(d) = p.get("desc").and_then(Value::as_bool) {
+            st.desc = d;
+        }
+        if let Some(n) = p.get("page").and_then(Value::as_u64) {
+            st.page = n;
+        }
+        if let Some(c) = p.get("colored").and_then(Value::as_bool) {
+            st.table_colored = c;
+        }
+    }
+}
+
 impl Viewer for Table {
     fn sync(&mut self, _: &egui::Context, v: &ViewInput<'_>) {
         let port = format!("{}.{}", v.display.node, v.display.port);
         if port != self.port {
-            self.sort = None;
+            self.local = Default::default();
             self.port = port;
         }
+        // read again when the value changes, or when its bytes arrive after its display
+        let key = format!("{}{}", crate::media::key_of(v.display), v.full.is_some());
+        if self.table.as_ref().is_some_and(|(k, _)| *k == key) {
+            return;
+        }
+        use plumcraft_media::table::Table as Read;
+        let t = match (&v.display.value, v.full, v.display.full.as_ref()) {
+            (Some(val), _, _) => Read::from_value(val),
+            // the core's one rule: a numeric array of any rank, a CSV, or a TABLE's JSON
+            (None, Some(b), Some(f)) => Read::of(&f.meta.form, &f.meta.media, &b.bytes),
+            (None, Some(b), None) => Read::from_bytes(&b.bytes),
+            (None, None, _) => Err("no table".into()),
+        };
+        self.table = Some((key, t.map(std::sync::Arc::new)));
+        self.order = None;
+        self.page = None;
     }
 
     /// egui_extras' `TableBuilder`: the header stays put while the rows scroll, each column starts
@@ -213,48 +285,104 @@ impl Viewer for Table {
     /// Wide tables scroll sideways with the header.
     fn full(&mut self, ui: &mut egui::Ui, v: &ViewInput<'_>, tokens: &Tokens) -> Vec<Action> {
         use egui_extras::{Column, TableBuilder};
-        let Some(t) = json_of(v).and_then(as_table) else {
-            dim(ui, "no table", tokens);
-            return Vec::new();
+        let mut asks: Vec<Action> = Vec::new();
+        let Some((key, Ok(t))) = self.table.clone() else {
+            let why = match &self.table {
+                Some((_, Err(e))) if v.full.is_some() || v.display.value.is_some() => format!("no table: {e}"),
+                _ => "no table".to_owned(),
+            };
+            dim(ui, why, tokens);
+            return asks;
         };
-        let cols = t.get("columns").and_then(Value::as_array).cloned().unwrap_or_default();
-        let values: Vec<Vec<Value>> = cols.iter().map(|c| c.get("values").and_then(Value::as_array).cloned().unwrap_or_default()).collect();
-        let rows = values.iter().map(Vec::len).max().unwrap_or(0);
-        let mut order: Vec<usize> = (0..rows).collect();
-        if let Some((c, asc)) = self.sort
-            && let Some(col) = values.get(c)
-        {
-            order.sort_by(|a, b| {
-                let (x, y) = (col.get(*a).unwrap_or(&Value::Null), col.get(*b).unwrap_or(&Value::Null));
-                let o = match (x.as_f64(), y.as_f64()) {
-                    (Some(p), Some(q)) => p.total_cmp(&q),
-                    _ => cell(x).cmp(&cell(y)),
-                };
-                if asc { o } else { o.reverse() }
+        let popout = v.state.is_some();
+        let st = v.state.cloned().unwrap_or_else(|| self.local.clone());
+        // the core's order and page
+        let order = match st.sort {
+            Some(c) => match &self.order {
+                Some((k, o)) if *k == (c, st.desc) => Some(std::sync::Arc::clone(o)),
+                _ => {
+                    let o = std::sync::Arc::new(t.order(c, st.desc));
+                    self.order = Some(((c, st.desc), std::sync::Arc::clone(&o)));
+                    Some(o)
+                }
+            },
+            None => None,
+        };
+        let page_key = format!(
+            "{key}{:?}{}{}{}{}{:?}{:?}",
+            st.sort,
+            st.desc,
+            st.page,
+            st.table_colored,
+            st.table_selected_only,
+            v.selection,
+            v.chart.map(ToString::to_string)
+        );
+        if self.page.as_ref().is_none_or(|(k, _)| *k != page_key) {
+            let page = plumcraft_editor_core::viewers::table_page(&t, order, &st, v.selection, v.chart);
+            self.page = Some((page_key, page));
+        }
+        let page = self.page.as_ref().map(|(_, p)| p.clone()).unwrap_or_default();
+        self.shown = Some((st.clone(), popout));
+        let cols = page["columns"].as_array().cloned().unwrap_or_default();
+        let cells = page["cells"].as_array().cloned().unwrap_or_default();
+        let index: Vec<u64> = page["index"].as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
+        let tints = page["tints"].as_array().cloned().unwrap_or_default();
+        let selected: Vec<bool> = page["selected"].as_array().map(|a| a.iter().map(|b| b.as_bool() == Some(true)).collect()).unwrap_or_default();
+        let numeric: Vec<bool> = cols.iter().map(|c| c["numeric"].as_bool() == Some(true)).collect();
+        let (rows, pg, pages, start) =
+            (page["rows"].as_u64().unwrap_or(0), page["page"].as_u64().unwrap_or(0), page["pages"].as_u64().unwrap_or(1), page["start"].as_u64().unwrap_or(0));
+        let mut ask = |p: Value| asks.push(("viewer.table", p));
+        let mut local: Vec<Value> = Vec::new();
+        ui.horizontal_wrapped(|ui| {
+            let mut colored = st.table_colored;
+            if ui.checkbox(&mut colored, "Colour by value").on_hover_text("viewer.table {colored}").changed() {
+                let p = json!({"colored": colored});
+                if popout { ask(p) } else { local.push(p) }
+            }
+            ui.label(egui::RichText::new(format!("{rows} rows × {} columns", cols.len())).small().color(tokens.text_faint));
+            if let Some(n) = page["selectedRows"].as_u64() {
+                ui.label(egui::RichText::new(format!("{n} of {} rows selected", page["allRows"])).small().color(tokens.text_dim));
+                if popout {
+                    let mut only = st.table_selected_only;
+                    if ui.checkbox(&mut only, "Selected only").on_hover_text("viewer.table {selectedOnly}").changed() {
+                        ask(json!({"selectedOnly": only}));
+                    }
+                }
+            }
+        });
+        if popout && page["selectedRows"].is_u64() && ui.small_button("Clear Selection").on_hover_text("viewer.select {clear: true}").clicked() {
+            asks.push(("viewer.select", json!({"clear": true})));
+        }
+        let mut ask = |p: Value| asks.push(("viewer.table", p));
+        if pages > 1 {
+            ui.horizontal(|ui| {
+                if ui.add_enabled(pg > 0, egui::Button::new(PREVIOUS_PAGE)).on_hover_text("viewer.table {page}").clicked() {
+                    let p = json!({"page": pg - 1});
+                    if popout { ask(p) } else { local.push(p) }
+                }
+                let end = (start + cells.len() as u64).min(rows);
+                ui.label(egui::RichText::new(format!("rows {}–{end} of {rows} · page {} of {pages}", start + 1, pg + 1)).small().color(tokens.text_dim));
+                if ui.add_enabled(pg + 1 < pages, egui::Button::new(NEXT_PAGE)).on_hover_text("viewer.table {page}").clicked() {
+                    let p = json!({"page": pg + 1});
+                    if popout { ask(p) } else { local.push(p) }
+                }
             });
         }
-        let range: Vec<(f64, f64)> = values
-            .iter()
-            .map(|c| c.iter().filter_map(Value::as_f64).filter(|f| f.is_finite()).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(x), b.max(x))))
-            .collect();
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut self.colored, "Colour by value");
-            ui.label(egui::RichText::new(format!("{rows} rows × {} columns", cols.len())).small().color(tokens.text_faint));
-        });
         let row_h = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
-        // Each column starts as wide as its name and its first values need (7.5 points a
+        // Each column starts as wide as its name and the page's first values need (7.5 points a
         // character), then can be dragged.
         let widths: Vec<f32> = cols
             .iter()
-            .zip(&values)
-            .map(|(c, vs)| {
-                let name = c.get("name").and_then(Value::as_str).map_or(1, |n| n.chars().count() + 2);
-                let longest = vs.iter().take(200).map(|v| cell(v).chars().count()).max().unwrap_or(0).max(name);
+            .enumerate()
+            .map(|(j, c)| {
+                let name = c["name"].as_str().map_or(1, |n| n.chars().count() + 2);
+                let longest = cells.iter().take(200).map(|r| r.get(j).map_or(0, |x| cell(x).chars().count())).max().unwrap_or(0).max(name);
                 (longest as f32 * 7.5 + 16.0).clamp(48.0, 240.0)
             })
             .collect();
-        let (colored, sort) = (self.colored, self.sort);
         let mut clicked: Option<usize> = None;
+        let mark = tokens.highlight.gamma_multiply(0.25);
         egui::ScrollArea::horizontal().id_salt("viewer-table-h").auto_shrink([false, true]).show(ui, |ui| {
             let mut table = TableBuilder::new(ui)
                 .id_salt("viewer-table")
@@ -273,16 +401,16 @@ impl Viewer for Table {
                     });
                     for (j, c) in cols.iter().enumerate() {
                         header.col(|ui| {
-                            let name = c.get("name").and_then(Value::as_str).unwrap_or("?");
+                            let name = c["name"].as_str().unwrap_or("?");
                             // (the editor's fonts have no arrows)
-                            let arrow = match sort {
-                                Some((s, true)) if s == j => " ^",
-                                Some((s, false)) if s == j => " v",
+                            let arrow = match (st.sort, st.desc) {
+                                (Some(s), false) if s == j => " ^",
+                                (Some(s), true) if s == j => " v",
                                 _ => "",
                             };
                             if ui
                                 .add(egui::Button::new(egui::RichText::new(format!("{name}{arrow}")).strong()).frame(false))
-                                .on_hover_text("Click to sort")
+                                .on_hover_text("Click to sort (viewer.table {sort, desc})")
                                 .clicked()
                             {
                                 clicked = Some(j);
@@ -291,23 +419,29 @@ impl Viewer for Table {
                     }
                 })
                 .body(|body| {
-                    body.rows(row_h, rows, |mut row| {
-                        let i = order.get(row.index()).copied().unwrap_or(row.index());
+                    body.rows(row_h, cells.len(), |mut row| {
+                        let k = row.index();
+                        let on = selected.get(k).copied().unwrap_or(false);
                         row.col(|ui| {
+                            if on {
+                                ui.painter().rect_filled(ui.max_rect(), 0.0, mark);
+                            }
+                            let i = index.get(k).copied().unwrap_or(k as u64);
                             ui.label(egui::RichText::new((i + 1).to_string()).small().color(tokens.text_faint));
                         });
-                        for (j, col) in values.iter().enumerate() {
-                            let x = col.get(i).cloned().unwrap_or(Value::Null);
-                            let (lo, hi) = range.get(j).copied().unwrap_or((0.0, 0.0));
+                        let texts = cells.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+                        for (j, x) in texts.iter().enumerate() {
+                            let tint = tints.get(k).and_then(|r| r.get(j)).and_then(Value::as_f64);
+                            let right = numeric.get(j).copied().unwrap_or(false);
                             row.col(|ui| {
-                                if colored
-                                    && let Some(f) = x.as_f64()
-                                    && hi > lo
-                                {
-                                    ui.painter().rect_filled(ui.max_rect().shrink(1.0), 2.0, heat(tokens, (f - lo) / (hi - lo)));
+                                if on {
+                                    ui.painter().rect_filled(ui.max_rect(), 0.0, mark);
                                 }
-                                let text = egui::RichText::new(cell(&x)).color(tokens.text);
-                                if x.is_number() {
+                                if let Some(t) = tint {
+                                    ui.painter().rect_filled(ui.max_rect().shrink(1.0), 2.0, heat(tokens, t));
+                                }
+                                let text = egui::RichText::new(cell(x)).color(tokens.text);
+                                if right {
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(text));
                                 } else {
                                     ui.label(text);
@@ -318,17 +452,21 @@ impl Viewer for Table {
                 });
         });
         if let Some(j) = clicked {
-            self.sort = match self.sort {
-                Some((s, true)) if s == j => Some((j, false)),
-                Some((s, false)) if s == j => None,
-                _ => Some((j, true)),
-            };
+            let p = Self::next_sort(&st, j);
+            if popout { asks.push(("viewer.table", p)) } else { local.push(p) }
         }
-        Vec::new()
+        for p in local {
+            self.apply_local(&p);
+        }
+        asks
     }
 
     fn inspect(&self) -> Value {
-        json!({"sort": self.sort.map(|(c, asc)| json!({"column": c, "ascending": asc})), "colored": self.colored})
+        let (st, popout) = self.shown.clone().unwrap_or_else(|| (self.local.clone(), false));
+        let page = self.page.as_ref().map(|(_, p)| p);
+        json!({"sort": st.sort.map(|c| json!({"column": c, "ascending": !st.desc})), "colored": st.table_colored, "page": st.page,
+               "pages": page.map(|p| p["pages"].clone()), "rows": page.map(|p| p["rows"].clone()),
+               "first": page.and_then(|p| p["cells"].get(0).cloned()), "selectedOnly": st.table_selected_only, "core": popout})
     }
 }
 
@@ -391,70 +529,150 @@ impl Viewer for Yaml {
 
 // ---------- tree ----------
 
-/// JSON as a collapsible tree, with each object's and list's size.
+/// JSON as an outline, with each object's and list's size: the members open and their children
+/// are the core's ([`plumcraft_editor_core::viewers::tree_page`]). In a pop-out which members are
+/// open is the core's (`viewer.tree {expand, collapse, collapseAll}` by JSON pointer, decision
+/// 5A): a click on a member sends it, and what a script opens shows. Where there is no pop-out
+/// (the Watched panel) the same state is kept here.
 #[derive(Default)]
 pub struct Tree {
     raw: bool,
+    /// The state where there is no pop-out to keep it.
+    local: plumcraft_session::viewer_state::ViewerState,
+    /// The port shown (`node.port`): another port's value starts closed.
+    port: String,
+    /// The members open last drawn, and whether they were a pop-out's (for `ui.inspect`).
+    shown: Option<(Vec<String>, bool)>,
 }
 
-fn tree_node(ui: &mut egui::Ui, key: &str, v: &Value, path: &str, budget: &mut usize, tokens: &Tokens) {
-    if *budget == 0 {
-        return;
-    }
-    *budget -= 1;
-    match v {
-        Value::Object(m) => {
-            egui::CollapsingHeader::new(format!("{key}  {{{}}}", m.len())).id_salt(path).default_open(path.matches('/').count() < 2).show(ui, |ui| {
-                for (k, x) in m {
-                    tree_node(ui, k, x, &format!("{path}/{k}"), budget, tokens);
-                }
-            });
+/// The outline's Collapse All button (tests find it by this label).
+pub const COLLAPSE_ALL: &str = "Collapse All";
+
+/// A member's line in the outline: `+ key  {3 keys}` closed, `- key  …` open (the editor's fonts
+/// have no downward triangle).
+pub fn tree_label(open: bool, key: &str, text: &str) -> String {
+    format!("{} {key}  {text}", if open { "-" } else { "+" })
+}
+
+/// The children of `at` (open) drawn, and theirs where open; a click on a member asks to open or
+/// close it.
+fn outline(ui: &mut egui::Ui, nodes: &serde_json::Map<String, Value>, at: &str, budget: &mut usize, asks: &mut Vec<Value>, tokens: &Tokens) {
+    let Some(n) = nodes.get(at) else { return };
+    for c in n["children"].as_array().into_iter().flatten() {
+        if *budget == 0 {
+            return;
         }
-        Value::Array(a) => {
-            egui::CollapsingHeader::new(format!("{key}  [{}]", a.len())).id_salt(path).default_open(path.matches('/').count() < 2 && a.len() <= 32).show(
-                ui,
-                |ui| {
-                    for (i, x) in a.iter().enumerate() {
-                        tree_node(ui, &i.to_string(), x, &format!("{path}/{i}"), budget, tokens);
-                    }
-                },
-            );
-        }
-        leaf => {
+        *budget -= 1;
+        let (key, pointer, text) = (c["key"].as_str().unwrap_or_default(), c["pointer"].as_str().unwrap_or_default(), c["text"].as_str().unwrap_or_default());
+        let container = matches!(c["kind"].as_str(), Some("object" | "array")) && c["count"].as_u64().unwrap_or(0) > 0;
+        if container {
+            let open = nodes.contains_key(pointer);
+            let r = ui.add(egui::Button::new(tree_label(open, key, text)).frame(false));
+            if r.on_hover_text(format!("viewer.tree {{{}: {pointer:?}}}", if open { "collapse" } else { "expand" })).clicked() {
+                asks.push(if open { json!({"collapse": pointer}) } else { json!({"expand": pointer}) });
+            }
+            if open {
+                ui.indent(pointer, |ui| outline(ui, nodes, pointer, budget, asks, tokens));
+            }
+        } else {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(key).color(tokens.text_dim));
-                ui.label(egui::RichText::new(leaf.to_string()).monospace().color(tokens.text));
+                ui.label(egui::RichText::new(text).monospace().color(tokens.text));
             });
+        }
+    }
+    if let Some(more) = n["more"].as_u64().filter(|m| *m > 0) {
+        dim(ui, format!("… {more} more"), tokens);
+    }
+}
+
+impl Tree {
+    /// Where there is no pop-out: `viewer.tree`'s fields applied to the state kept here, as the
+    /// core applies them to a pop-out's (closing a member closes what is open inside it).
+    fn apply_local(&mut self, p: &Value) {
+        let st = &mut self.local;
+        if p.get("collapseAll").and_then(Value::as_bool) == Some(true) {
+            st.expanded.clear();
+            st.expanded.insert(String::new());
+        }
+        if let Some(c) = p.get("collapse").and_then(Value::as_str) {
+            let inside = format!("{c}/");
+            st.expanded.retain(|e| e != c && !e.starts_with(&inside));
+        }
+        if let Some(e) = p.get("expand").and_then(Value::as_str)
+            && st.expanded.len() < plumcraft_session::viewer_state::MAX_EXPANDED
+        {
+            st.expanded.insert(e.to_owned());
         }
     }
 }
 
 impl Viewer for Tree {
-    fn sync(&mut self, _: &egui::Context, _: &ViewInput<'_>) {}
+    fn sync(&mut self, _: &egui::Context, v: &ViewInput<'_>) {
+        let port = format!("{}.{}", v.display.node, v.display.port);
+        if port != self.port {
+            self.local = Default::default();
+            self.port = port;
+        }
+    }
 
     fn full(&mut self, ui: &mut egui::Ui, v: &ViewInput<'_>, tokens: &Tokens) -> Vec<Action> {
         let Some(j) = json_of(v) else {
             dim(ui, "not JSON", tokens);
             return Vec::new();
         };
-        ui.checkbox(&mut self.raw, "Raw JSON");
+        let popout = v.state.is_some();
+        let st = v.state.cloned().unwrap_or_else(|| self.local.clone());
+        let page = plumcraft_editor_core::viewers::tree_page(&j, &st);
+        let nodes = page["nodes"].as_object().cloned().unwrap_or_default();
+        self.shown = Some((nodes.keys().cloned().collect(), popout));
+        let mut asks: Vec<Value> = Vec::new();
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.raw, "Raw JSON");
+            if ui.add_enabled(st.expanded.len() > 1, egui::Button::new(COLLAPSE_ALL)).on_hover_text("viewer.tree {collapseAll: true}").clicked() {
+                asks.push(json!({"collapseAll": true}));
+            }
+        });
         egui::ScrollArea::both().id_salt("viewer-tree").auto_shrink([false, false]).show(ui, |ui| {
             if self.raw {
                 let text = serde_json::to_string_pretty(&j).unwrap_or_default();
                 ui.label(egui::RichText::new(text).monospace());
-            } else {
+                return;
+            }
+            let root = page["root"]["text"].as_str().unwrap_or_default();
+            let container = matches!(page["root"]["kind"].as_str(), Some("object" | "array"));
+            if !container {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("value").color(tokens.text_dim));
+                    ui.label(egui::RichText::new(root).monospace().color(tokens.text));
+                });
+                return;
+            }
+            let open = nodes.contains_key("");
+            let r = ui.add(egui::Button::new(tree_label(open, "value", root)).frame(false));
+            if r.on_hover_text(format!("viewer.tree {{{}: \"\"}}", if open { "collapse" } else { "expand" })).clicked() {
+                asks.push(if open { json!({"collapse": ""}) } else { json!({"expand": ""}) });
+            }
+            if open {
                 let mut budget = MAX_TREE_NODES;
-                tree_node(ui, "value", &j, "", &mut budget, tokens);
+                ui.indent("tree-root", |ui| outline(ui, &nodes, "", &mut budget, &mut asks, tokens));
                 if budget == 0 {
                     dim(ui, format!("(the first {MAX_TREE_NODES} entries)"), tokens);
                 }
             }
         });
+        if popout {
+            return asks.into_iter().map(|p| ("viewer.tree", p)).collect();
+        }
+        for p in asks {
+            self.apply_local(&p);
+        }
         Vec::new()
     }
 
     fn inspect(&self) -> Value {
-        json!({"raw": self.raw})
+        let (open, popout) = self.shown.clone().unwrap_or_default();
+        json!({"raw": self.raw, "expanded": open, "core": popout})
     }
 }
 
@@ -591,6 +809,7 @@ mod tests {
                 chart_range: Default::default(),
                 selection: None,
                 histogram: None,
+                state: None,
             }
         }
         let mut view = Yaml::default();

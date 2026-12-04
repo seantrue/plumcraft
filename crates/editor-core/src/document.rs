@@ -1724,6 +1724,14 @@ impl Document {
         generation
     }
 
+    /// Whether the hot calls' snapshot is made from what the document is now: false after a
+    /// command, a new catalogue, a graph change, new geometry or another group entered, until
+    /// [`Document::publish_scene`] runs. A shell that draws without publishing every frame (the
+    /// egui editor) publishes when this says so.
+    pub fn snapshot_current(&self) -> bool {
+        self.snapshot.generation > 0 && self.snapshot.doc == self.id && self.snapshot.key == self.snapshot_key()
+    }
+
     /// What the snapshot is made from: the session's generation (every command, a new
     /// catalogue), the graph's revision, the geometry's generation, the group entered.
     fn snapshot_key(&self) -> (u64, u64, u64, Option<String>) {
