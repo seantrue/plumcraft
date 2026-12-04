@@ -214,7 +214,7 @@ pub(crate) fn node(m: &Manifest, g: &GenerateCommandsSpec, command: &str, id: &s
         }
         None => keys(doc).map_err(|e| format!("{command}: its params don't read: {e}"))?,
     };
-    let mut inputs = vec![super::socket("doc", &m.doc.wire)];
+    let mut inputs = vec![super::doc_in(m)];
     if let Some(sel) = &g.select {
         inputs.extend(super::select_ports(sel));
     }
@@ -263,10 +263,7 @@ pub(crate) fn node(m: &Manifest, g: &GenerateCommandsSpec, command: &str, id: &s
         category,
         description: format!("{command}: {}", doc.chars().take(400).collect::<String>()),
         inputs,
-        outputs: vec![
-            Port { name: "doc".into(), ty: m.doc.wire.clone(), ..Default::default() },
-            Port { name: "result".into(), ty: JSON.into(), ..Default::default() },
-        ],
+        outputs: vec![super::doc_out(m), super::result_out(m)],
         family: m.id.clone(),
         memo: super::memo(g.pure, false),
         x: BTreeMap::from([(format!("{}.command", m.id), Value::from(command))]),

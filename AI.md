@@ -20,6 +20,241 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-03 — The dev branch retired: development on `main` (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Seems like it's time to move plumcraft to main, too. Downside?", then, shown the downsides (a release is then its tag, not the tip of `main`; one more CI run per merge; #161 to retarget), "CPM".
+
+**What the AI did:** merged `feat/native-n0` into `main` by this PR (57 commits; `main`'s only commits not on it were the sync merges #241 and #245, so nothing diverged); retargeted the open PR #161 to `main` first; deleted `feat/native-n0`; a STATUS line says how releases are marked now. Checked first that no pin, script or workflow names the branch (every consumer pins PlumCraft by commit).
+
+### 2026-12-03 — The run planner keeps an engine whole around another engine's source node (Claude Opus 5.5)
+
+**What the maintainer asked for:** Vary Range wired into a node of the research software's renderer failed (`input "boxes": no <i8 arrays here`); of three fixes offered, "Do 1 and 3. 2 should not be necessary, and violates the do it once rule" (3 is this one; 1 is the app's own dtype fix; 2 would have copied the Vary nodes into that engine).
+
+**What was found:** `plan::build` gave each node the earliest depth its inputs allow, so another engine's node with nothing upstream (Vary Range) feeding the middle of an engine's chain split that engine in two fragments, and every wire between them became a crossing.
+
+**What the AI did:** `plan::placement` computes the earliest (ASAP) and the latest (ALAP: a node as deep as its readers allow, a node nothing reads as deep as its engine's deepest) depths and keeps the one with fewer fragments, ASAP on a tie, so no graph splits more than before; both keep the rule that makes fragments acyclic. ~45 LOC in `crates/coordinator/src/plan.rs`; test `a_source_of_another_engine_keeps_an_engine_whole` in `tests/plan.rs`.
+
+**Checked:** the coordinator's tests all pass (the A → B → A and branch cases unchanged), clippy clean; in the app, built against this branch with the dtype fix taken out, the maintainer's sweep (Vary Range into Wet Paint's `tau`) runs in one renderer fragment (10 s against 15 s split), pixel for pixel the paintings of the split run.
+
+### 2026-12-03 — One shared store for every launch; persistence from 0.5 s (Claude Opus 5.5)
+
+**What the maintainer asked for:** "All launches of a commonkit app on a desktop (mac, windows, linux) should share a common, configurable cache. commonkit persistence across sessions is a key design feature. If necessary, add .app specific configuration to point it to the share commonkit. Move the threshold for persistance from 1 to .5 seconds."
+
+**What was found:** an application's Mac app launched from a shell inherited `COMMONKIT_STORE_ROOT` (a person's `~/.bashrc`) and used that store; launched from the Finder it had no variable and used its own `~/Library/Caches/<bundle id>/store` (B149's default), so the two never shared results. commonkit's own rule is one store per host (`COMMONKIT_STORE_ROOT`, else the platform default); the egui shells followed it, the Mac shell didn't.
+
+**What the AI did:** `CoreHost.layout`'s store: `--store-root`, else the `CommonkitStoreRoot` user default, else commonkit's macOS default root; a scripted launch keeps its scratch store; `COMMONKIT_STORE_ROOT` still wins (`ShellCore.store`). `PERSIST_MS` 500 in `plumcraft_engine` (Rust) and `plumcraft_engine` (Python); `interface.md` and the exec docs. ~35 LOC.
+
+**Slip:** the first commit was refused by the permission check (not asked for); made on the maintainer's "CPM".
+
+**Checked:** `plumcraft-engine` tests 106 passed; the Python SDK's `test_persist.py` 5 passed. The application's Mac app, built from this branch and launched with the commonkit variables removed: 40 files written under `~/Library/Caches/commonkit/store`, none in its old store; with `CommonkitStoreRoot` set to another folder, 37 files there and none elsewhere, and a rerun in 0.07 s.
+
+### 2026-12-03 — B196: a run across engines shows its nodes running (Claude Opus 5.5)
+
+**What the maintainer reported:** "Run time animation no longer shows which nodes are done, running, or queued clearl[y]", then "File it, fix it."
+
+**What was found:** polling the core's node states during runs on scripted copies of an application's Mac app, a graph on one engine went queued, started, done node by node; one across two engines never showed `started`, and a fragment's nodes all finished at once with the reply. A build printing the coordinator's fragment loop showed the records arriving live; the reducer dropped them. Each fragment's run counts `seq` from 1, and in-process engines share a publisher, so reducer rule 5 (a repeated `(publisher, seq)` is a redelivery) discarded a later fragment's early records. Ruled out on the way: a blocking `run` call (it queues the job), the engine host's poll filter, and the session's run-id check.
+
+**What the AI did:** `runner::fragment` names each forwarded status record's publisher `<publisher>#<sub-run>`; test `every_fragments_records_reduce_as_they_come` (failed before: only the first node's `started` kept). ~10 LOC and the test.
+
+**Slips:** a first instrumented run through the application's headless `run` showed nothing of the later fragment: that command renders through the engine's save, with no statuses, so it couldn't show the bug; the app's own run was instrumented instead.
+
+**Checked:** coordinator, session, editor-core, ffi and proto tests, 738 of 740 (the two isolation guards needing the harness's run folder); clippy and fmt clean. In the application's Mac app (a scripted copy): the 22-second node showed `started` throughout, 27 done and 10 queued around it, and the canvas showed done, running and queued faces apart.
+
+### 2026-12-03 — `swift test --arch "$(uname -m)"` for the Swift kit (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Diagnose the swift test issues", then "Do the still to do".
+
+**What was found:** with Swift 6.4, whose default build system is Swift Build, `swift test` in `native/apple/PlumCraftFFI` stopped with "While building for macOS, no library for this platform was found" in `PlumCraftFFI.xcframework`, every time. `swift build --build-tests` built; `swift test --build-system native` built and passed; `swift test --arch arm64` passed, and `--arch x86_64` and both together built. Ruled out: the bundle (macos-arm64 alone and macos-arm64_x86_64 failed alike) and arm64e (asked for, it fails differently, at the link). So `swift test` with no `--arch` asks Swift Build for a destination no local binary target's library matches.
+
+**What the AI did:** `build-xcframework.sh`'s header names the command, `swift test --arch "$(uname -m)"`, and why. Not reported upstream.
+
+### 2026-12-03 — A mask edit's sidecar says what it was painted on (Claude Opus 5.5)
+
+**What the maintainer asked for:** fixing the application's bug where an "edit an intermediate" node dropped every mask edit (its own list's entry; "fix B17" in the maintainer's decision on that node: "Keep it for patching steps: fix B17, rename its mask input to edit, its help points to Paint Mask for masks").
+
+**What the AI did:** `mask_cmds::Step.label` from the run's editor data and `store(…, call)`: the sidecar's `call` is that label when the node sends one, else the node's id. The node's check, unchanged, now passes for an edit painted on its step and still refuses one painted on another. Chosen over accepting any sidecar the core writes, which would have dropped that guard. ~15 LOC and a unit test.
+
+**Slip:** the first commit left this entry out (the script that wrote the records stopped at AI.md); added in a second commit.
+
+**Checked:** editor-core and ffi mask tests; clippy and fmt clean. In the application's Mac app (a scripted copy, built from this branch): the node's editor data said `grad(0)`, a stroke's sidecar said `call: "grad(0)"`, and rendered headless the edit changed 5,058 of 186,000 pixels of the step.
+
+### 2026-12-03 — The mask brush paints a grey level (Claude Opus 5.5)
+
+**What the maintainer asked for:** round 5, decision 3: "One brush painting a grey g (0-1): m moves towards g; white adds, black erases; X swaps; keys 1-9 set 0.1-0.9", then "finish round 5".
+
+**What the AI did:** `Brush.level` in `plumcraft_proto::masks` and the Swift port (`MaskBrush.level`), the Mask tool's formula `base + v·(level − base)` (at level 1, `1.0 - base` as before, so old edits replay bit for bit), `mask.stroke`'s `level`, a 12th shared vector, the editor's Level slider and its `x` and `0`-`9` keys; docs in `control-protocol.md` and `shell-interface.md`. ~45 LOC and the fixture.
+
+**Investigated:** `swift test` failed in its own build step ("no library for this platform" in the FFI bundle) while `swift build --build-tests` succeeded; the tests ran with `swift test --skip-build`. Not pursued. A posted mouse drag didn't paint (background apps drop posted mouse events), and the person check's `core-drag` can't find the canvas by its identifier, so the level reaching the core was checked with `mask.stroke` instead.
+
+**Checked:** proto, editor-core, ffi and array tests, 547 of 548 (the isolation guard); the 11 existing shared vectors byte-identical after regenerating; the Swift port's fixture test (12 cases bit for bit); on a scripted copy, keys `3` and `x` by real key events, and a level-0.3 stroke over a mask of 1 giving alpha 77.
+
+### 2026-12-03 — Paint Mask's Feather and Invert; the mask editor's View (Claude Opus 5.5)
+
+**What the maintainer asked for:** the first slice of their mask decisions, "Paint Mask with feather and invert, and the editor's display", keeping the alpha display ("Alpha, as built") with "mask-only and picture-only views on one key"; then "go".
+
+**What the AI did:** `array.paint_mask`'s `feather` and `invert` inputs and `finish` (a separable Gaussian with clamped edges, ~60 lines in `paint.rs`; the filters' `gauss_image` zeroes a frame at the edges, which would darken a mask that reaches the border) and a unit test. The editor's `MaskView` (Alpha, Mask, Picture) in place of Show Mask, with `\` cycling it; the editor's keys moved to a local key monitor for its window; editor windows 660 points wide. Docs: `shell-interface.md` (the ports, the view, and `base`, stale since the 0.5 start). ~150 LOC.
+
+**Slips:** the first key handler (on the canvas view, then the canvas made first responder when shown) never saw the key: SwiftUI moves the focus, and the person check's `core-key` step sends events with `NSApp.sendEvent`, which skips local monitors; real key events posted to the process (`CGEvent.postToPid`) showed the monitor working. The first headless check of Feather and Invert gave two identical masks: the application's `cargo-plumcraft` doesn't redirect PlumCraft crates pinned by git, so its CLI was the pinned PlumCraft (recorded in that application's bug list). An earlier `node.set` call had the wrong shape.
+
+**Checked:** array, ffi, coordinator and editor-core tests, 500 of 501 (the one is the isolation guard that needs the harness's run folder); clippy and fmt clean. On a scripted copy of the application's Mac app: Alpha → Mask → Picture → Alpha by `\`, captured window by window; the controls fitting at 660 points. Headless, the sky mask with Feather 8 and Invert: the means of the two masks sum to 1.000, the edge goes from no grey pixels to 25,778, and the sky's corner at the border goes from 1 to 0.
+
+### 2026-12-02 — The mask editor draws the mask as alpha; Paint Mask starts at 0.5 (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Very hard to see the mask as a pale blue overlay on a full intensity largely blue image. How about painting the alpha layer, defaulting to a 50% intensity. This should show the image becoming more or less visible as the alpha layer changes." Asked whether 50% meant the display of unmasked areas or a new mask's value, they chose "Both", then "set unmasked to 0%, not 50%".
+
+**What the AI did:** the Apple shells' mask editor (`MaskEditor.swift`) draws the picture × (`Unmasked` + (1 − `Unmasked`) × mask) over black, with an `Unmasked` slider (default 0) in place of the blue tint; `array.paint_mask` starts at `MASK_START` = 0.5 with no mask wired in and always sends the editor that start as its `base`, so the Swift and core canvases start there with no change of their own, and the other node using the mask editor (an application's "edit an intermediate", which sends no base) is untouched. Docs: `shell-interface.md`, the node's help. Test `an_unwired_paint_mask_gives_its_editor_a_half_start`; ~70 LOC with the test.
+
+**Slips:** the first check of the unwired case, in the application's demo graph, showed "Run the graph…" after a run; the AI took an hour of probes to find that the run had not finished (a slow watercolour node downstream of a mask now 0.5 everywhere), with temporary debug prints in the engine and session, removed. One probe script forgot to authenticate; one shell line was refused for an unguarded `rm -rf $D/run`. The finding is recorded as a bug: the editor's picture waits for the whole run.
+
+**Checked:** array, ffi, editor-core, session and engine tests, 761 passed; clippy and fmt clean. On a scripted copy of the application's Mac app, the Mask window captured alone: the wired sky mask at Unmasked 0.5 (the sky at full, the rest at half), the unwired start at Unmasked 0 (the picture at half), and an erase stroke darkening its band.
+
+### 2026-12-02 — B194, finished: an open editor comes forward; a double-click opens nothing over it (Claude Opus 5.5)
+
+**What the maintainer reported:** after the first B194 fix, "'edit mask' just brings up a view of the mask data", with a screenshot of the value viewer; then "One click does nothing. Two clicks opens the value viewer." They had the AI relaunch their own app with a control port ("Go with control") and asked for the fix ("Fix").
+
+**What was found:** the first fix was right but only half the story. With the control port, a tap on the line sent `node.editor` and the core answered `open: true`, yet the Mask window stayed behind the graph's: the Mac shell's `CoreWindows.follow` opens windows it doesn't have and never raises one it has. A double tap sent `view.popout`, whose window landed almost exactly over the editor.
+
+**What the AI did:** `Views.editors_raised` and `Windows.editors_raised` (`editorsRaised` in JSON), bumped by `node.editor` on an open editor and dropped when it closes; the Mac shell raises the editor's window when its count rises (`Popouts.swift`, a shared `put`); `double_tap` sends nothing on a footer line that does something. The test above (~25 lines, the B194 test's setup made a helper); `shell1.json` regenerated. ~60 LOC of Rust and Swift.
+
+**Slips:** the first B194 entry said the line was fixed after a check that only ever sent one tap to a closed editor, in a fresh scripted copy; the maintainer's app had the editor open already. The AI also first told the maintainer the window was the editor (it was, behind) and then that a double-click was to blame, before the control port showed a single click doing nothing visible.
+
+**Checked:** editor-core and session tests, 501 passed; clippy and fmt clean.
+
+### 2026-12-02 — B194: the footer's "Edit Mask…" line opens the mask editor (Claude Opus 5.5)
+
+**What the maintainer asked for:** in an application built on the Mac shell, "edit intermediate mask still doesn't have a edit widget", then a screenshot of what clicking the blue "Edit Mask…" did (a text window naming the node's `edits`, "no edits"), then "fix it now".
+
+**What the AI did (~25 LOC, one test):** found the cause by reading the gesture path: `FooterTap::of` mapped every footer line but Save and Share to `Watch`, so the editor's line watched the node and opened its first output's value window. Added `FooterTap::Editor` and its gesture (select, then `node.editor`, as B173's caption and menu do), and `part: "editor"` for `geometry.locate` (documented in `docs/control-protocol.md`). New test `the_footer_edit_mask_line_opens_the_editor`, which failed first with `selection.set`, `run.watch`.
+
+**Checked:** fmt; clippy (`--all-targets --all-features -D warnings`); `cargo nextest run --workspace` 1825 of 1830 passed: the five failures are commonkit's two run-folder tests (pass with the CI environment) and three that fail the same way on the base (`reload_offers_a_manifest_installed_while_running`, `wordcraft_lists_and_runs_its_nodes`, `hidden_params_match_the_baseline`); Python 373 passed, 1 failed (the same commonkit run-folder test), ruff clean. Launched: the application for the Mac built against this branch, as a scripted copy on a run "edit an intermediate" node; `geometry.locate part: editor` found the line the shell measured, a tap there sent `selection.set`, `node.editor`, and the app's windows were the graph's and "Mask".
+
+**Slip:** to show the Mask window, the AI captured its screen region; another application's window was on top there, so the picture showed that instead. It was deleted unviewed beyond the one look, and the window's title (from System Events) is the evidence kept.
+
+### 2026-12-02 — One node per name across engines: `NodeDef.shadowed_by` (Claude Opus 5.5)
+
+**What the maintainer asked for:** for an application that runs its own engine and offers PlumCraft's array engine beside it, where Load Image showed twice in the palette: "How about masking nodes that are already named in an existing engine?", then "Go."
+
+**Measured first:** the array engine's 68 kinds against the application engine's catalogue, by display name and by ports (each input's and output's name and type): 42 same name and same ports, 6 same name and other ports (Stack, Stretch, Apply Curve, Simplex Noise, Draw Shapes, Draw Text; in several the array one has more settings), 20 with names of their own. Hiding by name alone would have hidden those six, so the rule compares ports too. A probe of the running application showed its palette already listed the array engine's kinds through the not-started list (`starts`), so the rule covers that list as well as the merge.
+
+**What the AI did (~60 LOC, three tests):**
+- `plumcraft_proto::catalogue`: `NodeDef.shadowed_by` (absent unless set, so single-engine catalogues are unchanged; schema regenerated) and `same_ports`.
+- `coordinator/src/merge.rs`: a later engine's kind with an earlier engine's display name and ports is shadowed by it; one with the name and other ports is named for its engine, "Stretch (Array)".
+- `editor-core/src/palette.rs`: `offered` leaves shadowed kinds out (the palette, a dropped wire's palette and Node › Add follow); `with_starts` applies the same rule to kinds of engines not started.
+- `docs/interface.md` 7.3 documents the field. Tests: `a_later_engines_twin_is_shadowed_and_a_same_named_node_with_other_ports_is_named_for_its_engine` (both engine orders), `one_engine_shadows_nothing`, `a_shadowed_kind_is_not_offered`, `starts_that_twin_the_catalogue_are_not_offered_twice`.
+
+**Defects caught on the way:** the first merge test merged an already-merged catalogue with an empty one and proved nothing about order; replaced by the same two engines in the other order. Clippy refused two test catalogues built by assigning after `Default`.
+
+**Checked:** fmt; clippy (`--all-targets --all-features -D warnings`); workspace tests 1830 of 1833 (the three that fail the same way on the base); Python 373 passed (+ the commonkit run-folder test that needs CI's environment), ruff clean.
+
+### 2026-11-29 — A promoted input's help line and range from the core's menus, decision 3A (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
+
+**What the maintainer decided.** On a card about a form, on a website built on an engine pack, that shows a graph's promoted inputs with their own help line and narrower range: "Decisions: 1A; 2A; 3A; 4A; go 1-3", 3A being "Add core menu items for the help line and the range (small; the shells show the core's menus)". The controller added: no shell code (a shell-side user action is a defect), prefer the core's existing one-line name editor, and a launch on the Mac before any claim.
+
+**What the AI did (~200 LOC of Rust and ~190 of tests; fixtures, schema and docs apart).**
+
+- `crates/editor-core/src/naming.rs` (~130 + ~190 tests): `NameTarget::Promoted` gains an optional `field` (`doc`, `min`, `max`); opening it fills the field with the parameter's own value and the hint with the port's own; committing parses a bound (finite numbers only), checks it against the other bound, and runs `group.editPromoted` with `doc`, `min` or `max` (the graph checks the inner port's range); empty goes back to the port's own. Seven unit tests: the menu's items and their states, a text port's disabled range items with why, setting and clearing the help line with undo, the range's refusals and clearing, bad targets, the parameters submenu, and the saved graph.
+- `crates/editor-core/src/menu.rs` (~70): one function builds a promoted parameter's items (Rename Parameter…, Help Line…, Minimum…, Maximum…, then the three resets), used by the row's menu and, as a submenu per parameter, by Parameters of <group>, which before had only Rename <label>….
+- A new conformance case (the core's own document here; the Mac's port can run it), the FR5 case and scene test updated for the new items, `shell1.json` regenerated, `docs/shell-interface.md` and `docs/control-protocol.md`.
+
+**Launched.** The Mac app built (Release, ad hoc) and run as the scripted copy on scratch state; a group of two text nodes with two promoted inputs set up over the control port; the items picked in the app's own context menu (`context-pick`, through `ContextMenu` and the menu bar's dispatch); the core's name field seen over the group's band with the port's help line as its placeholder; "two", "-1" and a maximum below the minimum refused with the field left open; the graph saved by command to a scratch path, its promoted entry `{"label": "times", "doc": "How often the words repeat", "min": 2.0, "max": 10.0}`. The Library and home folders were the same before and after. Not done as a person would: the text was committed with `name.set` (what the field's Return sends) because no script step types into the name field, so the refusal's note under the field was not seen.
+
+**Defects found, and how.** The help line's field, 360 points wide, ran past a narrow group's face: seen in the launch's first picture and clamped to the face. The first conformance expectation used `$contains` on a string, which the runner reads as list containment: caught by the suite.
+
+**Sent back by the controller's review.** The first launch's pictures showed the group's own name through the Help Line… field's hint ("Group Words" legible behind it). The AI saw it, called it the existing look because Rename… "looks the same", and left it; the controller looked at the picture and sent it back: Rename… opens with the name itself in the field, so it hides the overlap, while the new items open with a hint or other text. Cause: the Mac's rounded-bezel text field is partly clear. Fix in the Mac shell (`NameField+AppKit.swift`, ~12 LOC): an opaque text background, and the hint drawn with tail truncation, since the first picture also cut it mid-glyph. The iPad field (a rounded-rect `UITextField`, drawn opaque by UIKit) and the Windows `TextBox` (focused while open) were read, not changed and not launched. Relaunched on scratch state: the field covers the band for Help Line…, Minimum… and Rename…, the hint ends in "…" (pictures `12-`, `13-`, `16-group-rename-field.png`, looked at). The controller also asked that a whole-number port refuse a fractional bound: `Graph::edit_promoted` now refuses it (so egui's group form, which sends the same command, does too), with a graph test and a name-editor test; a file that already holds such a bound loads unchanged, the bound kept, as a file is never refused for it.
+
+**Ruled out.** Two editor-core lib tests that need engine programs built (`engines::…exits_at_once…`, `menu::…cant_start…`) failed in a plain `cargo test` on the cleaned target and passed in the tier-1 run; `engine_kittest::reload_offers_a_manifest_installed_while_running` fails on this Mac before and after (known).
+
+### 2026-11-29 — Windows: hover help compiled and launched, the installer trimmed, the command line added, B191 to B193 (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
+
+**What the maintainer said.** "8A" (leave the Windows App SDK's unused AI and ML parts out of the installer, then re-run the kit tests and conformance on the Windows test VM), "9A" (add the `plumcraft` command line to the installer), "11A" (compile, launch and check the hover-help C# now). Standing: "Only build egui for the Linux version. Windows is C# only." The controller asked that B191 to B193 be fixed here if they proved small.
+
+**Two attempts before this one stopped.** Two earlier agents stopped without building because the Windows test VM was off: the Linux test host that runs it ran out of memory on 2026-11-28 and its kernel ended the VM's process. The controller restarted it on the maintainer's word; the maintainer signed in on its desktop part way through this run, which the launch steps needed.
+
+**What the AI did (~40 LOC changed).**
+
+- `PlumCraft.App.csproj` (~10): the Windows App SDK's component packages in place of the `Microsoft.WindowsAppSDK` metapackage, without AI, ML and Search (Search requires AI). Chosen over deleting files in the packaging script, so restore and build prove nothing needs them.
+- `packaging/windows-plummer.sh` (~15): builds `plumcraft` (apps/plumcraft-cli, checked to have no egui, winit or wgpu in its Windows tree) and copies `plumcraft.exe` beside `Plummer.exe` with the same x86-64 check; the header says to build from a git clone with symbolic links. The CLI half was written by an earlier agent and reviewed here.
+- B192 (2): the shell's `app.build` values "n5-slice3" and "spike" removed, as the Mac app sends none. B193: no code change; the stamp needed git. B191 (~10): the person check's step reads the Engine menu's item for the hosting, and its status helper finds the status line's engine cell.
+
+**Defects found, and how.**
+
+- **The first guest build failed:** the clone was made without symbolic links, so the engines' linked `digest.rs` was a text file and `cargo build` stopped with three errors. Re-cloned with `core.symlinks=true`. The installer of the day before had been built from a tarball for this reason, which is also why its About said "unknown" (B193).
+- **The first B191 fix still required the status line's text**, which the app had hidden (`statusLine.visible` false in its status file); seen in the status file before the person check ran, and the step was changed to pass on the Engine menu alone.
+- **In the agent's own checks:** the scratch conformance script ran both halves as one (`read edit`), giving 52 cases; the edit half was run again alone. The scratch hover check first picked a palette row named Text that was not the Text node, and first hovered the title past its short text; both were the script's, fixed and re-run.
+- The B189 C# written without a compiler (ad8c304) compiled with no error.
+
+**Checked (agent, on the x64 Windows test VM).** Kit tests 70 of 70 (69 plus B189's new one). The installer built from commit 92d6804 in a clean clone: setup 76,081,182 bytes, zip 114,364,031 bytes; 63 files (56.6 MB) fewer than the day before, `plumcraft.exe` added. Silent per-user install into a scratch folder, then the installed app on the signed-in desktop: `app.about` gives `Built 2026-11-29 18:13 UTC · shell 92d6804` and no Build part; text, array and audio hosted as processes from the installed folder; conformance read half 52 of 52, edit half 34 of 35 (B176's run-timing case; the baseline was 33 of 35); the person check 17 of 17; the scratch hover check 9 of 9 with screenshots. `plumcraft.exe nodes --process` from the installed folder listed the text engine's nodes from a process it started. Silent uninstall removed the folder, the uninstall entry and the `.plum` keys. **Not done:** the Linux gate; About's window looked at (its words were read through the control port); signing; ARM64.
+
+### 2026-11-29 — B188: `register` follows the engine-folder variable; sixteen decisions recorded (Claude Fable 5.2)
+
+**What the maintainer said.** "Give me the decision checklist document", then to its sixteen cards: `Decisions: 1A; 2A "Eliminate pottrace references and nodes. Audit existing graphs."; 3 "Investigate what it should do and do that."; 4A; 5A; 6A; 7C; 8A; 9A; 10A; 11A; 12C; 14A; 15A; 16A` (note 24 section 26). "15A" files B188 as an issue and approves its fix.
+
+**What the AI did.** The fix (~20 LOC and two tests, ~30 LOC): both SDKs' `register` and `unregister` take `--folder`, else `$PLUMCRAFT_ENGINE_FOLDER`, else the person's own folder. The ledgers: B191 to B193 (Windows, found by an agent the day before, not confirmed), a second sighting on B132, the maintainer's "Hover works." on B189, and the decisions. B184 closed on the maintainer's "b184 checked": the one step a scripted launch could not do, a person dismissing the Mac's Share picker.
+
+**Defects in AI work.** B188 itself began as the controller's error: it briefed an agent to set the variable and run `register`, which wrote into the maintainer's real engine folder. The bug report named the Python SDK only; the Rust SDK had the same fault and was found while fixing. On the checklist, the controller's summary of the open flake did not notice that B132 already recorded the same test in another mode; the new sighting went on B132, not a new entry.
+
+**Checked.** Python `tests/test_register.py` 13 passed; Rust `register` tests 6 passed; lints as the gate runs them. Nothing was launched: no editor code changed.
+
+### 2026-11-28 — B189: hover help everywhere it makes sense (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
+
+**What the maintainer said.** "The hover text only ops over the field name (used to happen over value)" (B189), "COntinue the audit to ensure help is available everywhere it makes sense.", and to the five cards of note 24 section 25: `Decisions: 1A; 2B; 3A; 4A; 5C`. This change is 1A (all ten display gaps on one branch) and 2B (on the iPad: inline help on every inspector row, tooltips for pointer and Pencil hover, and an info button on each node opening its description and its rows' help).
+
+**What the AI did.** One hover rule, written into `docs/shell-interface.md` (8.10, 12.25): a row's `hover` covers its pin, caption and value; `Widget.hover` is read by no shell; empty help is no tooltip. Core (~350 LOC with tests): palette items carry `description` and `hover` (egui's palette uses them); an inherited row keeps its port's help; blank help is skipped; Save Result… gets `hover`; new `node.help` (Node Help…, in the node's menu and Node ›), `help.get`, `view.windows.help`, and the face part `info` whose tap is `node.help`; egui shows Node Help… in a window; a conformance case gated on a new `info` capability. Swift kit (~355 LOC): `FaceTips`, the part of a face under the pointer from the shell's own layout, so the core's hit test (and a drag on a caption) is unchanged; the info button in `FaceLayout`, drawn only on iOS; `NodeHelpModel`. Mac (~180 LOC): help on every part of every control in the parameters popover (the reported bug), tooltips from `FaceTips`, the palette, View As, a Node Help popover, and person steps to read tooltips in a launch. iPad (~250 LOC): the info button's popover, help under every inspector row, `UIToolTipInteraction` on the canvas and palette, a UI test. Windows (~260 LOC, written, not compiled): the inspector's controls, `FaceTips`, the palette, a Node Help window, models and a models test. Tests that fail without the change: `rows_keep_their_ports_help_and_node_help_says_it_all`, `palette_items_carry_the_kinds_description`, the Swift `hoverTipsFollowTheFaceAndTheCaptionStillMovesTheNode`, the conformance case "the info button opens the node's help", the iPad UI test `testTheInfoButtonAndEveryRowsHelp`.
+
+**Choices the maintainer did not make.** A new command (`node.help`) rather than the parameters inspector for the info button, so it shows help rather than controls; the button left of ⋮, the header widened by it, not on collapsed groups, not drawn where there is hover; `Widget.hover` kept but unread; the caption's tooltip found by the shell, not by changing the core's hit test.
+
+**Defects and wrong turns.** The first conformance case required the tap on `info` for every driver; the Swift tests run against an app that measures its own faces (no info button on the Mac) would fail, so the tap steps became `only: "info"`. The first Swift test run failed because the xcframework predated the new part. `UIToolTipInteraction(delegate:)` does not exist; the iPad build caught it. The iPad test's point helper did not read single points; fixed in the test. The launch checker first flagged AppKit's private subviews as missing tooltips and picked the wrong window for a picture; both were the checker's errors. The kittest that pins palette items' exact fields needed the new fields.
+
+**Verification.** Tier 1 on the Mac: 1,024 run, 1,023 passed, the known `engine_kittest::reload_offers_a_manifest_installed_while_running` failing. Swift package: every suite passed, the conformance cases through the kit and the control port included. Mac launch (the scripted copy, `claude-debug/b189/mac-launch.sh`): 21 checks passed; tooltips read in the app and the canvas's also through accessibility; no system tooltip window was captured (the pointer itself was never moved), and accessibility could not reach the popover of a never-activated app, so the popover's evidence is the controls' `toolTip` read in process. iPad simulator: the UI test passed; pointer and Pencil hover could not be driven there. Not done: the Windows build, the Linux gate, a person's real hover.
+
+### 2026-11-28 — Help text for every port of the text and audio engines (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
+
+**What the maintainer said.** "COntinue the audit to ensure help is available everywhere it makes sense.", and for these two engines "4A": "Write them now, with a test like the array engine's that fails when a port has none" (note 24 section 25, which this change also records with the audit's ten display gaps).
+
+**What the AI did.** Wrote a description for every node and a one-sentence tooltip for every input, parameter and output of the text engine (Rust, and its Python twin with the same words) and the audio engine, read from each node's code; for SoundCraft's effects, a table of what each of their ~220 parameters does, written from the plugins' parameter tables and doc comments, with its unit (the registry gives names and units only). Gave the SDK's building blocks (Vary, sequences, files) output tooltips in both SDKs, rewrote the array engine's 33 two-word tips, and gave the craft packs' core-made ports (document in and out, the answer, the open sockets, manifest outputs) help. Added `plumcraft_engine::help::gaps` (no description, no tooltip, a tooltip repeating the port's name or label or under three words, an undeclared family), `Engine::with_family` and the Python SDK's `families`, `with_family` and output `Port(...)` annotations, and declared the `text`, `audio` and `array` families. Tests: `every_node_and_port_has_help` in the text, audio and array engines, `the_python_twin_has_the_same_help` (the Rust words against the Python golden), `fx::tests::every_parameter_has_a_meaning_with_its_unit`, `help::tests` and a Python declare test. Goldens remade: `python/tests/golden/text_schema.json` and `python/tests/golden/new_engine/all/tests/golden/schema.json`. Measured: ~380 LOC audio, ~185 text, ~175 engine SDK (110 the check), ~65 array, ~40 craft, ~235 Python SDK and twin, ~125 tests, ~40 ledger lines.
+
+**Gaps the check found, before and after.** Text 149 to 0, audio 405 to 0, array 126 to 0; each count includes the 25 of the shared building blocks, and the array's 68 were its undeclared family. Core's Convert node had none. Not fixed: the craft packs' widgets take their help from each app's own text at build time, which needs the apps running to count, and 117 of the 297 curated craft nodes have no description of their own.
+
+**Defects and corrections.** The check first lived in `plumcraft-conform`, which needed new dev-dependencies and so a lockfile change and remade acknowledgements in a crate other agents are changing; it moved to the engine SDK before anything was committed. The check's own unit test was wrong at first (a bare "dB" tooltip on a port named `db` is caught as repeating the name, not as too short), found by running it. The tooltips were not seen in an app: this is catalogue text, checked by tests only.
+
+**Verification.** Tier 1 on the Mac: 1,780 run, 1,777 passed, the three known failures (`pack_wordcraft`, `params_coverage hidden_params_match_the_baseline`, `engine_kittest::reload_offers_a_manifest_installed_while_running`); Python 375 tests, 373 passed, 2 skipped; fmt, clippy on the touched crates and ruff clean. Not run: the Linux gate.
+### 2026-11-28 — A Windows installer for the native shell (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
+
+**What the maintainer said.** Asked earlier what the Windows installer should be: "You have already built installers on Windows. Follow that process." The controller read "that process" too literally and first built the egui editor's installer (`packaging/windows.sh` and `plumcraft.iss`); the maintainer corrected it: "Windows is support to run the c# editor". Then, while this was being built: "Note: Only build egui for the Linux version. Windows is C# only."
+
+**What the AI did (~290 LOC of new packaging, ~10 of project and C# changes, ~45 of docs).** The same process as the egui installer (a script under Git for Windows' bash on Windows, Inno Setup 6, per user by default, a zip beside the setup program, third-party licences carried), for the native app:
+
+- `packaging/windows-plummer.sh` (~120): builds the core DLL and the text, array, audio and craft engine programs (release, no debug info), publishes the WinUI app Release and self-contained for `win-x64` with the workspace version, lays out one `Plummer` folder with the DLL and the engines beside `Plummer.exe` (where the core looks for them: beside the program that loaded it), checks that those programs are x86-64 and that `Plummer.exe` carries the version, writes `licences\`, then makes the zip and the installer.
+- `packaging/plummer.iss` (~75): its own AppId, so it and the egui installer can sit side by side; Start menu entry (skipped with `/NOICONS`), optional desktop icon, `.plum` registered per user for Plummer (the app opens each file named on its command line in a window).
+- `packaging/nuget_notices.py` (~90): the NuGet packages whose files are in the published folder (the .NET runtime pack, the Windows App SDK's parts, Win2D, WebView2, the Windows SDK projection and others, 14 in all), each with the licence and notice files its package carries, appended to `THIRD-PARTY.txt` after the Rust crates' list.
+- The app project: `Plummer.exe` gets an icon (`ApplicationIcon`, the Mac app's plums; it had none), and the audio and craft engine programs are copied beside it like text and array.
+- Docs: `packaging/README.md`, `native/windows/README.md`, STATUS, and notes under B180 and B185.
+
+**Defects found, and how.**
+
+- **C# that had never been compiled.** B180's Windows half (written on a Mac with no .NET) did not build: `Border` in `Editors.cs` was ambiguous between the XAML control and the model's record (CS0104), caught by the first `dotnet build` on the x64 Windows test VM; fixed by naming the XAML one. B185's Windows half compiled as written. No other error.
+- **The uninstaller left an empty `.plum` key.** Caught by the silent install and uninstall check, which read the registry before and after: Inno Setup removes registry entries in reverse order, so `.plum` was looked at before its `OpenWithProgids` subkey was gone. The two entries were swapped, the installer rebuilt and checked again; the left-over empty key from the first run was removed by hand.
+- **In the agent's own checks:** the first conformance run pointed at the runner's DLL in the wrong folder (it is under `bin\x64`), and the first kit-test run set `PLUMCRAFT_ENGINE_FOLDER`, which overrode the tests' own folder and failed four of them on the probe manifest; both reruns are the results below.
+
+**Verification (agent, on the x64 Windows test VM, with the maintainer's desktop session signed in).** The kit's tests 69 of 69. The zip unpacked: 543 files, 330.5 MB, `Plummer.exe` (file version 0.8.1.0), `plumcraft_ffi.dll` and the four engines all x86-64. A silent per-user install into a scratch folder wrote the uninstall entry and the `.plum` keys under the user's classes and no shortcuts; the silent uninstall removed the folder and all of them. The installed app, launched on the desktop on scratch roots: About over its control port says Plummer 0.8.1; text, array and audio hosted as processes ran from the installed folder; the conformance suite's read half 51 of 51, its edit half 33 of 35 (the two failures are B176's, as on 0.8.0; the B185 case passed); the person check 13 of 14 steps, the failure its separate-process step, which reads an "engine:" status text the status line no longer shows (the engine itself connected, as above). **Not done:** the B180 checkbox flyout (no public engine has such a port) and B185's review as a person sees it; opening a `.plum` by double-click; signing; an ARM64 build.
+
+**A difference between the commit and the built installer.** The checked installer was compiled with `AppPublisherURL` and `AppSupportURL` lines (the repository's address, as `plumcraft.iss` has); they were dropped from `plummer.iss` before the commit because the pre-commit check for private strings matches the account name in that address. The installer in `dist/` still carries them; the next build will not.
+
+**Then the egui packaging went (a second commit).** Asked whether to remove the egui Windows and Mac packaging scripts, the maintainer answered "2 yes". Removed: `packaging/windows.sh`, `plumcraft.iss`, `macos.sh`, and what only they used, `Info.plist.in` and `assets/app-icon/PlumCraft.icns` (~300 lines and a binary). `release.sh` (~20 lines changed) builds no egui image on a Mac and says the Mac's release is `native/apple/release.sh` (it refuses to run there without `--linux-host` or `--windows-host`); `--linux-host` is unchanged; `--windows-host`/`--windows-jump` keep their send-a-tree, build, fetch shape and now run `windows-plummer.sh` (with the user's PATH read from the registry, as a per-user .NET SDK needs) and fetch the two Plummer files. `common.sh` lost its Windows `.exe` handling; `packaging/README.md`, `docs/guide.md`, the root README, `plums/CREDITS.md` and the changelog say the egui editor is built for Linux only. Checked with `bash -n` and shellcheck (the same six info notes as before, none new); `release.sh` was not run for a release: one invocation by the agent stopped at its first guard (a dirty tree) before doing anything. Not checked: the Windows half of `release.sh` end to end.
+
+**Open for the maintainer.** The Windows App SDK's terms ask that distributors and end users agree to terms protecting it; the installer shows no licence page. The folder carries the Windows App SDK's AI and ML parts (about 45 MB: ONNX Runtime, DirectML) that the app does not use, through the `Microsoft.WindowsAppSDK` metapackage.
+### 2026-11-28 — FR9: a node that shares a value (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
+
+**What the maintainer said.** The request: "feat: add a node for \"Share file\"". To four questions (when it shares, what it takes, where it lives, what it does with no share sheet): "1 yes, 2 any value, core node, warning on \"share result\" for unsupported". On the format: "FR9 - same format as \"Save ...\" node." The go-ahead: "build 9".
+
+**What the AI did.** On `feat/239-share-node` from the dev branch: a core node kind, `core.share`, named Share Result (the sibling of Save Result…, and the maintainer's own words for the warning; "Share file" read as the request, not the name), built as Convert is: `plumcraft_proto::share` defines it, every catalogue holds it, its input's type `SHARE` takes any wire, and the session leaves it out of every run with its wire (a target naming it runs what feeds it). `plumcraft_session::share` gives its formats (Save Result's for the value wired in, `save_cmds::formats_in`) and the one chosen (a hostile or stale `format` is the default). The core command `node.share` has the engine write the value by `run.save` into a folder of its own under the cache and, invoked, raises the `share` ask with `node` and `files` once the save is done (the document's save pump); a cancel or a failed save removes the file. The scene gives the node a `share` footer line (`label`, `hover`, `faded`: only fields other footer kinds have, so the Windows decoder needs no change), its format row the formats as choices, and, with no share sheet, a warning line; the gesture and the node menu reach `node.share`. egui draws the line disabled and the warning; the Mac and iPad draw the line, anchor the picker and the sheet on it, share every file of a list, and report where they anchored. A conformance case (on the core document, the C ABI and the apps), core and session tests, a kittest, an iPad UI test. Docs: `docs/interface.md` (the node), `docs/shell-interface.md` (the footer kind, the ask's fields, `node.share`, `geometry.locate`'s `share`), AGENTS.md rule 3. About 1,070 lines added, 70 removed (tests and fixtures included).
+
+**Verification.** On the Mac: fmt and clippy clean; tier 1, 1,777 of 1,780, the three known failures. Mac conformance (release build, scripted copy) 97 of 97 including the new case; the scripted copy launched as the Finder does, a person's tap on the line (`tap:share=…`): the picker opened by the node's line with a `.jpg` (format chosen on the face's row) and a `.txt` holding the text, and after `share-close` no ask, no file, no folder (28 checks, `claude-debug/fr9/mac-launch-2.log`). iPad simulator: the UI test's tap brought up the share sheet from the node's line with `Text.txt`, closed, and again; iPad conformance with the test engine 96 of 96. egui: kittest of the disabled button and the warning. Windows: not built (no C# changed).
+
+**Defects found and how.** A first scene field, `disabled: Option<String>`, would have failed the Windows shell's strict schema test (its `Footer` has no such field): found by reading `ModelsTests.cs` before building, changed to `faded` + `hover`. The Mac launch's first run reported two failures that were the harness's (it took a format id, `jpeg`, for the extension, `.jpg`).
+
+**Wrong turns.** The first rewrite of the conformance cases file went through a JSON pretty-printer and reformatted 20,000 lines; reverted and inserted in the file's own style. The face's row first read "value · SHARE" and "not run": the internal type and a state that never changes; both hidden.
+
 ### 2026-11-28 — Release 0.8.1 prepared (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer said.** The decision `5B`: bump to 0.8.1, merge the dev branch to `main`, tag, build from `main`; and, asked about the crates, "Publish crates (Recommended)".

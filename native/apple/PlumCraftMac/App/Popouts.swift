@@ -919,6 +919,8 @@ final class CoreWindows: NSObject, NSWindowDelegate, UndoActions {
     private(set) var reports: [String: ReportModel] = [:]
     private(set) var compare: CompareModel?
     private var closingFromCore = false
+    /// Each open editor's `editorsRaised` count as last seen: a rise brings its window forward.
+    private var raisedSeen: [String: UInt64] = [:]
 
     init(model: DocumentModel, pictures: Pictures) {
         self.model = model
@@ -928,6 +930,13 @@ final class CoreWindows: NSObject, NSWindowDelegate, UndoActions {
     func follow(_ w: Windows, over doc: NSWindow?) {
         let keys = CoreWindowKeys.of(w)
         for k in keys where windows[k] == nil { open(k, over: doc) }
+        // an editor asked for again while open (a click on Edit Mask… with its window behind):
+        // in front again (B194)
+        let raised = w.editorsRaised ?? [:]
+        for (node, n) in raised where n > (raisedSeen[node] ?? 0) {
+            if let win = windows["editor:\(node)"] { put(win, over: doc) }
+        }
+        raisedSeen = raised
         for (k, win) in windows where !keys.contains(k) {
             closingFromCore = true
             win.close()
@@ -957,6 +966,8 @@ final class CoreWindows: NSObject, NSWindowDelegate, UndoActions {
             content = key.hasPrefix("editor:") ? NSHostingView(rootView: AnyView(ValueEditorView(report: r, pictures: pictures))) : NSHostingView(rootView: AnyView(ReportView(report: r)))
             title = r.title
             if key == "params" { size = NSSize(width: 460, height: 420) }
+            // a value editor's two rows of controls (the mask editor's brush, view, sliders) fit
+            if key.hasPrefix("editor:") { size = NSSize(width: 660, height: 600) }
         }
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
         w.title = title
@@ -967,7 +978,11 @@ final class CoreWindows: NSObject, NSWindowDelegate, UndoActions {
         w.delegate = self
         w.center()
         windows[key] = w
-        // in front for the person at the app; else just above the document's window
+        put(w, over: doc)
+    }
+
+    /// In front for the person at the app; else just above the document's window.
+    private func put(_ w: NSWindow, over doc: NSWindow?) {
         if NSApp.isActive && !CoreHost.options.scratchState {
             w.makeKeyAndOrderFront(nil)
         } else if let doc, doc.isVisible {

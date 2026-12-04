@@ -312,7 +312,8 @@ public final class CanvasView: NSView, NSMenuItemValidation {
 
     public override func mouseMoved(with e: NSEvent) {
         if spaceHeld || panning { return }
-        let h = canvas.link.hit(graph(point(e)), slop: slop)
+        let g = graph(point(e))
+        let h = canvas.link.hit(g, slop: slop)
         canvas.hover(h.ok ? h : nil)
         // a right-angled route's corner or leg can be dragged (B155): the hand says so
         let onRoute = h.ok && h.kind == .wire && (h.part == 1 || h.part == 2)
@@ -320,19 +321,19 @@ public final class CanvasView: NSView, NSMenuItemValidation {
             routeCursor = onRoute
             (onRoute ? NSCursor.openHand : NSCursor.arrow).set()
         }
-        // a node's error, whole, as the tooltip (the face shows it cut to 180 characters)
-        var tip: String?
-        if h.ok, h.kind == .node || h.kind == .pin, let f = model.faces[h.node]?.item {
-            for case .error(let text, let full, _) in f.footer { tip = full.isEmpty ? text : full }
-            // else an input's own words, as Windows shows them on its pin (B164: what a wire into
-            // it takes from a list joined from several runs is said there)
-            if tip == nil {
-                let row: Int? = h.kind == .pin && h.part == 1 ? Int(h.pin)
-                    : h.kind == .node && h.part == HotHit.NodePart.row.rawValue && h.index >= 0 ? Int(h.index) : nil
-                if let row, row < f.inputs.count, let words = f.inputs[row].hover, !words.isEmpty { tip = words }
-            }
-        }
-        if toolTip != tip { toolTip = tip }
+        if toolTip != tip(at: g, hit: h) { toolTip = tip(at: g, hit: h) }
+    }
+
+    /// What a pointer resting at `g` (graph units) shows (B189, `FaceTips`): the part of the face
+    /// under it says what it is (a row's caption, value and pin the row's help, an output's pin
+    /// and label, the title what the node is, a footer line its own words); else, anywhere on a
+    /// face, the node's error whole (the face shows it cut to 180 characters).
+    public func tip(at g: Point, hit h: HotHit) -> String? {
+        guard h.ok, h.kind == .node || h.kind == .pin, let f = model.faces[h.node]?.item else { return nil }
+        if let L = canvas.faceLayout(nid: h.node),
+           let t = FaceTips.tip(f, L, at: CGPoint(x: g.x - f.pos.x, y: g.y - f.pos.y), hit: h) { return t }
+        for case .error(let text, let full, _) in f.footer { return full.isEmpty ? text : full }
+        return nil
     }
 
     // MARK: Context menus

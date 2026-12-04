@@ -19,7 +19,13 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             group: "Arrays",
             description: "An SVG (from VectorCraft, Array to SVG, Load Files or any engine) drawn as arrays, as Decode Image reads a PNG: rgb (H × W × 3, 0-1) flattened over the background, alpha, and rgba. Drawn at the SVG's own size unless width or height says otherwise; text is drawn with the system's fonts. The inverse of Array to SVG.",
             inputs: vec![
-                Port { name: "svg".into(), ty: core_types::SVG.into(), socket: Some(Socket::Socket), tooltip: Some("The SVG".into()), ..Default::default() },
+                Port {
+                    name: "svg".into(),
+                    ty: core_types::SVG.into(),
+                    socket: Some(Socket::Socket),
+                    tooltip: Some("The SVG drawing to draw as pixels".into()),
+                    ..Default::default()
+                },
                 int_in("width", 0, 0.0, 16384.0, "Pixels across; 0 keeps the SVG's own width, or follows height keeping the shape"),
                 int_in("height", 0, 0.0, 16384.0, "Pixels down; 0 keeps the SVG's own height, or follows width keeping the shape"),
                 enum_in(
@@ -42,7 +48,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             group: "Arrays",
             description: "A picture (RGB, RGBA or one channel, 0-1) as an SVG holding it as an embedded PNG, one SVG pixel a picture pixel, drawn without smoothing: for engines and apps that take SVG. Values are clipped to 0-1 and rounded to 8 bits. The inverse of Rasterize SVG.",
             inputs: vec![array_in("image", "The picture: RGB, RGBA, or one channel (grey)")],
-            outputs: vec![out("svg", core_types::SVG, "The SVG")],
+            outputs: vec![out("svg", core_types::SVG, "The picture as an SVG holding a PNG")],
             run: to_svg,
         }),
     ]

@@ -103,6 +103,8 @@ public static class Conformance
         "reports" => d.Reports || d.Has("reports"),
         // rows' widgets and header parts measured (N4 slice 2): reported by the suite, or by the app
         "rows" => d.Reports || d.Has("rows"),
+        // a face's info button (B189): in the suite's measurements, or drawn by the shell (the iPad's)
+        "info" => d.Reports || d.Has("info"),
         _ => d.Has(capability),
     };
 

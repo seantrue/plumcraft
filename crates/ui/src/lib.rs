@@ -1613,6 +1613,7 @@ impl EditorApp {
         self.form_window(&ctx);
         self.script_asks_window(&ctx);
         self.params_window(&ctx);
+        self.node_help_window(&ctx);
         self.value_editor_windows(&ctx);
         if self.doc.session.views.cache_report {
             for (id, p) in cache_view::report(&ctx, &self.doc.session.run, &self.tokens) {
@@ -1885,6 +1886,51 @@ impl EditorApp {
         };
         let actions = self.params.show(ctx, &cx, &node);
         self.run_all(actions);
+    }
+
+    /// Node Help… (`node.help`, B189): the core's `help.get`, a node's description and each
+    /// port's help, in a window of its own.
+    fn node_help_window(&mut self, ctx: &egui::Context) {
+        if self.doc.session.views.help.is_none() {
+            return;
+        }
+        let Ok(help) = plumcraft_editor_core::windows::help_json(&self.doc.session, &json!({})) else {
+            self.run("node.help", &json!({}));
+            return;
+        };
+        let text = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_owned();
+        let mut open = true;
+        egui::Window::new(format!("Help: {}", text(&help["title"]))).id(egui::Id::new("plumcraft-node-help")).open(&mut open).default_width(360.0).show(
+            ctx,
+            |ui| {
+                egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                    let about = &help["about"];
+                    ui.strong(text(&about["name"]));
+                    let description = text(&about["description"]);
+                    if !description.is_empty() {
+                        ui.label(description);
+                    }
+                    if let Some(f) = about["family"].as_str() {
+                        ui.weak(f);
+                    }
+                    for (side, title) in [("inputs", "Inputs"), ("outputs", "Outputs")] {
+                        let ports = help[side].as_array().cloned().unwrap_or_default();
+                        if ports.is_empty() {
+                            continue;
+                        }
+                        ui.separator();
+                        ui.strong(title);
+                        for p in &ports {
+                            ui.label(egui::RichText::new(text(&p["label"])).strong());
+                            ui.label(text(&p["help"]));
+                        }
+                    }
+                });
+            },
+        );
+        if !open {
+            self.run("node.help", &json!({}));
+        }
     }
 
     fn value_editor_windows(&mut self, ctx: &egui::Context) {

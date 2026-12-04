@@ -305,9 +305,10 @@ pub fn gesture<S: Shell>(s: &mut S, params: &Value) -> Value {
 
 /// A command that asks first, so it is invoked (as `ui.invoke` does) wherever it comes from: a
 /// gesture, `command.run`, a menu item run as it is. The result node's Save Result…
-/// (`run.save {ask: true}`) and a path row's Browse (`row.browse`, B133).
+/// (`run.save {ask: true}`), a Share Result's Share Result… (`node.share {ask: true}`, FR9) and a
+/// path row's Browse (`row.browse`, B133).
 pub fn asks_first(command: &str, p: &Value) -> bool {
-    (command == "run.save" && p.get("ask").and_then(Value::as_bool) == Some(true)) || command == "row.browse"
+    (matches!(command, "run.save" | "node.share") && p.get("ask").and_then(Value::as_bool) == Some(true)) || command == "row.browse"
 }
 
 /// A method this shell has nothing to answer with.
@@ -732,6 +733,11 @@ pub fn now<S: Shell>(s: &mut S, method: &str, params: &Value) -> Value {
                 }
                 ok(v)
             }
+            Err(e) => err(e),
+        },
+        // a node's help (B189, `node.help`): what it does and what each of its ports is for
+        "help.get" => match crate::windows::help_json(s.session(), params) {
+            Ok(v) => ok(v),
             Err(e) => err(e),
         },
         // the status bar's messages in full, for the Messages window (N4 slice 5)

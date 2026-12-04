@@ -214,6 +214,10 @@ public final class PalettePopover: NSObject, NSPopoverDelegate, NSSearchFieldDel
             ])
             cell.textField = title
             cell.setAccessibilityLabel(it.label)
+            // B189: what the kind does, the core's words (its description and id)
+            if let tip = it.hover ?? it.description, !tip.isEmpty {
+                for v in [cell, stack, title, detail] as [NSView] { v.toolTip = tip }
+            }
             return cell
         }
     }
@@ -228,6 +232,15 @@ public final class PalettePopover: NSObject, NSPopoverDelegate, NSSearchFieldDel
         let r = table.clickedRow
         guard r >= 0, r < rows.count, case .item(let i) = rows[r], palette.items.indices.contains(i) else { return }
         palette.choose(palette.items[i])
+    }
+
+    /// Each drawn kind row's label and tooltip (B189; scripts and the person check).
+    public var rowTips: [(label: String, tip: String?)] {
+        (0..<table.numberOfRows).compactMap { r in
+            guard rows.indices.contains(r), case .item(let i) = rows[r], palette.items.indices.contains(i),
+                  let v = table.view(atColumn: 0, row: r, makeIfNecessary: false) else { return nil }
+            return (palette.items[i].label, v.toolTip)
+        }
     }
 
     /// Choose the row labelled `label` (scripts).

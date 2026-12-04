@@ -2,7 +2,7 @@
 
 The native Windows shell, C# and WinUI 3, on the same editor core as the Apple apps, through the C ABI in `crates/ffi` (`crates/ffi/include/plumcraft.h`, `PLUM_ABI_VERSION` 1). Stage N5's spike (2026-11-21) is in `docs/research/24-native-shells.md` section 20 and `claude-debug/native-n5-spike.md`; its slices are in section 21 there.
 
-The maintainer, 2026-11-21: "Let's swap a windows implementation for the Kotlin implementation." The toolkit is "C#, WinUI 3". egui stays the Windows editor until this shell passes the conformance suite.
+The maintainer, 2026-11-21: "Let's swap a windows implementation for the Kotlin implementation." The toolkit is "C#, WinUI 3". egui stayed the Windows editor until this shell passed the conformance suite; since 2026-11-28 (the maintainer: "Only build egui for the Linux version. Windows is C# only.") Windows' release is Plummer alone.
 
 ## What is here
 
@@ -31,7 +31,7 @@ Nothing here implements a user action: the kit dispatches core commands by id (`
    cargo build -p plumcraft-ffi -p plumcraft-text -p plumcraft-array --release --target aarch64-pc-windows-msvc
    ```
 
-   This gives `target\aarch64-pc-windows-msvc\release\plumcraft_ffi.dll` (about 26 MB), which `Directory.Build.props` finds there (or pass `-p:PlumFfiDir=<folder>`), and the text and array engines' programs, which the app's build copies beside `Plummer.exe` so a person can host those engines as a separate process (B91; the audio engine is optional and not shipped).
+   This gives `target\aarch64-pc-windows-msvc\release\plumcraft_ffi.dll` (about 26 MB), which `Directory.Build.props` finds there (or pass `-p:PlumFfiDir=<folder>`), and the text and array engines' programs, which the app's build copies beside `Plummer.exe` so a person can host those engines as a separate process (B91). Add `-p plumcraft-audio -p plumcraft-craft` for the audio and craft engines' programs, which it copies too; the installer carries all four.
 
 2. The kit's tests, with the .NET 10 SDK alone (NuGet brings xUnit and the test SDK):
 
@@ -49,7 +49,7 @@ Nothing here implements a user action: the kit dispatches core commands by id (`
    dotnet build src\PlumCraft.ConformanceCli -c Release
    ```
 
-   NuGet brings the Windows App SDK 2.6.5 and Win2D 1.4.0. The app is unpackaged and carries the Windows App SDK with it (`WindowsPackageType None`, `WindowsAppSDKSelfContained`): its folder runs as it is. `-p:Platform=x64` builds an x64 app; it needs an x64 core DLL under `target\x86_64-pc-windows-msvc\release` (`cargo build -p plumcraft-ffi --release --target x86_64-pc-windows-msvc`; it runs on an ARM64 machine under emulation).
+   NuGet brings the Windows App SDK 2.6.5 (the components the app uses, not the metapackage, whose AI, ML and Search components the app never loads) and Win2D 1.4.0. The app is unpackaged and carries the Windows App SDK with it (`WindowsPackageType None`, `WindowsAppSDKSelfContained`): its folder runs as it is. `-p:Platform=x64` builds an x64 app; it needs an x64 core DLL under `target\x86_64-pc-windows-msvc\release` (`cargo build -p plumcraft-ffi --release --target x86_64-pc-windows-msvc`; it runs on an ARM64 machine under emulation).
 
 4. **The launch as a person would** (the maintainer: "Add it to every shell's gate"), on the signed-in desktop of the test machine, after the build:
 
@@ -67,6 +67,10 @@ Nothing here implements a user action: the kit dispatches core commands by id (`
 
 A window started from an SSH session lands in session 0, where nobody sees it. The scripts in `claude-debug/native-n5/` (not tracked, except their Markdown) start it on the signed-in desktop through a one-shot Interactive scheduled task, screenshot that desktop the same way, inject mouse, touch and pen input there, and run the conformance suite from the Mac through an SSH-forwarded control port; `k1-*` there push this folder to the machine and run the kit's tests, `r2-*` build, launch, screenshot, probe, bench and run the suite against the app from the VM and from the Mac, and `r3-*` (slice 3) do the same for the editing build, inject real input through `SendInput` and synthetic pen and touch devices (`r3-send.ps1`, `r3-probe.sh`), and sync the worktree to the machine (`r3-sync.sh`); `r4-*` (slice 4) add scenes driven through the app's control port with screenshots between steps (`r4-scene.ps1`, `r4-look.sh`, steps files in `r4-steps/`). Set `PLUMMER_TRACE=1` to have the app log every exception as it is thrown.
 
+## Packaging
+
+`packaging/windows-plummer.sh` (Git for Windows' bash, on Windows) builds the core and the four engine programs, publishes the app Release and self-contained for `win-x64` with the workspace version, and makes `dist/Plummer-VERSION-windows-x86_64.zip` and, with Inno Setup 6 (`packaging/plummer.iss`), `dist/Plummer-VERSION-windows-x86_64-setup.exe`: a per-user install by default, a Start menu entry, an optional desktop icon, and `.plum` graphs opened by Plummer. Both are unsigned, so SmartScreen warns. `packaging/README.md` has the rest. `Plummer.exe` carries the app's icon (`assets/app-icon/plumcraft.ico`, the Mac app's).
+
 ## Not built
 
-A share sheet (the app declares `platform.share: false`, so the core disables Share with its reason), documents' recent files, packaging (MSIX or an installer), a UI-test runner beyond the person check, inertia when panning, and any CI: CI stays Linux only. Section 20.7 of note 24 has the slice plan; section 21 what each slice did.
+A share sheet (the app declares `platform.share: false`, so the core disables Share with its reason), documents' recent files, MSIX packaging, signing, a UI-test runner beyond the person check, inertia when panning, and any CI: CI stays Linux only. Section 20.7 of note 24 has the slice plan; section 21 what each slice did.

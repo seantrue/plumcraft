@@ -116,7 +116,7 @@ uint64_t plum_leases(void);
 
 /* What is at a point, or where a dragged wire may land.
  * kind: 0 none, 1 node (part: 1 body, 2 header, 3 title, 4 chevron, 5 icon, 6 menu, 7 enter,
- *       8 row (index), 9 preview, 10 footer item (index)), 2 pin (part: 1 input, 2 output;
+ *       8 row (index), 9 preview, 10 footer item (index), 11 info button), 2 pin (part: 1 input, 2 output;
  *       node, pin), 3 wire (wire), 4 bend point (wire, index), 5 net tag (part: 1 driver,
  *       item the net; 2 use, wire), 6 frame (part: 1 body, 2 tab, 3 handle; item), 7 open
  *       group (part 1 band; item).

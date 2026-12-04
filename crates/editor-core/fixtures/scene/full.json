@@ -1064,6 +1064,7 @@
       },
       "footer": [
         {
+          "hover": "Save Result…: Save this result as a file, with the workflow's name and graph hash where the format has room\nContact Sheet…: Save every item of the list on one picture",
           "kind": "save",
           "port": "pic",
           "sheet": true
@@ -1276,6 +1277,7 @@
       },
       "footer": [
         {
+          "hover": "Save this result as a file, with the workflow's name and graph hash where the format has room",
           "kind": "save",
           "port": "pic",
           "sheet": false
@@ -1986,6 +1988,7 @@
       },
       "footer": [
         {
+          "hover": "Save this result as a file, with the workflow's name and graph hash where the format has room",
           "kind": "save",
           "port": "pic",
           "sheet": false

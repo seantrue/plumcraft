@@ -74,6 +74,22 @@ fn slices_stay_on_their_wires() {
     assert_eq!(p.crossings[0].slice.as_deref(), Some("-1"));
 }
 
+/// A node of another engine with nothing upstream (a Vary node, say) feeding one in the middle of
+/// an engine's work leaves that engine whole: it runs first, and the engine's nodes all run after
+/// it in one fragment. Placed as early as possible, x and y ran before v and z after, two fragments
+/// of engine a with x → y → z's wire between them a crossing (the maintainer's Vary Range into Wet
+/// Paint split the renderer, and an int64 array then had to cross).
+#[test]
+fn a_source_of_another_engine_keeps_an_engine_whole() {
+    let mut g = graph(&[("x", "a"), ("y", "a"), ("z", "a"), ("v", "b")], &[("x", "y"), ("y", "z")]);
+    g["wires"].as_array_mut().unwrap().push(json!({"from": {"node": "v", "port": "o"}, "to": {"node": "z", "port": "j"}}));
+    let p = plan_of(g, json!({}));
+    let shape: Vec<(&str, Vec<&str>)> = p.fragments.iter().map(|f| (f.engine.as_str(), f.nodes.iter().map(String::as_str).collect())).collect();
+    assert_eq!(shape, [("b", vec!["v"]), ("a", vec!["x", "y", "z"])]);
+    assert_eq!(p.crossings.len(), 1, "only v → z crosses");
+    assert_eq!(p.fragments[1].after.iter().copied().collect::<Vec<_>>(), vec![0]);
+}
+
 #[test]
 fn branches_with_no_path_between_them_do_not_wait() {
     // a1 → b1 and a2 → b2, then both into a3: b1 and b2 share a fragment, which waits for the

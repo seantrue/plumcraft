@@ -186,6 +186,20 @@ public enum FaceRenderer {
                 ctx.fillEllipse(in: CGRect(x: m.midX - 1.4, y: m.midY + CGFloat(k) * 4.2 - 1.4, width: 2.8, height: 2.8))
             }
         }
+        // the info button (B189): an i in a ring, Lucide's `info`
+        if let i = L.info {
+            let c = ink.copy(alpha: 0.7) ?? ink
+            ctx.setStrokeColor(c)
+            ctx.setFillColor(c)
+            ctx.setLineWidth(1.4)
+            ctx.setLineCap(.round)
+            let ring = i.insetBy(dx: 2.5, dy: 2.5)
+            ctx.strokeEllipse(in: ring)
+            ctx.move(to: CGPoint(x: ring.midX, y: ring.midY - 0.5))
+            ctx.addLine(to: CGPoint(x: ring.midX, y: ring.midY + 3.2))
+            ctx.strokePath()
+            ctx.fillEllipse(in: CGRect(x: ring.midX - 1, y: ring.midY - 4, width: 2, height: 2))
+        }
     }
 
     static func rows(_ face: Face, _ L: FaceLayout, _ C: CanvasColors, _ F: FaceFonts, _ ctx: CGContext) {
@@ -324,6 +338,8 @@ public enum FaceRenderer {
                 }
                 continue
             case .fields, .save, .editor: ink = C.accent
+            // a Share Result's button (FR9): a link while it can share, dim with its reason when not
+            case .share(_, _, let faded): ink = faded ? C.textFaint : C.accent
             default: break
             }
             if let p = plan.progress {

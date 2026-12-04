@@ -11,7 +11,10 @@
 # at the main checkout's target/ instead of filling one of its own). The static library holds
 # the session and both in-process engines (text and array; the Swift kit's tests open a core on
 # each); the xcframework's headers are crates/ffi/include. The Swift kit that uses it is the
-# package beside this script (native/apple/PlumCraftFFI: swift build && swift test).
+# package beside this script (native/apple/PlumCraftFFI: swift build && swift test --arch "$(uname -m)").
+# Name the architecture: with Swift 6.4's default build system (Swift Build), `swift test` without
+# --arch finds no library for macOS in this xcframework, though `swift build --build-tests` and any
+# --arch given (arm64, x86_64, both) build; `--build-system native` (deprecated) also works.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"

@@ -117,7 +117,7 @@ pub fn show(ctx: &egui::Context, state: &mut PaletteState, index: &PaletteIndex,
                     if selected && (up || down) {
                         r.scroll_to_me(None);
                     }
-                    let r = if def.description.is_empty() { r.on_hover_text(&def.id) } else { r.on_hover_text(format!("{}\n\n{}", def.description, def.id)) };
+                    let r = r.on_hover_text(plumcraft_editor_core::palette::hover(def));
                     let r = match starts {
                         Some(e) => r.on_hover_text(format!("Choosing it starts the {e} engine; the node is added once it has connected.")),
                         None => r,

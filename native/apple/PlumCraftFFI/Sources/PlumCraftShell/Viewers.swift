@@ -203,6 +203,8 @@ public struct ViewerBar: SwiftUI.View {
                 }
                 .labelsHidden()
                 .fixedSize()
+                // B189: what the picker is for (the egui editor names view.viewer on each choice)
+                .help("View As: which viewer shows the value (view.viewer)")
                 .accessibilityIdentifier("viewer-as")
             }
             // an array's view mode (B154 slice 1, floor F51): the core's `run.view`; the run that

@@ -15,7 +15,7 @@ from the stored outputs) and `cached`, never `started`. The run's `memo` mode ch
 them is reused either. Errors are never stored.
 
 Persisting (spec 14.5), as the Rust executor: a `machine`-scope node whose own work (less the
-setup it reports with `Cx.setup_took`) took the engine's threshold (`Engine.persist_ms`, 1 s by
+setup it reports with `Cx.setup_took`) took the engine's threshold (`Engine.persist_ms`, 0.5 s by
 default) leaves a record in the store (`persist.py`), unless writing and reading its outputs back
 would cost about as much; a workflow node's `cache` (`always`, `never`) overrides. A node not in
 memory looks for a record before it computes.

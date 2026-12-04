@@ -1528,6 +1528,21 @@ public final class LayerCanvas {
         return w.offsetBy(dx: p.x, dy: p.y)
     }
 
+    /// A Share Result's Share Result… line on face `id` (FR9), in view coordinates: where the
+    /// share picker opens. Nil while the face isn't laid out or has no such line.
+    public func shareRect(face id: String) -> CGRect? {
+        guard let nid = faceById[id], let e = faces[nid], let L = e.layout,
+              let k = e.face.footer.firstIndex(where: { if case .share = $0 { true } else { false } }),
+              k < L.footerRects.count, let r = L.footerRects[k] else { return nil }
+        var p = CGPoint(x: e.face.pos.x, y: e.face.pos.y)
+        if let h = held[nid] { p = h }
+        let a = viewport.toView(CGPoint(x: r.x0 + p.x, y: r.y0 + p.y)), b = viewport.toView(CGPoint(x: r.x1 + p.x, y: r.y1 + p.y))
+        // the label's own width, not the whole line's
+        let label: String = { if case .share(let l, _, _) = e.face.footer[k] { l } else { "" } }()
+        let w = min(b.x - a.x, (TextLine.width(label, fonts.small) + 8) * viewport.zoom)
+        return CGRect(x: a.x, y: a.y, width: max(w, 1), height: max(b.y - a.y, 1))
+    }
+
     /// The more-button's rect on face `nid`, in graph units.
     public func moreRect(face nid: UInt64) -> CGRect? {
         guard let e = faces[nid], let m = e.layout?.more else { return nil }

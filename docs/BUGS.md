@@ -4,11 +4,12 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
-### B188. The Python SDK's `register` ignores `PLUMCRAFT_ENGINE_FOLDER`
+### B195. The mask editor waits for the whole run before it has a picture
 
-- Reported: 2026-11-28 (the controller proposed recording it; the maintainer answered "bug:")
-- Report: the editor's core reads the engine folder from `$PLUMCRAFT_ENGINE_FOLDER` when set (`crates/editor-core/src/engines.rs`), and scripts point it at scratch. `plumcraft-engine register` and `unregister` do not: `folder()` in `python/src/plumcraft_engine/register.py` takes `--folder` or else `~/.config/plumcraft/engines`. A script or test that sets the variable and runs `register` writes to the person's real folder.
-- Context: seen on 2026-11-28. An agent, briefed by the controller to set the variable, ran `register` in two external engines' worktrees; it wrote one new manifest and replaced or wrote another in the maintainer's real engine folder. The brief was the controller's error.
+- Reported: 2026-12-02, in an application built on the Mac shell: "Why do I have to run the graph even when it was already run?", with a screenshot of the Mask window saying "Run the graph to paint on its picture." over a graph showing results.
+- Context: the editor's picture and start come in the node's `NodeReport.editor`, which the session takes from the run's final reply only (`crates/session/src/run.rs`, the reply loop) and keeps in memory, not with the graph. So a newly opened document has no picture until a run, however cached; and during a run the picture waits for the whole run, though the node finished long before.
+- Found (2026-12-02, debug prints in the session and engine, since removed): a graph where Paint Mask fed a slow stroke-watercolour simulation; Paint Mask was done in milliseconds and its editor data built, but the session had none until the run's final reply, which the slow node kept back for minutes. The editor said "Run the graph…" the whole time.
+- Open question: send the editor data as the node finishes (a status event), and run the node on its own when its editor opens with none (cached, milliseconds)?
 - Issue: none
 
 ### B187. Tests read commonkit's policy file from the real store's folder
@@ -16,17 +17,6 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Reported: 2026-11-28 (an agent, running the C ABI tests for B185)
 - Report: the Rust tests print that commonkit read its policy file from the real cache folder, though a scratch store root was given: the policy lookup does not follow the root. Seen before the B185 change too.
 - Context: commonkit, by way of `crates/ffi` tests. Not confirmed by the controller. A fix belongs in commonkit.
-- Issue: none
-
-### B184. No Send To on the iPad or the Mac
-
-- Reported: 2026-11-28
-- Report: "I note we don't have send-to on ipad or mac"
-- Context: said while asking what is left before the native apps match the egui editor. `docs/shell-interface.md` names `shell.share_targets` ("Empty: Send To is not offered") and maps the earlier spike's `SendTo` to it, and note 24's stage N6 lists "its openers and Send To through the asks"; no code in the core, the C ABI or the Apple shells reads `share_targets` (searched 2026-11-28). The shells do have Share… (the system's share sheet) for a value and for a graph, and Open in … and Open With.
-- Open question: which Send To: the application's own list of places to send a result (the spike's), or something the egui editor shows that the native shells do not?
-- Decided, 2026-11-28 (note 24 section 23, card 1): Share… is Send To; launch-test it on the Mac and iPad, fix what that finds, close this.
-- Progress, 2026-11-28 (branch `fix/b185-b184-trust-share`): launched for a graph and for a value. iPad simulator: the sheet came up with the graph's `.plum` and the value's file, and closed with nothing picked; one fix (the sheet is presented from the top-most view, so it shows over a pop-out). Mac: the picker came up with the right file both times, but a scripted launch could not close it (the app is never brought to the front), so cancelling is not shown there; B186 found. Open until a person has cancelled a share on the Mac.
-- Progress, 2026-11-28 (branch fix/b180-b186-b184): launched the scripted Mac copy (`claude-debug/b180-b186/mac-launch.sh`). The picker was closed with nothing picked through `NSSharingServicePicker.close()` (the person check's new `share-close` step), whose documented effect is the delegate being told nothing was picked, the path a person's dismissal takes in the app. After it, for a value's share and for each of two graphs' shares: the share ask was cancelled and none was pending, the app held no picker, `value.share` was enabled, and Share opened again. Found by reading while writing the check, and fixed: a cancelled value share left its copy of the value behind (now removed; each share gets a folder of its own, after the first version raced in parallel kittests, where two pop-outs numbered 1 shared one folder); a share ask the core ended first left the picker on screen (now closed; not launched). Test: `kittest_popout_bar::a_cancelled_value_share_leaves_nothing_behind`. Not shown: a person's Escape or click away on the real picker; the scripted copy is never in front, and accessibility could not reach the picker. Still open until the maintainer has dismissed a Share picker on the Mac once with Escape or a click away and seen the app sound (Share works again).
 - Issue: none
 
 ### B181. An application's iPad build does not carry the icons
@@ -146,6 +136,7 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Report: in the Linux gate of branch `native/n4-prompts` the test panicked at `crates/text/tests/conformance.rs:205` (the `unwrap` of `plumcraft_conform::off_the_run_path`); the gate log kept no message beyond the panic's place. Run alone five times on the same host and commit straight after, it passed five times.
 - Context: the branch's only Rust change is 12 lines in `crates/editor-core/src/invoke.rs`, which this test does not reach; the whole suite was running beside it. Not seen before.
 - Open question: is it timing under load (the fixture uses a slow node measured in real seconds), like B39 and B40?
+- Seen again: 2026-11-28, in the Linux gate of branch `feat/239-share-node`: the sibling case `mode3_http::off_the_run_path` failed with "schema took 224ms" while the whole suite ran beside it, and passed six times of six alone on the same host and commit. That answers the open question as far as one message can: it is a time limit missed under load. Recorded on the maintainer's "14A" (note 24 section 26), 2026-11-29.
 - Issue: none
 
 ### B131. egui's `scrolling_in_past_the_picture_asks_for_detail_once` failed once: the panel's picture not yet reported
@@ -309,6 +300,101 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 
 ## Fixed
 
+### B196. A run across engines doesn't show which nodes are running: no `started`, and a fragment's nodes all finish at once
+
+- Reported: 2026-12-03, by the maintainer, in an application on the Mac shell: "Run time animation no longer shows which nodes are done, running, or queued clearl[y]."
+- Context: graphs that use two engines (an application's renderer and the array engine) run through the coordinator in fragments; such graphs became common in that application on 2026-12-03, when it started the array engine beside its renderer.
+- Found (control port, `ui.inspect`'s `run.nodes` polled during runs on scripted copies of the application's Mac app):
+  - Through the coordinator (38 nodes, two engines, a fresh cache): no node was ever `started`. After 2 s, 18 done and 20 queued; that stayed unchanged for 22 s while one node computed; then all 38 done at once.
+  - One engine, no coordinator (12 nodes): `queued`, then `started`, then `done`, node by node.
+- Cause (confirmed): the coordinator received every fragment's records live (an instrumented build: `paint_tilted` started, then done 22 s later) and forwarded them, and the client's reducer dropped them. Each fragment is a run of its own, counting `seq` from 1, and in-process engines share one publisher (`inproc@<pid>`), so a later fragment's records repeated an earlier fragment's `(publisher, seq)` and rule 5 (redelivered records are dropped) discarded them until the reply settled everything at once.
+- Also seen: a queued face differs from a done one only by its header's small state text (the last run's preview still shows), so even with the states right the canvas reads weakly.
+- Issue: #261
+- Fixed: 2026-12-03, branch `fix/b196-run-states`: the coordinator names each forwarded status record's publisher by its fragment (`<publisher>#<sub-run>`). Test `every_fragments_records_reduce_as_they_come` (an alternating text/ports chain; before the fix only the first node's `started` reached the reducer). In the application's Mac app (a scripted copy): the long node showed `started` for its 22 s, 27 done and 10 queued around it, where before 18 done and 20 queued showed with nothing started.
+
+### B194. The footer's "Edit Mask…" line opened the node's output, not the mask editor
+
+- Reported: 2026-12-02, in an application built on the Mac shell (its own bug list): "edit intermediate mask still doesn't have a edit widget", then, with a screenshot: "Clicking the blue edit mask gets:" a text window titled with the node's name and "edits", saying "no edits".
+- Context: the Mac app, a node naming the core's mask editor (the application's "edit an intermediate" node), run, its `mask` input unwired. The node's footer shows the editor's line, "Edit Mask…", drawn as a link.
+- Cause (confirmed by a test and a launch): `FooterTap::of` (`crates/editor-core/src/geometry.rs`) gave Save Result… and Share Result… their own taps and every other footer line `Watch`, so a tap on "Edit Mask…" watched the node (`run.watch`), which opened its first output's value window (the `edits` text viewer). B173 had made the row's caption and the node's menu open the editor, not the footer line.
+- Fixed: 2026-12-02, branch `fix/footer-editor-link`: `FooterTap::Editor`; a tap on the line selects the node and sends `node.editor`, as the caption and the menu do. `geometry.locate` takes `part: "editor"` (the line's middle, where the shell measured it), so a script can aim at it. Test `the_footer_edit_mask_line_opens_the_editor` (failed before: `selection.set`, `run.watch`). Launched: a scripted copy of the application for the Mac on a run "edit an intermediate" node; a tap at the line the shell measured sent `selection.set`, `node.editor`, and the app's windows were the graph's and "Mask".
+- Reopened: 2026-12-02, the maintainer, in the application: "'edit mask' just brings up a view of the mask data", then "One click does nothing. Two clicks opens the value viewer."
+- Cause of the rest (confirmed in the maintainer's running app through its control port): the first click did open the editor; every later one asked for it again, and the core answered `open: true`, but the Mac shell's `CoreWindows.follow` acts only on windows it doesn't have, so an editor already open, behind the graph's window, stayed there. A double-click arrives as a tap and then a double tap, and `double_tap` sent `view.popout` for any footer line, so the value viewer opened on top, 30 points below the editor and nearly its size. The fix above was tested with a single tap on a closed editor only.
+- Fixed (the rest): 2026-12-02, same branch: `node.editor` on an open editor bumps its count in the windows' new `editorsRaised`, and the Mac shell brings that editor's window forward when the count rises (as a pop-out's `raised`); a double tap on a footer line that does something (Edit…, Save…, Share…) sends nothing. Test `edit_mask_again_raises_the_open_editor_and_a_double_click_adds_nothing`.
+- Issue: none
+
+### B191. Windows: the person check's `engine-separate-process` step is stale
+
+- Reported: 2026-11-28 (an agent, building the Windows installer; recorded on the maintainer's "10A", 2026-11-29)
+- Report: the Windows person check passes 13 of 14 steps; the one failure, `engine-separate-process`, looks for status text the app no longer shows.
+- Context: the agent's reading, not confirmed by the controller: the check is out of date, not the app.
+- Cause: the check was out of date, not the app. Its `Status-Text` looked for a text starting `engine:`, which the status line (research note 28) shows only while there is no engine link; connected, its engine cell reads `<name> <version> · <state>`, without the hosting, so the step's 'status before' and 'after' were both empty while the next step ran a node on the separate-process engine.
+- Fixed: 2026-11-29, branch feat/windows-trim-cli: the step reads the Engine menu's item for Text, which names the hosting in use once it is connected (`Text · Rust · process (mode 2)`), and reports the status line's engine cell, which `Status-Text` now finds. The person check on the installed app on the Windows test VM: 17 of 17 steps passed, this one with `Engine menu: Text · Rust · process (mode 2)`, status after `Text 0.8.1 · connected`.
+- Issue: none
+
+
+### B193. Windows: About shows "unknown" for the shell's commit
+
+- Reported: 2026-11-28 (an agent, building the Windows installer; recorded on the maintainer's "10A", 2026-11-29)
+- Report: the installed Windows app's About gives "unknown" where the shell's commit should be.
+- Context: `native/windows`, the build made by `packaging/windows-plummer.sh` on the Windows test VM. Not confirmed by the controller. With B192, it is what a tester would quote back.
+- Cause: the installer of 2026-11-28 was built from a copy of the tree without git (a tarball), so the core's build stamp (`crates/build-stamp`, which asks git at build time) had no commit. Building from a git clone needs the clone to have symbolic links (`git clone -c core.symlinks=true`): the engines' build scripts include a linked `digest.rs`, and a clone without links does not build.
+- Fixed: 2026-11-29, branch feat/windows-trim-cli: no code change; `packaging/windows-plummer.sh` says to build from a git clone with links. The installer built so on the Windows test VM, installed and launched: `app.about` over its control port (what About shows) gives `Built 2026-11-29 18:13 UTC · shell 92d6804`, the commit built, not dirty.
+- Issue: none
+
+
+### B192. Windows: About shows a stale build label, "n5-slice3"
+
+- Reported: 2026-11-28 (an agent, building the Windows installer; recorded on the maintainer's "10A", 2026-11-29)
+- Report: the installed Windows app's About shows the build label "n5-slice3", a development slice's name, in a 0.8.1 build.
+- Context: `native/windows`. Not confirmed by the controller.
+- Cause: the Windows shell sent `app.build` "n5-slice3" (`App.xaml.cs`), over the config's own "spike" (`ShellConfig.cs`), and the core lists `app.build` in About as Build. The Mac app sends none; which build it is is the build stamp's line (B151).
+- Fixed: 2026-11-29, branch feat/windows-trim-cli: neither is sent. The installed app's `app.about` over its control port has no Build part (`Editor core`, `Shell interface`, `C ABI` only); the string is gone from the installed `Plummer.dll`.
+- Issue: none
+
+
+### B184. No Send To on the iPad or the Mac
+
+- Reported: 2026-11-28
+- Report: "I note we don't have send-to on ipad or mac"
+- Context: said while asking what is left before the native apps match the egui editor. `docs/shell-interface.md` names `shell.share_targets` ("Empty: Send To is not offered") and maps the earlier spike's `SendTo` to it, and note 24's stage N6 lists "its openers and Send To through the asks"; no code in the core, the C ABI or the Apple shells reads `share_targets` (searched 2026-11-28). The shells do have Share… (the system's share sheet) for a value and for a graph, and Open in … and Open With.
+- Open question: which Send To: the application's own list of places to send a result (the spike's), or something the egui editor shows that the native shells do not?
+- Decided, 2026-11-28 (note 24 section 23, card 1): Share… is Send To; launch-test it on the Mac and iPad, fix what that finds, close this.
+- Progress, 2026-11-28 (branch `fix/b185-b184-trust-share`): launched for a graph and for a value. iPad simulator: the sheet came up with the graph's `.plum` and the value's file, and closed with nothing picked; one fix (the sheet is presented from the top-most view, so it shows over a pop-out). Mac: the picker came up with the right file both times, but a scripted launch could not close it (the app is never brought to the front), so cancelling is not shown there; B186 found. Open until a person has cancelled a share on the Mac.
+- Progress, 2026-11-28 (branch fix/b180-b186-b184): launched the scripted Mac copy (`claude-debug/b180-b186/mac-launch.sh`). The picker was closed with nothing picked through `NSSharingServicePicker.close()` (the person check's new `share-close` step), whose documented effect is the delegate being told nothing was picked, the path a person's dismissal takes in the app. After it, for a value's share and for each of two graphs' shares: the share ask was cancelled and none was pending, the app held no picker, `value.share` was enabled, and Share opened again. Found by reading while writing the check, and fixed: a cancelled value share left its copy of the value behind (now removed; each share gets a folder of its own, after the first version raced in parallel kittests, where two pop-outs numbered 1 shared one folder); a share ask the core ended first left the picker on screen (now closed; not launched). Test: `kittest_popout_bar::a_cancelled_value_share_leaves_nothing_behind`. Not shown: a person's Escape or click away on the real picker; the scripted copy is never in front, and accessibility could not reach the picker. Still open until the maintainer has dismissed a Share picker on the Mac once with Escape or a click away and seen the app sound (Share works again).
+- Fixed: 2026-11-29. The maintainer, asked to dismiss a Share picker on the Mac by hand and see Share work again: "b184 checked". The code changes were the two branches named above (both merged, 2026-11-28).
+- Issue: none
+
+### B188. The SDKs' `register` ignores `PLUMCRAFT_ENGINE_FOLDER`
+
+- Reported: 2026-11-28 (the controller proposed recording it; the maintainer answered "bug:")
+- Report: the editor's core reads the engine folder from `$PLUMCRAFT_ENGINE_FOLDER` when set (`crates/editor-core/src/engines.rs`), and scripts point it at scratch. `plumcraft-engine register` and `unregister` do not: `folder()` in `python/src/plumcraft_engine/register.py` takes `--folder` or else `~/.config/plumcraft/engines`. A script or test that sets the variable and runs `register` writes to the person's real folder.
+- Context: seen on 2026-11-28. An agent, briefed by the controller to set the variable, ran `register` in two external engines' worktrees; it wrote one new manifest and replaced or wrote another in the maintainer's real engine folder. The brief was the controller's error.
+- Decided: 2026-11-29, the maintainer's "15A" (note 24 section 26): file it as an issue and approve the fix.
+- Cause: confirmed by reading. `folder()` took `--folder` or the person's own folder and never read the variable, in the Python SDK and, the same, in the Rust SDK (`crates/engine/src/register.rs`), which the report had not named.
+- Fixed: 2026-11-29, branch `fix/b188-register-folder`. Both SDKs: `--folder`, else `$PLUMCRAFT_ENGINE_FOLDER` when it names a folder, else the person's own, as `plumcraft_editor_core::engines::manifest_folder` reads it. Tests: Python `test_the_engine_folder_variable_is_followed_and_folder_wins` (register and unregister with the variable set and a scratch home: the manifest lands in the variable's folder and nothing under the home), Rust `register::tests::the_engine_folder_variable_is_followed_and_folder_wins`. No engine was installed through an editor for this; the editors' Install Engine… passes `--folder` and is unchanged.
+- Issue: #251
+
+### B189. A parameter row's hover help shows over the field's name only, not over its value
+
+- Reported: 2026-11-28
+- Report: "The hover text only ops over the field name (used to happen over value)" and "COntinue the audit to ensure help is available everywhere it makes sense."
+- Context: seen in an application built on the Mac shell, on PlumCraft 0.8.1, first reported as help missing from one node's parameter row. Not yet known: whether it is the Mac shell only, since when, and whether the face's rows and the parameters panel differ. A read-only audit of where help is shown in each shell is under way.
+- Cause: confirmed by reading and by launching. The Mac's parameters popover set the core's help (`parameters.get`'s row `help`) as the tooltip of the row's name only; the control built after it (every widget kind) got none (`native/apple/PlumCraftMac/App/Parameters.swift`). The audit of every shell found nine more gaps: the Windows inspector's controls the same; the Mac face's caption (the core hits a caption as the face's body, and the Mac looked a row up only for a row hit or an input pin), its output pins and its titles; the iPad's titles and canvas (no hover at all) and its inspector's help shown only for a row's own value; the palette (the core sent no description); an inherited row, whose `hover` the core replaced with the bundle sentence; Windows' face rows (pins only); View As on the Mac and iPad.
+- Fixed: 2026-11-28, branch fix/b189-hover-help. One rule in `docs/shell-interface.md` 8.10: a row's `hover` covers its pin, caption and value; `Widget.hover` is read by no shell; empty help is no tooltip. Core: `palette.items` carries `description` and `hover` (egui's palette uses the core's words); an inherited row keeps its port's help before the bundle sentence; empty or blank help is skipped (`scene::port_tip`); the Save Result… footer line has `hover`; new `node.help` (Node Help…, in the node's menu and Node ›), `help.get`, `view.windows.help`, and the face part `info` (a tap is `node.help`). Shells: `FaceTips` on the Mac, the iPad and Windows finds the part under the pointer from the shell's own layout, so a click or drag on a caption is unchanged (tested). The iPad (decision 2B): every inspector row's help under it, pointer and Pencil tooltips on the canvas and palette (`UIToolTipInteraction`), an info button (ⓘ, left of ⋮) on each node opening a popover of the core's help. Node Help… on the Mac (a popover), Windows (a window) and egui (a window).
+- Launched: the Mac (the scripted copy, `claude-debug/b189/mac-launch.sh`, 21 checks passed): the tooltip over a value control of every widget kind in the parameters popover (gap 1), over a face's caption, value and pin (gap 3), an output's label and pin (gap 4), a node's title (gap 5), each palette row (gap 6), and Node Help…; the canvas's tooltip read back through accessibility too. Weaker than a picture: no system tooltip window was captured (the pointer itself was never moved, so AppKit showed none); the popover's controls were read in the app, as accessibility could not reach a popover of an app never brought to the front. The iPad simulator (UI test `testTheInfoButtonAndEveryRowsHelp`): the info button and its popover, help under a wired row and under the node's own rows; pointer and Pencil hover could not be driven in the simulator. Gap 7 (inherited rows) by core test only (no engine here has a bundle). Gap 10 (View As `.help`) written, not launched. Windows (gaps 2 and 9, its palette and Node Help…): written, not compiled.
+- Windows, 2026-11-29 (branch feat/windows-trim-cli): compiled without a change on the Windows test VM (kit tests 70 of 70) and launched from the installed app on the signed-in desktop by a scripted check (`claude-debug/win-trim/hover-check.ps1`, 9 of 9): system tooltips captured in screenshots over a palette entry (its description and id), a face's input row's value, caption and pin (the row's `hover`), an output pin, the title (what the node is), the inspector's value control and its name, and Node Help… from the node's menu (a window, `Help: Join`, with the node's and each port's words).
+- Confirmed: 2026-11-29, the maintainer, on a notarized Mac build of an application built on the Mac shell made from this fix: "Hover works."
+- Issue: none
+
+### B190. The text and audio engines' ports have no real help text
+
+- Reported: 2026-11-28
+- Report: "COntinue the audit to ensure help is available everywhere it makes sense."; asked about these two engines, the maintainer chose "4A": "Write them now, with a test like the array engine's that fails when a port has none".
+- Context: the hover-help audit of 2026-11-28 (B189, note 24 section 25) found the text engine's ports with no tooltip at all (`crates/text`: `widget()` and `socket()` set none, and its plain nodes had no description) and the audio engine's tooltips only units ("dB", "Hz"), one real tip among them; the SDK's building blocks (Vary, sequences, files) had none on their outputs, and no in-repo engine declared its family.
+- Fixed: 2026-11-28, branch fix/engine-port-help: every input, parameter and output of the text and audio engines (SoundCraft's effects included, from a table of what each parameter does, with its unit), of the SDK's building blocks in Rust and Python, and the array engine's 33 two-word tips, now say what the port is; every node has a description and the `text`, `audio` and `array` families are declared (`Engine::with_family`, and `families` in the Python SDK). The Python text twin says the same words. Tests: `plumcraft_engine::help::gaps` (no description, no tooltip, a tooltip that repeats the port's name or label or has under three words, an undeclared family), run by `every_node_and_port_has_help` in the text, audio and array engines' catalogue tests; `the_python_twin_has_the_same_help`; `fx::tests::every_parameter_has_a_meaning_with_its_unit`. Not launched in an app: catalogue text only.
+- Issue: none
+
 ### B186. On the Mac a value's Share opens on the graph's window, not the pop-out it was pressed in
 
 - Reported: 2026-11-28 (an agent, launching Share for B184)
@@ -330,6 +416,7 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Settled by looking, 2026-11-28: every app showed a text box. The core gave a multichoice port without choices of its own no choices (the scene's widget took only the port's), so the Mac, iPad and Windows faces and parameter panels drew a text field; egui's parameter panel had chips only when wired, and egui's face drew a text box (and, for a multichoice with its own choices, a single-pick dropdown). PlumCraft's own Vary Choices did not even declare `widget: "multichoice"`. Which app the maintainer used is still not known; all of them had it.
 - Cause: the core's widget for a `multichoice` port took only the port's own choices; the choices of the input it feeds were looked up only in egui's parameter panel.
 - Fixed: 2026-11-28, branch fix/b180-b186-b184: the core fills them (`scene::fed_port`), says when there are none (`noChoices`); checkboxes in egui (face dropdown and panel), the Mac (a popover from the row, and the inspector), the iPad (a checkmark list in a popover, pushed from the inspector) and Windows (source only, not built); Vary Choices declares `multichoice` in both SDKs. Launched: the Mac (scripted copy: a tick sets the picks, the popover stays, Escape closes it; pictures `claude-debug/b180-b186/b180-mac-*.png`) and the iPad simulator (UI test `testVaryChoicesIsCheckmarksOfTheInputItFeeds`); egui by kittest. Not launched: the iPad's parameters inspector row, Windows.
+- Windows half built, 2026-11-28 (branch `feat/windows-plummer-installer`): its first compile, on the x64 Windows test VM, after one fix (`Editors.cs`: `Border` was ambiguous between the XAML control and the model's record). The installed app was launched there, but no public engine has a multichoice port fed by choices, so the checkbox flyout itself was not seen.
 - Issue: #236
 
 
@@ -358,6 +445,7 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Cause: confirmed by a test at the C ABI before the fix: a graph from elsewhere showed no review pending and its run went out.
 - Fix: the C ABI core keeps approvals in `trusted.json` beside the shell's preferences, shared by a core's documents; a graph read from a file is held as in the egui editor; an empty graph and a shell's own bundled graphs (`dirs.bundled`, new) are not. The prompt carries its list as `lines`, which the Mac and iPad alerts had dropped. A graph a native app saved before this asks once. An application must name its own bundled folders in `dirs.bundled`, or its bundled graphs ask too.
 - Fixed: 2026-11-28, branch `fix/b185-b184-trust-share`. Launched on the Mac and the iPad simulator. Windows: source changed, not built or launched.
+- Windows half built, 2026-11-28 (branch `feat/windows-plummer-installer`): it compiled unchanged on the x64 Windows test VM. Launched there as installed: the conformance case "a graph from elsewhere waits for a review before it runs" passed against the app over its control port, which answers the review prompt itself; the review as a person sees it on Windows was not looked at.
 - Issue: none
 
 ### B177. Windows: the status line is not fitted again when an open window is narrowed

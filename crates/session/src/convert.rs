@@ -33,11 +33,14 @@ pub struct Expanded {
     pub outputs: BTreeMap<String, (String, String)>,
     /// A step's node id → its Convert's id (not the last step, which has the Convert's id).
     pub steps: BTreeMap<String, String>,
+    /// A Share Result's id (FR9, left out) → the node wired into it: running the Share Result
+    /// runs what it shares.
+    pub shares: BTreeMap<String, String>,
 }
 
 impl Expanded {
     pub fn is_empty(&self) -> bool {
-        self.outputs.is_empty()
+        self.outputs.is_empty() && self.shares.is_empty()
     }
 
     /// `(node, port)` as the expanded graph names it.
@@ -72,7 +75,20 @@ impl Expanded {
     }
 
     pub fn targets_out(&self, targets: Vec<String>) -> Vec<String> {
-        targets.into_iter().map(|t| self.outputs.get(&t).map_or(t, |at| at.0.clone())).collect()
+        let mut out: Vec<String> = Vec::with_capacity(targets.len());
+        for t in targets {
+            // a Share Result unwired has nothing to run
+            let t = match self.shares.get(&t) {
+                Some(from) if from.is_empty() => continue,
+                Some(from) => from.clone(),
+                None => t,
+            };
+            let t = self.outputs.get(&t).map_or(t, |at| at.0.clone());
+            if !out.contains(&t) {
+                out.push(t);
+            }
+        }
+        out
     }
 
     fn display_back(&self, d: &mut Display) {
@@ -133,10 +149,22 @@ fn step_id(graph: &Graph, conv: &NodeId, k: usize) -> NodeId {
     id
 }
 
-/// `graph` with every Convert replaced by its converters (module docs).
+/// `graph` with every Convert replaced by its converters (module docs), and every Share
+/// Result (FR9) left out with its wire: no engine runs it, and what it shares still runs.
 pub fn expand(graph: &Graph, catalog: &SchemaReply) -> (Graph, Expanded) {
     let mut out = graph.clone();
     let mut map = Expanded::default();
+    let shares: Vec<NodeId> = graph.nodes.iter().filter(|(_, n)| n.kind == plumcraft_proto::share::KIND).map(|(id, _)| id.clone()).collect();
+    for id in shares {
+        let from = graph.wire_into(&PortRef::new(id.clone(), plumcraft_proto::share::PORT)).map(|w| w.from.node.0.clone());
+        out.nodes.remove(&id);
+        out.wires.retain(|w| w.to.node != id && w.from.node != id);
+        for g in out.groups.values_mut() {
+            g.nodes.remove(&id);
+            g.promoted.retain(|p| p.port.node != id);
+        }
+        map.shares.insert(id.0, from.unwrap_or_default());
+    }
     let converts: Vec<NodeId> = graph.nodes.iter().filter(|(_, n)| n.kind == KIND).map(|(id, _)| id.clone()).collect();
     for conv in converts {
         let path = graph.convert_path(catalog, &conv);
@@ -462,6 +490,30 @@ mod tests {
         let (g, map) = expand(s.graph(), s.catalog());
         assert!(!g.nodes.contains_key(&NodeId(conv)) && g.nodes.contains_key(&NodeId(doc)) && g.wires.is_empty());
         assert!(map.is_empty());
+    }
+
+    /// FR9: no engine runs a Share Result; what it shares still runs, and running the Share
+    /// Result runs that.
+    #[test]
+    fn a_share_result_is_left_out_of_a_run_and_what_it_shares_runs() {
+        use plumcraft_proto::share;
+        let mut s = session();
+        assert!(s.catalog().nodes.iter().any(|n| n.id == share::KIND), "Share Result is offered");
+        let (doc, sh, lone) = (add(&mut s, "session", 0.0), add(&mut s, share::KIND, 300.0), add(&mut s, share::KIND, 600.0));
+        wire(&mut s, (&doc, "doc"), (&sh, share::PORT)).unwrap();
+        s.execute("group.create", &json!({"nodes": [doc, sh]})).unwrap();
+        let (g, map) = expand(s.graph(), s.catalog());
+        assert!(!g.nodes.values().any(|n| n.kind == share::KIND), "no Share Result goes to an engine");
+        assert!(g.nodes.contains_key(&NodeId(doc.clone())) && g.wires.is_empty());
+        assert!(g.groups.values().all(|grp| !grp.nodes.contains(&NodeId(sh.clone()))));
+        assert_eq!(map.targets_out(vec![sh.clone()]), vec![doc.clone()], "running it runs its value");
+        assert!(map.targets_out(vec![lone.clone()]).is_empty(), "an unwired one has nothing to run");
+        s.connected = true;
+        s.execute("run.start", &json!({"targets": [sh]})).unwrap();
+        let Some(crate::run::Outgoing::Run(req)) = s.run.take_outbox().into_iter().next() else { panic!("a run went out") };
+        let plumcraft_proto::run::GraphRef::Inline { graph } = &req.graph else { panic!("inline") };
+        assert!(!graph.to_string().contains(share::KIND), "{graph}");
+        assert_eq!(req.targets, vec![doc]);
     }
 
     #[test]

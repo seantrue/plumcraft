@@ -43,7 +43,19 @@ public final class NameFieldHost: NSObject, NSTextFieldDelegate {
         f.focusRingType = .exterior
         f.usesSingleLineMode = true
         f.cell?.isScrollable = true
-        f.placeholderString = e.hint
+        // the hint ends in an ellipsis where the field is too narrow, never clipped mid-glyph
+        let tail = NSMutableParagraphStyle()
+        tail.lineBreakMode = .byTruncatingTail
+        f.placeholderAttributedString = (e.hint ?? "").isEmpty ? nil : NSAttributedString(string: e.hint ?? "", attributes: [
+            .font: f.font ?? .systemFont(ofSize: 12), .foregroundColor: NSColor.placeholderTextColor, .paragraphStyle: tail,
+        ])
+        // opaque: the rounded bezel is partly clear, and what the field covers (a group's name on
+        // its band, a face's title) mustn't show through a hint or a different text
+        f.drawsBackground = true
+        f.backgroundColor = .textBackgroundColor
+        f.wantsLayer = true
+        f.layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
+        f.layer?.cornerRadius = min(6, place.frame.height / 2)
         f.delegate = self
         f.setAccessibilityLabel(e.label)
         f.setAccessibilityIdentifier("name-editor")

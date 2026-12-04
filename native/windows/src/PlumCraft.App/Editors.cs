@@ -191,7 +191,9 @@ public sealed class Editors
                 Grid.SetColumn(n, 1);
                 row.Children.Add(n);
             }
-            ToolTipService.SetToolTip(row, it.Kind);
+            // B189: what the kind does, the core's words (its description and id)
+            ToolTipService.SetToolTip(row, string.IsNullOrWhiteSpace(it.Hover) ? it.Kind : it.Hover);
+            if (it.Description is { Length: > 0 } about) Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(row, about);
             // the row's words for UI Automation (B94: a screen reader, or the person check, found every kind
             // row unnamed: the row is a Grid, which has no name of its own)
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, note is null ? it.Label : $"{it.Label}, {note}");
@@ -239,7 +241,7 @@ public sealed class Editors
             case WidgetWord.Multichoice when w.Choices.Count > 0:
                 // B180: a check box a choice, in a flyout from the row; each tick is a row.set and the flyout
                 // stays; closing it (a click away, Escape) closes the editor
-                var anchor = new Border { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+                var anchor = new Microsoft.UI.Xaml.Controls.Border { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
                 var picks = Picks.Make(w, async p =>
                 {
                     committing = true;

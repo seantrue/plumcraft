@@ -756,6 +756,10 @@
         {
           "description": "Save Result… (and Contact Sheet… with `sheet`): `run.save {node, port, sheet, ask: true}`.",
           "properties": {
+            "hover": {
+              "description": "What the line does (B189): the Save Result… help, and Contact Sheet…'s with `sheet`.",
+              "type": "string"
+            },
             "kind": {
               "const": "save",
               "type": "string"
@@ -770,7 +774,33 @@
           "required": [
             "kind",
             "port",
-            "sheet"
+            "sheet",
+            "hover"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A Share Result's button (FR9): `node.share {node, ask: true}`, which the core runs on a tap\nof the line. `faded`: it can't share now (no share sheet in this shell, nothing wired in):\ndrawn dimmed, and `hover` says why (fields every footer item already has, so a shell that\ndoesn't know this kind still reads it).",
+          "properties": {
+            "faded": {
+              "type": "boolean"
+            },
+            "hover": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "share",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "label",
+            "hover",
+            "faded"
           ],
           "type": "object"
         },
@@ -1834,10 +1864,20 @@
         },
         {
           "additionalProperties": false,
-          "description": "A promoted parameter's label (`group.editPromoted {newLabel}`).",
+          "description": "A promoted parameter's label (`group.editPromoted {newLabel}`), or with `field` its help\nline (`doc`) or a bound of its range (`min`, `max`); empty goes back to the port's own.",
           "properties": {
             "promoted": {
               "properties": {
+                "field": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/PromotedField"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "group": {
                   "type": "string"
                 },
@@ -2118,6 +2158,19 @@
           ]
         },
         "icon": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "info": {
+          "description": "The info button, where a shell draws one (the iPad's, B189): a tap is `node.help`.",
           "items": {
             "format": "double",
             "type": "number"
@@ -2501,6 +2554,26 @@
             "faded"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "PromotedField": {
+      "description": "What of a promoted parameter is edited besides its label (decision 3A, 2026-11-29).",
+      "oneOf": [
+        {
+          "const": "doc",
+          "description": "The help line (`group.editPromoted {doc}`); empty shows the port's own.",
+          "type": "string"
+        },
+        {
+          "const": "min",
+          "description": "The lowest value (`group.editPromoted {min}`); empty clears it.",
+          "type": "string"
+        },
+        {
+          "const": "max",
+          "description": "The highest value (`group.editPromoted {max}`); empty clears it.",
+          "type": "string"
         }
       ]
     },
@@ -3189,6 +3262,22 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "editorsRaised": {
+          "additionalProperties": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "For an open editor asked for again, a count that rises each time (`node.editor`, B194):\nthe shell brings that editor's window forward, as for a pop-out's `raised`.",
+          "type": "object"
+        },
+        "help": {
+          "description": "The node whose help is shown (`node.help`, B189): a native shell shows `help.get` in a\npopover or window of its own, and closes it with `node.help {}`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "messages": {
           "description": "The Messages window is open (`view.messages`, N4 slice 5): a native shell shows the\nstatus bar's messages in full (`messages.get`) in a window or sheet of its own, and closes it\nwith `view.messages {open: false}`.",

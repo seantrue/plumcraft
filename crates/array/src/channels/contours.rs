@@ -41,7 +41,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             float_in("detail", 0.6, 0.0, 16.0, "How far a curve may stray from the contour, in pixels; larger is simpler"),
             float_in("min_area", 16.0, 0.0, 1e6, "Drop loops smaller than this, in square pixels"),
         ],
-        outputs: vec![out("svg", core_types::SVG, "The drawing")],
+        outputs: vec![out("svg", core_types::SVG, "The picture as a vector drawing (SVG)")],
         run: contour_svg,
     })]
 }

@@ -37,6 +37,7 @@
           "list": true,
           "name": "files",
           "socket": "socket",
+          "tooltip": "The paths of the matching files, sorted, as a list",
           "type": "STRING"
         }
       ]
@@ -71,6 +72,7 @@
         {
           "name": "value",
           "socket": "socket",
+          "tooltip": "The file's contents as a value, its type from its extension; a list when given several files",
           "type": "ANY"
         }
       ]
@@ -100,6 +102,7 @@
           "list": true,
           "name": "files",
           "socket": "socket",
+          "tooltip": "The chosen files' paths, as a list",
           "type": "STRING"
         }
       ]
@@ -154,6 +157,7 @@
           "list": true,
           "name": "files",
           "socket": "socket",
+          "tooltip": "The paths of the files, one for each value written",
           "type": "STRING"
         }
       ]
@@ -183,6 +187,7 @@
           "list": true,
           "name": "list",
           "socket": "socket",
+          "tooltip": "The items of every inner list, in order, as one list",
           "type": "ANY"
         }
       ]
@@ -224,6 +229,7 @@
           "list": true,
           "name": "tuples",
           "socket": "socket",
+          "tooltip": "Every combination as a tuple, a varying slowest",
           "type": "ANY"
         }
       ]
@@ -254,6 +260,7 @@
         {
           "name": "table",
           "socket": "socket",
+          "tooltip": "The table, a named column for each position in a row",
           "type": "ANY"
         }
       ]
@@ -284,6 +291,7 @@
         {
           "name": "rows",
           "socket": "socket",
+          "tooltip": "The rows of values, a list for each row, the column names first when header is on",
           "type": "ANY"
         }
       ]
@@ -312,18 +320,21 @@
           "list": true,
           "name": "a",
           "socket": "socket",
+          "tooltip": "The first item of each tuple, as a list",
           "type": "ANY"
         },
         {
           "list": true,
           "name": "b",
           "socket": "socket",
+          "tooltip": "The second item of each tuple, as a list",
           "type": "ANY"
         },
         {
           "list": true,
           "name": "c",
           "socket": "socket",
+          "tooltip": "The third item of each tuple, as a list (given only when every tuple has three)",
           "type": "ANY"
         }
       ]
@@ -365,6 +376,7 @@
           "list": true,
           "name": "tuples",
           "socket": "socket",
+          "tooltip": "The items paired up in order, one tuple for each position",
           "type": "ANY"
         }
       ]
@@ -390,6 +402,7 @@
           "list": true,
           "name": "values",
           "socket": "socket",
+          "tooltip": "The on/off values as a list: the node it feeds runs once for each",
           "type": "BOOL"
         }
       ]
@@ -419,6 +432,7 @@
           "list": true,
           "name": "values",
           "socket": "socket",
+          "tooltip": "The choices as a list: the node it feeds runs once for each",
           "type": "STRING"
         }
       ]
@@ -444,6 +458,7 @@
           "list": true,
           "name": "values",
           "socket": "socket",
+          "tooltip": "The numbers as a list: the node it feeds runs once for each",
           "type": "FLOAT"
         }
       ]
@@ -469,6 +484,7 @@
           "list": true,
           "name": "values",
           "socket": "socket",
+          "tooltip": "The whole numbers as a list: the node it feeds runs once for each",
           "type": "INT"
         }
       ]
@@ -519,6 +535,7 @@
           "list": true,
           "name": "values",
           "socket": "socket",
+          "tooltip": "The num numbers from start to stop, as a list",
           "type": "FLOAT"
         }
       ]
@@ -591,18 +608,21 @@
           "list": true,
           "name": "x",
           "socket": "socket",
+          "tooltip": "The x of each point, as a list that zips with the other coordinates",
           "type": "FLOAT"
         },
         {
           "list": true,
           "name": "y",
           "socket": "socket",
+          "tooltip": "The y of each point, as a list that zips with the other coordinates",
           "type": "FLOAT"
         },
         {
           "list": true,
           "name": "xy",
           "socket": "socket",
+          "tooltip": "The points as (x, y) tuples",
           "type": "ANY"
         }
       ]
@@ -691,24 +711,28 @@
           "list": true,
           "name": "x",
           "socket": "socket",
+          "tooltip": "The x of each point, as a list that zips with the other coordinates",
           "type": "FLOAT"
         },
         {
           "list": true,
           "name": "y",
           "socket": "socket",
+          "tooltip": "The y of each point, as a list that zips with the other coordinates",
           "type": "FLOAT"
         },
         {
           "list": true,
           "name": "z",
           "socket": "socket",
+          "tooltip": "The z of each point, as a list that zips with the other coordinates",
           "type": "FLOAT"
         },
         {
           "list": true,
           "name": "xyz",
           "socket": "socket",
+          "tooltip": "The points as (x, y, z) tuples",
           "type": "ANY"
         }
       ]
@@ -734,6 +758,7 @@
           "list": true,
           "name": "values",
           "socket": "socket",
+          "tooltip": "The texts as a list: the node it feeds runs once for each",
           "type": "STRING"
         }
       ]

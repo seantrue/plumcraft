@@ -367,6 +367,9 @@ impl Graph {
                 if !v.is_finite() {
                     return Err(bad(format!("{name} must be a finite number")));
                 }
+                if port.ty == scalars::INT && v.fract() != 0.0 {
+                    return Err(bad(format!("{name} {v}: the bound of a whole-number port must be a whole number")));
+                }
                 if port.min.is_some_and(|m| v < m) || port.max.is_some_and(|m| v > m) {
                     let fmt = |b: Option<f64>| b.map_or_else(|| "…".to_owned(), |b| b.to_string());
                     return Err(bad(format!("{name} {v} is outside {}'s range {}..{}", current.port, fmt(port.min), fmt(port.max))));
@@ -812,6 +815,33 @@ mod tests {
         let p = &g.group(&id).unwrap().promoted[0];
         assert_eq!((p.label.as_str(), p.doc.as_str(), p.min, p.max), ("delay", "how long", None, Some(5.0)));
         assert!(g.edit_promoted(&c, &id, "delay", &PromotedEdit { label: Some("label".into()), ..Default::default() }).is_err(), "taken");
+    }
+
+    /// A whole-number port's bound is a whole number (2026-11-29): the command refuses 2.5, while a
+    /// file that already holds one loads unchanged (a file is never refused for it; the bound is
+    /// kept as it is, and the next edit of the range must make it whole).
+    #[test]
+    fn a_whole_number_ports_bound_must_be_whole_but_an_old_file_still_loads() {
+        let c: SchemaReply = serde_json::from_value(serde_json::json!({"v": 2, "nodes": [
+            {"id": "t.count", "inputs": [{"name": "n", "type": "INT", "default": 2, "min": 0.0, "max": 100.0, "socket": "both"}],
+             "outputs": [{"name": "n", "type": "INT"}]}]}))
+        .unwrap();
+        let mut g = Graph::new();
+        let n = add(&mut g, &c, "t.count");
+        let id = g.create_group("g", std::slice::from_ref(&n), &[]).unwrap();
+        g.promote(&c, &id, PortRef::new(n.clone(), "n"), "n", "").unwrap();
+        let e = |min: Option<Option<f64>>, max: Option<Option<f64>>| PromotedEdit { min, max, ..Default::default() };
+        let r = g.edit_promoted(&c, &id, "n", &e(Some(Some(2.5)), None));
+        assert!(matches!(&r, Err(GraphError::BadRange { reason, .. }) if reason.contains("must be a whole number")), "{r:?}");
+        assert!(matches!(g.edit_promoted(&c, &id, "n", &e(None, Some(Some(7.25)))), Err(GraphError::BadRange { .. })));
+        g.edit_promoted(&c, &id, "n", &e(Some(Some(3.0)), Some(Some(9.0)))).unwrap();
+        assert_eq!(g.group(&id).unwrap().promoted[0].min, Some(3.0));
+        // a file written before the rule, with a fractional bound: it loads, the bound kept
+        let mut v = serde_json::to_value(&g).unwrap();
+        v["groups"][id.0.as_str()]["promoted"][0]["min"] = serde_json::json!(2.5);
+        let loaded = Graph::from_json(&v.to_string()).unwrap();
+        loaded.check_groups(Some(&c)).unwrap();
+        assert_eq!(loaded.group(&id).unwrap().promoted[0].min, Some(2.5));
     }
 
     #[test]

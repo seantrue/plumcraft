@@ -11,17 +11,20 @@ const WAVEFORMS: &[&str] = &["sine", "square", "saw", "triangle"];
 
 fn common() -> Vec<plumcraft_proto::catalogue::Port> {
     vec![
-        float("level_db", "Level", -6.0, -144.0, 0.0, "dBFS peak"),
-        float("seconds", "Seconds", 1.0, 0.001, MAX_SECONDS, "s"),
-        int("sample_rate", "Sample rate", 48_000, i64::from(MIN_RATE), i64::from(MAX_RATE)),
-        int("channels", "Channels", 1, 1, MAX_CHANNELS as i64),
+        float("level_db", "Level", -6.0, -144.0, 0.0, "The peak level, in dBFS (0 is full scale)"),
+        float("seconds", "Seconds", 1.0, 0.001, MAX_SECONDS, "How long the sound lasts, in seconds"),
+        int("sample_rate", "Sample rate", 48_000, i64::from(MIN_RATE), i64::from(MAX_RATE), "The result's samples per second, in Hz"),
+        int("channels", "Channels", 1, 1, MAX_CHANNELS as i64, "How many channels the result has (1 is mono, 2 stereo)"),
     ]
 }
 
 pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
-    let mut tone_in = vec![choice("waveform", "Waveform", WAVEFORMS, "sine"), float("frequency", "Frequency", 440.0, 0.0, 192_000.0, "Hz")];
+    let mut tone_in = vec![
+        choice("waveform", "Waveform", WAVEFORMS, "sine", "The shape of the wave: sine, square, saw or triangle"),
+        float("frequency", "Frequency", 440.0, 0.0, 192_000.0, "The tone's pitch, in Hz; it must be below 0.49 × the sample rate"),
+    ];
     tone_in.extend(common());
-    let mut noise_in = vec![int("seed", "Seed", 1, 0, 1 << 53)];
+    let mut noise_in = vec![int("seed", "Seed", 1, 0, 1 << 53, "Where the random numbers start: the same seed gives the same noise")];
     noise_in.extend(common());
     vec![
         op(
@@ -31,7 +34,7 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                 &["Sources"],
                 "A band-limited test tone (sine, square, saw, triangle) peaking at the level, the same on every channel.",
                 tone_in,
-                vec![output("audio", AUDIO)],
+                vec![output("audio", AUDIO, "The tone, the same on every channel")],
             ),
             tone,
         ),
@@ -42,7 +45,7 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                 &["Sources"],
                 "Uniform white noise peaking at or below the level; each channel its own stream. The same seed gives the same noise.",
                 noise_in,
-                vec![output("audio", AUDIO)],
+                vec![output("audio", AUDIO, "The noise, a stream of its own on each channel")],
             ),
             noise,
         ),

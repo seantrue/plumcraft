@@ -85,6 +85,9 @@ pub mod part {
     pub const ROW: u32 = 8;
     pub const PREVIEW: u32 = 9;
     pub const FOOTER: u32 = 10;
+    /// The info button a shell without hover draws in a header (the iPad's, B189): a tap is
+    /// `node.help`.
+    pub const INFO: u32 = 11;
     /// A pin's side.
     pub const INPUT: u32 = 1;
     pub const OUTPUT: u32 = 2;
@@ -103,8 +106,15 @@ pub mod part {
 }
 
 /// The names of a face's parts in `geometry.set` (`parts`), and their codes.
-const PART_NAMES: [(&str, u32); 6] =
-    [("title", part::TITLE), ("chevron", part::CHEVRON), ("icon", part::ICON), ("menu", part::MENU), ("enter", part::ENTER), ("preview", part::PREVIEW)];
+const PART_NAMES: [(&str, u32); 7] = [
+    ("title", part::TITLE),
+    ("chevron", part::CHEVRON),
+    ("icon", part::ICON),
+    ("menu", part::MENU),
+    ("enter", part::ENTER),
+    ("preview", part::PREVIEW),
+    ("info", part::INFO),
+];
 
 /// A named part of a face, in face coordinates (`[x0, y0, x1, y1]` from its top left).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -602,18 +612,24 @@ pub fn browse_rect(widget: Rect) -> Rect {
 }
 
 /// What a tap on a face's footer item does (a core gesture, the same in every shell): Save
-/// Result… saves (and Contact Sheet…, on the line's right half, when offered); any other line
-/// watches the node, as before.
+/// Result… saves (and Contact Sheet…, on the line's right half, when offered); a Share Result's
+/// Share Result… shares (FR9); an editor's line (Edit Mask…) opens the node's editor, as the
+/// row's caption and the node's menu do (before, it watched the node and so opened its output's
+/// value window); any other line watches the node, as before.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FooterTap {
     Watch,
     Save { port: String, sheet: bool },
+    Share,
+    Editor,
 }
 
 impl FooterTap {
     fn of(f: &crate::scene::Footer) -> FooterTap {
         match f {
-            crate::scene::Footer::Save { port, sheet } => FooterTap::Save { port: port.clone(), sheet: *sheet },
+            crate::scene::Footer::Save { port, sheet, .. } => FooterTap::Save { port: port.clone(), sheet: *sheet },
+            crate::scene::Footer::Share { .. } => FooterTap::Share,
+            crate::scene::Footer::Editor { .. } => FooterTap::Editor,
             _ => FooterTap::Watch,
         }
     }
@@ -1335,6 +1351,7 @@ impl Snapshot {
                     (part::ROW, "row"),
                     (part::PREVIEW, "preview"),
                     (part::FOOTER, "footer"),
+                    (part::INFO, "info"),
                 ];
                 v["part"] = json!(names.iter().find(|(c, _)| *c == h.part).map(|(_, n)| *n));
                 v["node"] = json!(face(h.node).map(|f| f.id.as_str()));
@@ -1458,8 +1475,24 @@ impl Snapshot {
 
     /// The rect of face `nid`'s Save Result… footer line, when it has one the shell measured.
     pub fn save_footer_rect(&self, nid: u64) -> Option<Rect> {
+        self.footer_rect(nid, |t| matches!(t, FooterTap::Save { .. }))
+    }
+
+    /// The rect of face `nid`'s Share Result… footer line (FR9), when it has one the shell
+    /// measured: where the share picker opens.
+    pub fn share_footer_rect(&self, nid: u64) -> Option<Rect> {
+        self.footer_rect(nid, |t| matches!(t, FooterTap::Share))
+    }
+
+    /// The rect of face `nid`'s editor line in its footer (Edit Mask…), when it has one the
+    /// shell measured.
+    pub fn editor_footer_rect(&self, nid: u64) -> Option<Rect> {
+        self.footer_rect(nid, |t| matches!(t, FooterTap::Editor))
+    }
+
+    fn footer_rect(&self, nid: u64, which: impl Fn(&FooterTap) -> bool) -> Option<Rect> {
         let f = self.face_by_nid(nid)?;
-        let k = i32::try_from(f.footer.iter().position(|t| matches!(t, FooterTap::Save { .. }))?).ok()?;
+        let k = i32::try_from(f.footer.iter().position(which)?).ok()?;
         f.parts.iter().find(|(c, i, _)| *c == part::FOOTER && *i == k).map(|(_, _, r)| *r)
     }
 
@@ -1754,6 +1787,16 @@ pub fn locate(snap: &Snapshot, measured: &Measured, params: &Value) -> Result<Va
                     .save_footer_rect(nid)
                     .map(|f| Point::new(f.min.x + f.width() / 4.0, f.center().y))
                     .ok_or_else(|| format!("face {} has no Save Result… line measured", crate::selection::shown_id(id)))?,
+                // a Share Result's Share Result… line (FR9), its middle: where the shell measured it
+                ("share", _) => snap
+                    .share_footer_rect(nid)
+                    .map(|f| f.center())
+                    .ok_or_else(|| format!("face {} has no Share Result… line measured", crate::selection::shown_id(id)))?,
+                // the footer's editor line (Edit Mask…), its middle: where the shell measured it
+                ("editor", _) => snap
+                    .editor_footer_rect(nid)
+                    .map(|f| f.center())
+                    .ok_or_else(|| format!("face {} has no editor line measured", crate::selection::shown_id(id)))?,
                 (other, _) => match PART_NAMES.iter().find(|(n, _)| *n == other) {
                     Some((_, code)) => snap
                         .part_rect(nid, *code)
@@ -1761,7 +1804,7 @@ pub fn locate(snap: &Snapshot, measured: &Measured, params: &Value) -> Result<Va
                         .ok_or_else(|| format!("face {} has no {other} measured", crate::selection::shown_id(id)))?,
                     None => {
                         return Err(format!(
-                            "part {:?}: center, header, body, save, or a part the shell measured (title, chevron, icon, menu, enter, preview)",
+                            "part {:?}: center, header, body, save, share, editor, or a part the shell measured (title, chevron, icon, menu, enter, preview)",
                             other.chars().take(32).collect::<String>()
                         ));
                     }

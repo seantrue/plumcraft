@@ -645,6 +645,46 @@
       ]
     },
     {
+      "name": "ports: Share Result shares a value in a format Save Result offers for it, and a cancelled share leaves nothing behind",
+      "about": "FR9 (the maintainer, 2026-11-28: \"1 yes, 2 any value, core node, warning on \\\"share result\\\" for unsupported\"; \"FR9 - same format as \\\"Save ...\\\" node.\"). A core node, core.share, takes any value; no engine runs it. Its face has a Share Result… line and a format row whose choices are the formats Save Result… offers for the value wired in, its default first and picked. Its menu offers Share Result… (node.share {node, ask: true}). Pressed (`footer`: a tap on the line, a core gesture in every shell that measures its footer's lines), the engine writes the value in the chosen format to a file of its own and the share ask follows with it, naming the node, so the picker opens by its button; the engine's Read Text File node reads the file back. A share cancelled removes the file (the reader then fails); one answered keeps it. `share`: the shell has a share sheet (a shell without one shows the line disabled, with the reason, and a warning: its own tests). `saves`: the case's files are read from where the engine wrote them",
+      "half": "edit",
+      "needs": ["engine:ports", "saves"],
+      "steps": [
+        {"only": "ports_installed", "call": "command.run", "params": {"command": "engine.use", "params": {"engine": "ports"}}},
+        {"only": "ports_installed", "call": "ui.inspect", "until": {"/result/engine/engines": {"$deep": {"id": "ports", "state": {"$deep": {"state": "connected"}}}}}, "timeout": 60},
+        {"call": "command.run", "params": {"command": "node.add", "params": {"kind": "ports.edge", "pos": [0, 0]}}, "save": {"e": "/result/id"}},
+        {"call": "command.run", "params": {"command": "node.add", "params": {"kind": "ports.result", "pos": [600, 0]}}, "save": {"r": "/result/id"}},
+        {"call": "command.run", "params": {"command": "node.add", "params": {"kind": "core.share", "pos": [1200, 0]}}, "save": {"s": "/result/id"}},
+        {"call": "command.run", "params": {"command": "node.add", "params": {"kind": "ports.read", "pos": [0, 600]}}, "save": {"p": "/result/id"}},
+        {"call": "command.run", "params": {"command": "node.set", "params": {"node": "$e", "port": "seed", "value": "plum"}}},
+        {"call": "command.run", "params": {"command": "wire.connect", "params": {"from": {"node": "$e", "port": "text"}, "to": {"node": "$r", "port": "text"}}}},
+        {"call": "command.run", "params": {"command": "wire.connect", "params": {"from": {"node": "$r", "port": "text"}, "to": {"node": "$s", "port": "value"}}}},
+        {"call": "scene.get", "expect": {"/result/nodes": {"$find": {"where": {"id": "$s"}, "want": {"/header/about/name": "Share Result", "/footer": {"$deep": {"kind": "share", "label": "Share Result…"}}, "/inputs": {"$find": {"where": {"key": "format"}, "want": {"/widget/kind": "choice", "/widget/value": "quoted", "/widget/choices/0/value": "quoted", "/widget/choices/1/value": "txt", "/widget/choices": {"$len": 2}}}}}}}}},
+        {"call": "menu.get", "params": {"context": {"kind": "node", "node": "$s"}}, "expect": {"/result/items": {"$find": {"where": {"label": "Share Result…"}, "want": {"/command": "node.share", "/params/ask": true, "/params/node": "$s"}}}}},
+        {"call": "command.run", "params": {"command": "node.share", "params": {"node": "$e"}}, "ok": false},
+        {"call": "command.run", "params": {"command": "node.share", "params": {"node": "$s", "format": "png"}}, "ok": false},
+        {"call": "command.run", "params": {"command": "node.share", "params": {"node": "$s", "format": 3}}, "ok": false},
+        {"call": "command.run", "params": {"command": "node.set", "params": {"node": "$s", "port": "format", "value": "txt"}}},
+        {"call": "scene.get", "expect": {"/result/nodes": {"$find": {"where": {"id": "$s"}, "want": {"/inputs": {"$find": {"where": {"key": "format"}, "want": {"/widget/value": "txt"}}}}}}}},
+        {"only": ["share", "footer"], "call": "geometry.locate", "params": {"node": "$s", "part": "share"}, "until": {"/result/at": {"$exists": true}}, "timeout": 20},
+        {"only": ["share", "footer"], "gesture": {"kind": "tap", "at": {"$locate": {"node": "$s", "part": "share"}}, "slop": 1}, "expect": {"/result/hit/part": "footer", "/result/commands/1/command": "node.share", "/result/commands/1/params": {"node": "$s", "ask": true}, "/result/commands/1/ok": true}},
+        {"only": ["share", "footer"], "call": "ui.inspect", "until": {"/result/asks": {"$find": {"where": {"kind": "share"}, "want": {"/params/node": "$s", "/params/subject": "Result.txt"}}}}, "timeout": 30, "save": {"f": "/result/asks/0/ask", "ff": "/result/asks/0/params/file"}},
+        {"only": ["share", "footer"], "call": "ask.answer", "params": {"ask": "$f", "cancel": true}},
+        {"only": ["share", "footer"], "call": "command.run", "params": {"command": "node.set", "params": {"node": "$p", "port": "file", "value": "$ff"}}},
+        {"only": ["share", "footer"], "call": "command.run", "params": {"command": "run.watch", "params": {"node": "$p", "port": "text"}}},
+        {"only": ["share", "footer"], "call": "ui.waitRun", "params": {"timeout": 60}},
+        {"only": ["share", "footer"], "call": "ui.inspect", "until": {"/result/run/nodes/$p/state": "error"}, "timeout": 20},
+        {"only": "share", "call": "ui.invoke", "params": {"command": "node.share", "params": {"node": "$s"}}, "expect": {"/result/invoked": "node.share"}},
+        {"only": "share", "call": "ui.inspect", "until": {"/result/asks": {"$find": {"where": {"kind": "share"}, "want": {"/params/node": "$s", "/params/subject": "Result.txt", "/params/files": {"$len": 1}}}}}, "timeout": 30, "save": {"a": "/result/asks/0/ask", "af": "/result/asks/0/params/file"}},
+        {"only": "share", "call": "ui.inspect", "expect": {"/result/save/last/ok": true, "/result/save/last/paths/0": "$af"}},
+        {"only": "share", "call": "ask.answer", "params": {"ask": "$a", "answer": {"notice": "Shared"}}},
+        {"call": "command.run", "params": {"command": "node.set", "params": {"node": "$p", "port": "file", "value": "$af"}}, "only": "share"},
+        {"call": "command.run", "params": {"command": "run.watch", "params": {"node": "$p", "port": "text"}}, "only": "share"},
+        {"only": "share", "call": "ui.waitRun", "params": {"timeout": 60}},
+        {"only": "share", "call": "ui.inspect", "until": {"/result/watched/excerpt/text": "[plum]"}, "timeout": 20}
+      ]
+    },
+    {
       "name": "ports: saving an array that isn't shaped like a picture as PNG asks first",
       "about": "Decisions 2A and 3A (2026-11-22): the test engine's result Strip is a 4 by 1000 array. Save Result… to a .png file is a person's save (`question`), so the engine answers with a question instead of writing, and the core asks its prompt (kind saveShape: Save as PNG anyway, Save as NumPy (.npy), Cancel, the shape in its detail). NumPy writes the .npy file beside the name chosen; asked again, PNG anyway writes the picture; a script's run.save with an explicit path is never asked. `saves`: the driver's shell can write the case's $scratch folder",
       "half": "edit",
@@ -909,6 +949,26 @@
         {"geometry": [{"node": "$n", "size": [200, 80], "header": 28, "pins": {"in": [43], "out": [43]}, "rows": [[90, 34, 190, 52]], "parts": {"menu": [176, 4, 194, 24]}}]},
         {"gesture": {"kind": "tap", "at": {"$locate": {"node": "$n", "part": "menu"}}, "slop": 1}, "only": "rows", "expect": {"/result/commands": {"$len": 0}, "/result/context": {"kind": "node", "node": "$n"}, "/result/menu": {"$exists": true}}},
         {"call": "scene.get", "expect": {"/result/selection/nodes": {"$len": 0}}}
+      ]
+    },
+    {
+      "name": "the info button opens the node's help",
+      "about": "B189 (the maintainer's decision 2B): Node Help… is in the node's menu on every shell, and help.get gives the node's description and each port's help; a tap on a face's info button (the part info, drawn by a shell without hover, the iPad) runs node.help on the node, and node.help with no node closes it",
+      "half": "read",
+      "steps": [
+        {"call": "command.run", "params": {"command": "node.add", "params": {"kind": "text.upper", "pos": [0, 0]}}, "save": {"n": "/result/id"}},
+        {"geometry": [{"node": "$n", "size": [200, 80], "header": 28, "pins": {"in": [43], "out": [43]}, "rows": [null], "parts": {"menu": [176, 4, 194, 24], "info": [154, 4, 172, 24]}}]},
+        {"call": "menu.get", "params": {"context": {"kind": "node", "node": "$n"}}, "expect": {"/result/items": {"$find": {"where": {"command": "node.help"}, "want": {"/params/node": "$n"}}}}},
+        {"call": "help.get", "params": {"node": "$n"}, "expect": {"/result/node": "$n", "/result/open": false, "/result/about/known": true, "/result/inputs/0/key": "text", "/result/outputs/0/key": "text"}},
+        {"call": "help.get", "params": {"junk": 1}, "ok": false},
+        {"gesture": {"kind": "tap", "at": {"$locate": {"node": "$n", "part": "info"}}, "slop": 1}, "only": "info", "expect": {"/result/commands/0/command": "node.help", "/result/commands/0/params/node": "$n"}},
+        {"call": "scene.get", "only": "info", "expect": {"/result/view/windows/help": "$n", "/result/selection/nodes": {"$len": 0}}},
+        {"call": "help.get", "only": "info", "expect": {"/result/node": "$n", "/result/open": true}},
+        {"call": "command.run", "params": {"command": "node.help", "params": {"node": "$n"}}},
+        {"call": "help.get", "expect": {"/result/open": true}},
+        {"call": "command.run", "params": {"command": "node.help", "params": {}}},
+        {"call": "scene.get", "expect": {"/result/view/windows/help": {"$exists": false}}},
+        {"call": "help.get", "ok": false}
       ]
     },
     {
@@ -2674,7 +2734,7 @@
         {"call": "scene.get", "expect": {"/result/nodes": {"$find": {"where": {"id": "group:$g"}, "want": {"/inputs": {"$find": {"where": {"key": "find"}, "want": {"/section": "Swap", "/label": "find"}}}}}}}},
         {"call": "scene.get", "expect": {"/result/nodes": {"$find": {"where": {"id": "group:$g"}, "want": {"/inputs": {"$find": {"where": {"key": "with"}, "want": {"/label": "with", "/node": "$a"}}}}}}}},
         {"call": "scene.get", "expect": {"/result/nodes": {"$find": {"where": {"id": "group:$g"}, "want": {"/inputs": {"$find": {"where": {"key": "times"}, "want": {"/section": "Echo"}}}}}}}},
-        {"call": "menu.get", "params": {"context": {"kind": "input", "port": {"node": "$a", "port": "find"}}}, "expect": {"/result/items/0/command": "name.edit", "/result/items/0/label": "Rename Parameter…", "/result/items/1/command": "group.editPromoted", "/result/items/1/enabled": false}},
+        {"call": "menu.get", "params": {"context": {"kind": "input", "port": {"node": "$a", "port": "find"}}}, "expect": {"/result/items/0/command": "name.edit", "/result/items/0/label": "Rename Parameter…", "/result/items/1/label": "Help Line…", "/result/items/2/label": "Minimum…", "/result/items/2/enabled": false, "/result/items/5/command": "group.editPromoted", "/result/items/5/enabled": false}},
         {"call": "command.run", "params": {"command": "group.editPromoted", "params": {"group": "$g", "label": "find", "newLabel": "look for"}}},
         {"call": "scene.get", "expect": {"/result/nodes": {"$find": {"where": {"id": "group:$g"}, "want": {"/inputs": {"$find": {"where": {"key": "find"}, "want": {"/label": "look for", "/section": "Swap"}}}}}}}},
         {"call": "graph.get", "expect": {"/result/groups/$g/promoted/0/label": "look for", "/result/groups/$g/promoted/0/port/port": "find"}},
@@ -2683,6 +2743,36 @@
         {"call": "graph.get", "expect": {"/result/groups/$g/promoted/0/label": "look for"}},
         {"call": "command.run", "params": {"command": "node.title", "params": {"node": "$a", "title": "Swap words"}}},
         {"call": "scene.get", "expect": {"/result/nodes": {"$find": {"where": {"id": "group:$g"}, "want": {"/inputs": {"$find": {"where": {"key": "find"}, "want": {"/section": "Swap words"}}}}}}}}
+      ]
+    },
+    {
+      "name": "a promoted parameter's help line and range are set from its row's menu through the core's name editor",
+      "about": "Decision 3A (2026-11-29): a promoted number's row menu has Help Line…, Minimum… and Maximum…, each the core's one-line editor (name.edit {promoted: {group, label, field}}); name.set commits through group.editPromoted, the core refuses what isn't a number, a bound outside the inner port's range and min above max, the editor staying open; an empty entry goes back to the port's own; the graph keeps doc, min and max. A text parameter's range items are disabled with why",
+      "half": "edit",
+      "steps": [
+        {"call": "command.run", "params": {"command": "node.add", "params": {"kind": "text.repeat", "pos": [0, 0]}}, "save": {"b": "/result/id"}},
+        {"call": "command.run", "params": {"command": "node.add", "params": {"kind": "text.replace", "pos": [300, 0]}}, "save": {"a": "/result/id"}},
+        {"call": "command.run", "params": {"command": "group.create", "params": {"nodes": ["$a", "$b"], "name": "words", "collapsed": true}}, "save": {"g": "/result/id"}},
+        {"call": "command.run", "params": {"command": "group.promote", "params": {"group": "$g", "port": {"node": "$b", "port": "times"}}}},
+        {"call": "command.run", "params": {"command": "group.promote", "params": {"group": "$g", "port": {"node": "$a", "port": "find"}}}},
+        {"call": "menu.get", "params": {"context": {"kind": "input", "port": {"node": "$b", "port": "times"}}}, "expect": {"/result/items/1/label": "Help Line…", "/result/items/1/command": "name.edit", "/result/items/1/params/promoted/field": "doc", "/result/items/2/label": "Minimum…", "/result/items/2/enabled": true, "/result/items/3/label": "Maximum…", "/result/items/3/params/promoted/field": "max", "/result/items/7/label": "Use the Port's Own Range", "/result/items/7/enabled": false}},
+        {"call": "menu.get", "params": {"context": {"kind": "input", "port": {"node": "$a", "port": "find"}}}, "expect": {"/result/items/2/label": "Minimum…", "/result/items/2/enabled": false, "/result/items/2/reason": "only numbers have a range ($a.find is STRING)"}},
+        {"call": "command.run", "params": {"command": "name.edit", "params": {"promoted": {"group": "$g", "label": "times", "field": "doc"}}}, "expect": {"/result/label": "Parameter help line", "/result/text": ""}},
+        {"call": "command.run", "params": {"command": "name.set", "params": {"text": "How often the words repeat"}}, "expect": {"/result/ran": "group.editPromoted"}},
+        {"call": "command.run", "params": {"command": "name.edit", "params": {"promoted": {"group": "$g", "label": "times", "field": "min"}}}, "expect": {"/result/label": "Parameter minimum", "/result/hint": "0 (the port's)"}},
+        {"call": "command.run", "params": {"command": "name.set", "params": {"text": "two"}}, "ok": false},
+        {"call": "command.run", "params": {"command": "name.set", "params": {"text": "-1"}}, "ok": false},
+        {"call": "command.run", "params": {"command": "name.set", "params": {"text": "2"}}, "expect": {"/result/ran": "group.editPromoted"}},
+        {"call": "command.run", "params": {"command": "name.edit", "params": {"promoted": {"group": "$g", "label": "times", "field": "max"}}}},
+        {"call": "command.run", "params": {"command": "name.set", "params": {"text": "1"}}, "ok": false},
+        {"call": "command.run", "params": {"command": "name.set", "params": {"text": "10"}}},
+        {"call": "graph.get", "expect": {"/result/groups/$g/promoted/0/doc": "How often the words repeat", "/result/groups/$g/promoted/0/min": 2, "/result/groups/$g/promoted/0/max": 10}},
+        {"call": "command.run", "params": {"command": "name.edit", "params": {"promoted": {"group": "$g", "label": "times", "field": "max"}}}, "expect": {"/result/text": "10"}},
+        {"call": "command.run", "params": {"command": "name.set", "params": {"text": ""}}},
+        {"call": "graph.get", "expect": {"/result/groups/$g/promoted/0/min": 2, "/result/groups/$g/promoted/0/max": {"$exists": false}}},
+        {"call": "command.run", "params": {"command": "edit.undo", "params": {}}},
+        {"call": "graph.get", "expect": {"/result/groups/$g/promoted/0/max": 10}},
+        {"call": "menu.get", "params": {"context": {"kind": "input", "port": {"node": "$b", "port": "times"}}}, "expect": {"/result/items/6/label": "Use the Port's Own Help Line", "/result/items/6/enabled": true, "/result/items/7/enabled": true}}
       ]
     },
     {

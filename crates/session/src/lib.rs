@@ -43,6 +43,7 @@ pub mod run;
 pub mod run_cmds;
 pub mod save_cmds;
 pub mod settings_cmds;
+pub mod share;
 pub mod trust;
 pub mod view_cmds;
 pub mod viewer_cmds;
@@ -274,11 +275,16 @@ impl Default for Session {
     }
 }
 
-/// `catalog` with core's own nodes: Convert, offered beside the engines'
-/// (docs/research/20-convert.md). An empty catalogue (no engine yet) stays empty.
+/// `catalog` with core's own nodes: Convert (docs/research/20-convert.md) and Share Result
+/// (FR9), offered beside the engines'. An empty catalogue (no engine yet) stays empty.
 fn with_core_nodes(mut catalog: SchemaReply) -> SchemaReply {
-    if !catalog.nodes.is_empty() && !catalog.nodes.iter().any(|n| n.id == plumcraft_proto::convert::KIND) {
-        catalog.nodes.push(plumcraft_proto::convert::def().clone());
+    if catalog.nodes.is_empty() {
+        return catalog;
+    }
+    for def in [plumcraft_proto::convert::def(), plumcraft_proto::share::def()] {
+        if !catalog.nodes.iter().any(|n| n.id == def.id) {
+            catalog.nodes.push(def.clone());
+        }
     }
     catalog
 }
@@ -631,8 +637,10 @@ impl Session {
                     // a new graph: its pop-outs followed the old one's ports
                     self.views.popouts.clear();
                     self.views.editors.clear();
+                    self.views.editors_raised.clear();
                     // and its parameters inspector was on one of its nodes (N4 slice 3)
                     self.views.parameters = None;
+                    self.views.help = None;
                     viewer_cmds::clear(self);
                     doc_edits::clear(self);
                 } else {
@@ -641,6 +649,9 @@ impl Session {
                     viewer_cmds::prune(self);
                     if self.views.parameters.as_ref().is_some_and(|n| self.graph.node(n).is_none()) {
                         self.views.parameters = None;
+                    }
+                    if self.views.help.as_ref().is_some_and(|n| self.graph.node(n).is_none()) {
+                        self.views.help = None;
                     }
                     doc_edits::prune(self);
                 }

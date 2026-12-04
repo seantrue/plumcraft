@@ -55,6 +55,8 @@ _MEDIA = {"TXT": "text/plain", "MD": "text/markdown", "HTML": "text/html", "CSV"
 MAX_FILE = 64 << 20
 MAX_ROWS = 1_000_000
 _INT = re.compile(r"-?[0-9]+")
+# What the `text` family's nodes do (the Rust engine's `FAMILY`).
+FAMILY = "Nodes that make, change and count text, read and write text files, and convert between text, tables, JSON and arrays."
 _DECIMAL = re.compile(r"-?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][-+]?[0-9]+)?")
 
 # Unicode White_Space, as Rust's `split_whitespace` uses it (Python's `str.split` also splits on
@@ -75,47 +77,79 @@ class TextEngine(Engine):
     salt = f"py:plumcraft-text+{__version__}"
     category = "Text"
     family = "text"
+    families = (("text", "Text", FAMILY),)
     wires = (Text, String, Int, Float, Bool, Enum, Table, Array, Json, Txt, Md, Html, Csv)
     # Every building block (Vary, sequences, files), as the Rust engine's `.with_building_blocks()`.
     building_blocks = True
 
-    @node("Text")
-    def literal(self, text: str = "") -> Text:
+    @node("Text", description="Text typed into the node, as a value other nodes can take.")
+    def literal(self, text: Annotated[str, Port(tooltip="The text this node gives, typed here")] = "") -> Annotated[Text, Port(tooltip="The text as typed")]:
         return text
 
-    @node("Upper case")
-    def upper(self, text: Text) -> Text:
+    @node("Upper case", description="The text in upper case, by Unicode's case rules (ß becomes SS).")
+    def upper(self, text: Annotated[Text, Port(tooltip="The text to change")]) -> Annotated[Text, Port(tooltip="The text with every letter in upper case")]:
         return text.upper()
 
-    @node("Lower case")
-    def lower(self, text: Text) -> Text:
+    @node("Lower case", description="The text in lower case, by Unicode's case rules.")
+    def lower(self, text: Annotated[Text, Port(tooltip="The text to change")]) -> Annotated[Text, Port(tooltip="The text with every letter in lower case")]:
         return text.lower()
 
-    @node("Reverse")
-    def reverse(self, text: Text) -> Text:
+    @node(
+        "Reverse",
+        description="The text backwards, one Unicode character (code point) at a time, so a letter and a combining accent after it come apart.",
+    )
+    def reverse(
+        self, text: Annotated[Text, Port(tooltip="The text to reverse")]
+    ) -> Annotated[Text, Port(tooltip="The text with its characters in reverse order")]:
         return text[::-1]
 
-    @node("Replace")
-    def replace(self, text: Text, find: str = "", with_: str = "") -> Text:
+    @node("Replace", description="Every occurrence of find in the text replaced by with, case sensitive. An empty find is an error.")
+    def replace(
+        self,
+        text: Annotated[Text, Port(tooltip="The text to search")],
+        find: Annotated[str, Port(tooltip="The text to look for, exactly as written (case matters); it must not be empty")] = "",
+        with_: Annotated[str, Port(tooltip="What each match becomes; left empty, the matches are deleted")] = "",
+    ) -> Annotated[Text, Port(tooltip="The text with every match replaced")]:
         if not find:
             raise ConfigError("find is empty")
         return text.replace(find, with_)
 
-    @node("Join")
-    def join(self, a: Text, b: Text, sep: str = " ") -> Text:
+    @node("Join", description="Two texts joined into one, a then sep then b.")
+    def join(
+        self,
+        a: Annotated[Text, Port(tooltip="The text that comes first")],
+        b: Annotated[Text, Port(tooltip="The text that comes second")],
+        sep: Annotated[str, Port(tooltip="What goes between a and b (a space unless changed; empty joins them directly)")] = " ",
+    ) -> Annotated[Text, Port(tooltip="a, the separator and b as one text")]:
         return f"{a}{sep}{b}"
 
-    @node("Word count", output="count")
-    def words(self, text: Text) -> int:
+    @node(
+        "Word count",
+        output="count",
+        description="How many words the text has: runs of characters between spaces, tabs and line breaks (Unicode white space).",
+    )
+    def words(self, text: Annotated[Text, Port(tooltip="The text to count the words of")]) -> Annotated[int, Port(tooltip="The number of words in the text")]:
         return len([w for w in _WHITESPACE.split(text) if w])
 
-    @node("Fail")
-    def fail(self, text: Text) -> Text:
+    @node("Fail", description="Always fails, for seeing how a failed node and the nodes after it look and behave.")
+    def fail(
+        self, text: Annotated[Text, Port(tooltip="Any text; the node fails without reading it")]
+    ) -> Annotated[Text, Port(tooltip="Never given: the node always fails")]:
         raise OpError("this node always fails")
 
     # Passes text through after `seconds`, reporting progress and stopping early on cancel.
-    @node("Slow", category=("Text", "Testing"))
-    def slow(self, text: Text, seconds: Annotated[float, Range(0, 600, invalid="clamp")] = 1.0, *, cx: Cx) -> Text:
+    @node(
+        "Slow",
+        category=("Text", "Testing"),
+        description="Passes the text on after a wait, reporting its progress and stopping when cancelled. For testing long runs.",
+    )
+    def slow(
+        self,
+        text: Annotated[Text, Port(tooltip="The text to pass on")],
+        seconds: Annotated[float, Range(0, 600, invalid="clamp"), Port(tooltip="How long to wait, in seconds (0 to 600)")] = 1.0,
+        *,
+        cx: Cx,
+    ) -> Annotated[Text, Port(tooltip="The same text, after the wait")]:
         start = time.monotonic()
         while time.monotonic() - start < seconds:
             if cx.cancelled():
@@ -128,8 +162,22 @@ class TextEngine(Engine):
     # Passes text through once the file `open` names exists (none named: at once), saying it is
     # waiting, stopping on cancel, giving up after `timeout` seconds: a node that waits for a
     # signal rather than a time (the person check's F29 and F36).
-    @node("Gate", category=("Text", "Testing"))
-    def gate(self, text: Text, open: str = "", timeout: Annotated[float, Range(0, 600, invalid="clamp")] = 60.0, *, cx: Cx) -> Text:
+    @node(
+        "Gate",
+        category=("Text", "Testing"),
+        description=(
+            "Passes the text on once the file open names exists, waiting until then and stopping when cancelled; "
+            "after timeout seconds it fails. For testing runs that wait on a signal."
+        ),
+    )
+    def gate(
+        self,
+        text: Annotated[Text, Port(tooltip="The text to pass on")],
+        open: Annotated[str, Port(tooltip="The path of the file to wait for; left empty, the text passes at once")] = "",
+        timeout: Annotated[float, Range(0, 600, invalid="clamp"), Port(tooltip="How long to wait for the file before failing, in seconds (0 to 600)")] = 60.0,
+        *,
+        cx: Cx,
+    ) -> Annotated[Text, Port(tooltip="The same text, once the file exists")]:
         start = time.monotonic()
         while open and not os.path.exists(open):
             if cx.cancelled():
@@ -143,24 +191,34 @@ class TextEngine(Engine):
     # Every kind of widget a face can hold, for the editors' inline-edit tests (N4 slice 2): a
     # text, a whole and a fractional number with their ranges, a switch, a choice, several
     # choices, several lines and a colour. It says what it was given, one line a setting.
-    @node("Every widget", category=("Text", "Testing"))
+    @node(
+        "Every widget",
+        category=("Text", "Testing"),
+        description=(
+            "One setting of every kind a node can have, for testing how an editor shows and edits them. It writes out what it was given, a line for each."
+        ),
+    )
     def widgets(
         self,
-        text: Text,
-        label: str = "hello",
-        count: Annotated[int, Range(0, 10, 1)] = 3,
-        amount: Annotated[float, Range(0, 1), Port(decimals=2)] = 0.5,
-        flag: bool = True,
-        mode: Literal["upper", "lower", "title"] = "upper",
-        tags: Annotated[str, Port(widget="multichoice")] = "",
-        note: Annotated[str, Port(widget="multiline")] = "",
-        tint: Annotated[str, Port(widget="hexcolor")] = "#3366cc",
-    ) -> Text:
+        text: Annotated[Text, Port(tooltip="The text on the first line, its case set by mode while flag is on")],
+        label: Annotated[str, Port(tooltip="A line of text, written before the text")] = "hello",
+        count: Annotated[int, Range(0, 10, 1), Port(tooltip="A whole number from 0 to 10, written out as count=")] = 3,
+        amount: Annotated[float, Range(0, 1), Port(decimals=2, tooltip="A number from 0 to 1, written out to two decimals")] = 0.5,
+        flag: Annotated[bool, Port(tooltip="On, mode sets the text's case; off, the text is left as it is")] = True,
+        mode: Annotated[Literal["upper", "lower", "title"], Port(tooltip="The case to put the text in while flag is on: upper, lower or title")] = "upper",
+        tags: Annotated[str, Port(widget="multichoice", tooltip="Several choices at once, written out as tags=")] = "",
+        note: Annotated[str, Port(widget="multiline", tooltip="Several lines of text, written out last")] = "",
+        tint: Annotated[str, Port(widget="hexcolor", tooltip="A colour as #rrggbb, written out as tint=")] = "#3366cc",
+    ) -> Annotated[Text, Port(tooltip="What the node was given, a line for each setting")]:
         return widgets_text(text, label, count, amount, flag, mode, tags, note, tint)
 
     # As the Rust engine: anything but a non-negative integer repeats twice, a million at most.
-    @node("Repeat")
-    def repeat(self, text: Text, times: Annotated[int, Range(0, 1e6, invalid="pass")] = 2) -> Text:
+    @node("Repeat", description="The text repeated end to end a number of times. A result over 64 MiB is an error.")
+    def repeat(
+        self,
+        text: Annotated[Text, Port(tooltip="The text to repeat")],
+        times: Annotated[int, Range(0, 1e6, invalid="pass"), Port(tooltip="How many copies to make, 0 to 1,000,000 (0 gives empty text)")] = 2,
+    ) -> Annotated[Text, Port(tooltip="The copies of the text, end to end")]:
         times = min(times, 1_000_000) if isinstance(times, int) and not isinstance(times, bool) and times >= 0 else 2
         if times * len(text.encode("utf-8")) > MAX_REPEAT:
             raise ConfigError(f"the result would exceed {MAX_REPEAT >> 20} MiB")
@@ -168,8 +226,16 @@ class TextEngine(Engine):
 
     # The Latin letters a-z, case-folded, in alphabetical order (as the Rust engine: Rust's
     # `is_alphabetic` and Python's `isalpha` disagree on parts of Unicode).
-    @node("Letter counts (a–z)")
-    def letters(self, text: Text) -> Table:
+    @node(
+        "Letter counts (a–z)",
+        description=(
+            "How often each Latin letter a to z appears in the text, upper and lower case counted together, as a table in "
+            "alphabetical order. Other characters, and letters that don't appear, are left out."
+        ),
+    )
+    def letters(
+        self, text: Annotated[Text, Port(tooltip="The text to count the letters of")]
+    ) -> Annotated[Table, Port(tooltip="A table with a letter column (a to z) and a count column")]:
         counts: dict[str, int] = {}
         for c in text:
             if c.isascii() and c.isalpha():
@@ -177,12 +243,20 @@ class TextEngine(Engine):
         keys = sorted(counts)
         return {"columns": [{"name": "letter", "type": "STRING", "values": keys}, {"name": "count", "type": "INT", "values": [counts[k] for k in keys]}]}
 
-    @node("Code points", output="codes")
-    def codes(self, text: Text) -> Array:
+    @node(
+        "Code points",
+        output="codes",
+        description="The Unicode code point of each character of the text, in order, as a 1-D array of unsigned 32-bit integers.",
+    )
+    def codes(
+        self, text: Annotated[Text, Port(tooltip="The text to read the characters of")]
+    ) -> Annotated[Array, Port(tooltip="One code point for each character, as unsigned 32-bit integers")]:
         return np.array([ord(c) for c in text], dtype="<u4")
 
-    @node("Load text")
-    def load(self, path: Annotated[str, File("open")] = "") -> Text:
+    @node("Load text", description="Reads a text file on the engine's machine. A file over 64 MiB, or one that isn't UTF-8, is an error.")
+    def load(
+        self, path: Annotated[str, File("open"), Port(tooltip="The text file to read: UTF-8, at most 64 MiB")] = ""
+    ) -> Annotated[Text, Port(tooltip="The file's text")]:
         if not path:
             raise ConfigError("path is empty")
         try:
@@ -209,11 +283,13 @@ class TextEngine(Engine):
         converts=True,
         lossless=True,
     )
-    def from_txt(self, txt: Txt) -> Text:
+    def from_txt(
+        self, txt: Annotated[Txt, Port(tooltip="A TXT file, its bytes UTF-8 text")]
+    ) -> Annotated[Text, Port(tooltip="The file's text, without a byte-order mark")]:
         return _utf8(txt, "txt")
 
     @node("Text to TXT", category=("Text", "Files"), description="Text as a TXT file, UTF-8. The inverse of TXT to Text.", converts=True, lossless=True)
-    def to_txt(self, text: Text) -> Txt:
+    def to_txt(self, text: Annotated[Text, Port(tooltip="The text to store")]) -> Annotated[Txt, Port(tooltip="A TXT file holding the text as UTF-8")]:
         return _file("TXT", text.encode("utf-8"))
 
     @node(
@@ -223,7 +299,9 @@ class TextEngine(Engine):
         converts=True,
         lossless=True,
     )
-    def from_md(self, md: Md) -> Text:
+    def from_md(
+        self, md: Annotated[Md, Port(tooltip="A Markdown file, its bytes UTF-8 text")]
+    ) -> Annotated[Text, Port(tooltip="The file's text, markup and all")]:
         return _utf8(md, "md")
 
     @node(
@@ -233,7 +311,9 @@ class TextEngine(Engine):
         converts=True,
         lossless=True,
     )
-    def to_md(self, text: Text) -> Md:
+    def to_md(
+        self, text: Annotated[Text, Port(tooltip="The Markdown text to store")]
+    ) -> Annotated[Md, Port(tooltip="A Markdown file holding the text as UTF-8")]:
         return _file("MD", text.encode("utf-8"))
 
     @node(
@@ -243,7 +323,9 @@ class TextEngine(Engine):
         converts=True,
         lossless=True,
     )
-    def from_html(self, html: Html) -> Text:
+    def from_html(
+        self, html: Annotated[Html, Port(tooltip="An HTML file, its bytes UTF-8 text")]
+    ) -> Annotated[Text, Port(tooltip="The file's HTML source, tags and all")]:
         return _utf8(html, "html")
 
     @node(
@@ -253,7 +335,9 @@ class TextEngine(Engine):
         converts=True,
         lossless=True,
     )
-    def to_html(self, text: Text) -> Html:
+    def to_html(
+        self, text: Annotated[Text, Port(tooltip="The HTML source to store")]
+    ) -> Annotated[Html, Port(tooltip="An HTML file holding the source as UTF-8")]:
         return _file("HTML", text.encode("utf-8"))
 
     @node(
@@ -262,11 +346,15 @@ class TextEngine(Engine):
         description="A CSV file (as GridCraft exports one) as a table: the first row names the columns, and each column's type comes from its values.",
         converts=True,
     )
-    def from_csv(self, csv: Csv) -> Table:
+    def from_csv(
+        self, csv: Annotated[Csv, Port(tooltip="A CSV file, its first row naming the columns")]
+    ) -> Annotated[Table, Port(tooltip="The table, a column for each CSV column")]:
         return read_csv(_utf8(csv, "csv"))
 
     @node("Table to CSV", category=("Text", "Files"), description="A table as a CSV file, a header line first. The inverse of CSV to Table.", converts=True)
-    def to_csv(self, table: Table) -> Csv:
+    def to_csv(
+        self, table: Annotated[Table, Port(tooltip="The table to write")]
+    ) -> Annotated[Csv, Port(tooltip="A CSV file, the column names on its first line")]:
         return _file("CSV", write_csv(table).encode("utf-8"))
 
     # Converters between core types (docs/research/20-convert.md, 6.3), as the Rust `pairs`
@@ -281,7 +369,9 @@ class TextEngine(Engine):
         ),
         converts=True,
     )
-    def text_to_table(self, text: Text) -> Table:
+    def text_to_table(
+        self, text: Annotated[Text, Port(tooltip="CSV text, its first row naming the columns")]
+    ) -> Annotated[Table, Port(tooltip="The table, a column for each CSV column")]:
         return read_csv(text)
 
     @node(
@@ -290,7 +380,9 @@ class TextEngine(Engine):
         description="A table as CSV text, a header line first, as Table to CSV writes a file. The inverse of Text to Table.",
         converts=True,
     )
-    def table_to_text(self, table: Table) -> Text:
+    def table_to_text(
+        self, table: Annotated[Table, Port(tooltip="The table to write out")]
+    ) -> Annotated[Text, Port(tooltip="The table as CSV text, the column names first")]:
         return write_csv(table)
 
     @node(
@@ -300,7 +392,9 @@ class TextEngine(Engine):
         converts=True,
         lossless=True,
     )
-    def json_to_text(self, json: Json) -> Text:
+    def json_to_text(
+        self, json: Annotated[Json, Port(tooltip="Any JSON value")]
+    ) -> Annotated[Text, Port(tooltip="The value as JSON text, indented by two spaces, keys sorted")]:
         return json_text(json)
 
     @node(
@@ -309,7 +403,9 @@ class TextEngine(Engine):
         description="Text that is JSON as its value. Text that isn't is an error. The inverse of JSON to Text.",
         converts=True,
     )
-    def text_to_json(self, text: Text) -> Json:
+    def text_to_json(
+        self, text: Annotated[Text, Port(tooltip="Text holding one JSON value")]
+    ) -> Annotated[Json, Port(tooltip="The JSON value the text holds")]:
         return parse_json(text)
 
     @node(
@@ -322,7 +418,9 @@ class TextEngine(Engine):
         ),
         converts=True,
     )
-    def json_to_table(self, json: Json) -> Table:
+    def json_to_table(
+        self, json: Annotated[Json, Port(tooltip="Tabular JSON: rows, records or columns")]
+    ) -> Annotated[Table, Port(tooltip="The table the JSON describes")]:
         return json_table(_json_value(json))
 
     @node(
@@ -331,7 +429,9 @@ class TextEngine(Engine):
         description="A table as JSON records: a list with an object for each row, keyed by the column names. The inverse of JSON to Table.",
         converts=True,
     )
-    def table_to_json(self, table: Table) -> Json:
+    def table_to_json(
+        self, table: Annotated[Table, Port(tooltip="The table to turn into records")]
+    ) -> Annotated[Json, Port(tooltip="A list of objects, one for each row, keyed by column name")]:
         return table_records(table)
 
     @node(
@@ -344,7 +444,9 @@ class TextEngine(Engine):
         converts=True,
         shape="series",
     )
-    def table_to_array(self, table: Table) -> Array:
+    def table_to_array(
+        self, table: Annotated[Table, Port(tooltip="A table with INT or FLOAT columns")]
+    ) -> Annotated[Array, Port(tooltip="A rows × columns float64 array of the number columns")]:
         return table_array(table)
 
     @node(
@@ -357,7 +459,9 @@ class TextEngine(Engine):
         converts=True,
         shape="series",
     )
-    def array_to_table(self, array: Array) -> Table:
+    def array_to_table(
+        self, array: Annotated[Array, Port(tooltip="A 1-D or rows × columns array")]
+    ) -> Annotated[Table, Port(tooltip="The table, a column for each array column")]:
         return array_table(array)
 
 

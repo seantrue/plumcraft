@@ -443,13 +443,15 @@ impl RunState {
                 Some((format!("{}.{}", w.to.node.0, w.to.port), PortValue::Blob { data: d.clone() }))
             })
             .collect::<BTreeMap<String, PortValue>>();
+        // the targets as the expanded graph names them (a Share Result's is what it shares)
+        let targets = self.convert.targets_out(targets);
         // Only what the run computes waits for it (B23): the rest keeps what it showed.
         let needed = needed(graph, &targets, &watch, &inputs.keys().map(String::as_str).collect());
         let req = RunRequest {
             run_id: run_id.clone(),
             generation: self.generation,
             graph: GraphRef::Inline { graph: serde_json::to_value(graph).unwrap_or(Value::Null) },
-            targets: self.convert.targets_out(targets),
+            targets,
             watch: self.convert.watch_out(&watch),
             scope: self.scope.clone(),
             inputs,

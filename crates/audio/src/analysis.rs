@@ -15,22 +15,32 @@ const FFT_SIZES: &[i64] = &[256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 6553
 const MAX_WINDOWS: usize = 1024;
 
 pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
-    let mut fft = int("fft_size", "FFT size", 2048, 256, 65536);
+    let fft_tip = "The FFT length in samples, a power of two from 256 to 65536: longer gives finer frequency steps";
+    let mut fft = int("fft_size", "FFT size", 2048, 256, 65536, fft_tip);
     fft.choices = Some(FFT_SIZES.iter().map(|n| json!(n)).collect());
-    let analysis = |id: &str, display: &str, description: &str, params: Vec<plumcraft_proto::catalogue::Port>, out: (&str, &str)| {
-        let mut inputs = vec![audio_in("audio")];
+    let analysis = |id: &str, display: &str, description: &str, params: Vec<plumcraft_proto::catalogue::Port>, out: (&str, &str, &str)| {
+        let mut inputs = vec![audio_in("audio", "The audio to measure")];
         inputs.extend(params);
-        def(id, display, &["Analysis"], description, inputs, vec![output(out.0, out.1)])
+        def(id, display, &["Analysis"], description, inputs, vec![output(out.0, out.1, out.2)])
     };
     vec![
-        op(analysis("audio.peak", "Peak", "The largest sample magnitude over every channel, in dBFS (-144 for silence).", vec![], ("db", FLOAT)), peak),
+        op(
+            analysis(
+                "audio.peak",
+                "Peak",
+                "The largest sample magnitude over every channel, in dBFS (-144 for silence).",
+                vec![],
+                ("db", FLOAT, "The peak level, in dBFS (-144 for silence)"),
+            ),
+            peak,
+        ),
         op(
             analysis(
                 "audio.loudness",
                 "Loudness",
                 "Integrated loudness (ITU-R BS.1770, EBU R128 gating), in LUFS; -144 when nothing passes the gates.",
                 vec![],
-                ("lufs", FLOAT),
+                ("lufs", FLOAT, "The integrated loudness, in LUFS (-144 when nothing passes the gates)"),
             ),
             loudness,
         ),
@@ -40,7 +50,7 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                 "Spectrum",
                 "Hann-windowed magnitude spectrum of the channels' mean, in dBFS per bin (`fft_size / 2 + 1` bins; bin k is at k × rate / fft_size Hz), averaged over up to 1024 windows spread across the audio. A float32 array.",
                 vec![fft],
-                ("spectrum", ARRAY),
+                ("spectrum", ARRAY, "The level of each frequency bin, in dBFS, as a float32 array"),
             ),
             spectrum,
         ),
@@ -51,16 +61,16 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                 "The sound as a picture: time across, pitch up on a log scale, level 0 to 1 from `floor` dB to 0 dBFS. A (height, width) <f4 array.",
                 vec![
                     {
-                        let mut f = int("fft_size", "FFT size", 4096, 256, 65536);
+                        let mut f = int("fft_size", "FFT size", 4096, 256, 65536, fft_tip);
                         f.choices = Some(FFT_SIZES.iter().map(|n| json!(n)).collect());
                         f
                     },
-                    int("width", "Width", 1600, 16, 8192),
-                    int("height", "Height", 900, 16, 8192),
-                    float("floor", "Floor", -80.0, -160.0, -10.0, "dB"),
-                    float("low", "Lowest pitch", 40.0, 1.0, 20000.0, "Hz"),
+                    int("width", "Width", 1600, 16, 8192, "The picture's width in pixels, time running across"),
+                    int("height", "Height", 900, 16, 8192, "The picture's height in pixels, pitch running up"),
+                    float("floor", "Floor", -80.0, -160.0, -10.0, "The level shown as 0, in dB; 0 dBFS is shown as 1"),
+                    float("low", "Lowest pitch", 40.0, 1.0, 20000.0, "The pitch at the bottom of the picture, in Hz"),
                 ],
-                ("spectrogram", ARRAY),
+                ("spectrogram", ARRAY, "The picture as a (height, width) float32 array of levels from 0 to 1"),
             ),
             spectrogram,
         ),
@@ -69,8 +79,8 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                 "audio.transients",
                 "Transients",
                 "Onsets (SoundCraft's vibrato-suppressed spectral flux), as a table of times in seconds and frames.",
-                vec![float("sensitivity", "Sensitivity", 0.5, 0.0, 1.0, "0..1, higher finds more")],
-                ("onsets", TABLE),
+                vec![float("sensitivity", "Sensitivity", 0.5, 0.0, 1.0, "How readily an onset is found, from 0 to 1: higher finds more")],
+                ("onsets", TABLE, "A table of the onsets: time in seconds, and frame"),
             ),
             transients,
         ),
@@ -80,11 +90,11 @@ pub(crate) fn nodes() -> Vec<Box<dyn Node>> {
                 "Non-silent regions",
                 "The regions louder than the threshold (Strip Silence): start and end in seconds, end exclusive. Gaps shorter than the minimum silence don't split a region; each is padded and overlaps merged.",
                 vec![
-                    float("threshold_db", "Threshold", -48.0, -144.0, 0.0, "dBFS"),
-                    float("min_silence", "Minimum silence", 0.1, 0.0, 60.0, "s"),
-                    float("pad", "Padding", 0.0, 0.0, 10.0, "s"),
+                    float("threshold_db", "Threshold", -48.0, -144.0, 0.0, "The level a region must pass to count as sound, in dBFS"),
+                    float("min_silence", "Minimum silence", 0.1, 0.0, 60.0, "The shortest quiet gap that splits two regions, in seconds"),
+                    float("pad", "Padding", 0.0, 0.0, 10.0, "Time added before and after each region, in seconds"),
                 ],
-                ("regions", TABLE),
+                ("regions", TABLE, "A table of the regions: start and end in seconds, the end exclusive"),
             ),
             silence,
         ),

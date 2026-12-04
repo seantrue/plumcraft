@@ -26,6 +26,12 @@ use crate::{ANY, Cx, Data, Inputs, List, Node, Outputs};
 
 /// The parts a tuple has at most (Zip's and Outer Join's inputs, Unzip's outputs).
 const PARTS: [&str; 3] = ["a", "b", "c"];
+/// Unzip's outputs' tooltips, in the order of [`PARTS`].
+const UNZIPPED: [&str; 3] = [
+    "The first item of each tuple, as a list",
+    "The second item of each tuple, as a list",
+    "The third item of each tuple, as a list (given only when every tuple has three)",
+];
 
 fn category() -> Vec<String> {
     vec!["Building blocks".into(), "Sequences".into()]
@@ -39,8 +45,8 @@ fn any_in(name: &str, optional: bool, tip: &str) -> Port {
     Port { name: name.into(), ty: ANY.into(), socket: Some(Socket::Socket), optional, tooltip: Some(tip.into()), ..Default::default() }
 }
 
-fn any_out(name: &str) -> Port {
-    Port { name: name.into(), ty: ANY.into(), list: true, socket: Some(Socket::Socket), ..Default::default() }
+fn any_out(name: &str, tip: &str) -> Port {
+    Port { name: name.into(), ty: ANY.into(), list: true, socket: Some(Socket::Socket), tooltip: Some(tip.into()), ..Default::default() }
 }
 
 /// The inputs a, b (and c, when wired): each a list, or a single value (`None` length).
@@ -104,7 +110,10 @@ impl Node for Combine {
                 any_in("b", false, "A sequence, or a single value"),
                 any_in("c", true, "A third sequence (optional)"),
             ],
-            outputs: vec![any_out("tuples")],
+            outputs: vec![any_out(
+                "tuples",
+                if self.outer { "Every combination as a tuple, a varying slowest" } else { "The items paired up in order, one tuple for each position" },
+            )],
             flags: NodeFlags::default().with_input_list(true),
             ..Default::default()
         }
@@ -150,7 +159,7 @@ impl Node for Unzip {
             category: category(),
             description: "A list of tuples (from Zip, Outer Join or Vary Range 2D's xy) split into its parts: a, b and c are lists that zip downstream, so the settings they feed vary together. A single tuple splits into single values.".into(),
             inputs: vec![any_in("tuples", false, "A list of tuples, or one tuple")],
-            outputs: PARTS.iter().map(|p| any_out(p)).collect(),
+            outputs: PARTS.iter().zip(UNZIPPED).map(|(p, tip)| any_out(p, tip)).collect(),
             flags: NodeFlags::default().with_input_list(true),
             ..Default::default()
         }
@@ -191,7 +200,7 @@ impl Node for Flatten {
             category: category(),
             description: "A list of lists joined one level into one list: a step run once per item that makes a list each run gives a list for each run; Flatten makes them one list, each item labelled with its run and its own label. A list whose items aren't lists passes as it is.".into(),
             inputs: vec![any_in("list", false, "A list of lists")],
-            outputs: vec![any_out("list")],
+            outputs: vec![any_out("list", "The items of every inner list, in order, as one list")],
             flags: NodeFlags::default().with_input_list(true).with_nested_input(true),
             ..Default::default()
         }
@@ -239,7 +248,13 @@ impl Node for TableRows {
                 any_in("table", false, "A table: {\"columns\": [{name, values}]}"),
                 Port { name: "header".into(), ty: "BOOL".into(), default: serde_json::json!(true), tooltip: Some("Put the column names first".into()), ..Default::default() },
             ],
-            outputs: vec![Port { name: "rows".into(), ty: ANY.into(), socket: Some(Socket::Socket), ..Default::default() }],
+            outputs: vec![Port {
+                name: "rows".into(),
+                ty: ANY.into(),
+                socket: Some(Socket::Socket),
+                tooltip: Some("The rows of values, a list for each row, the column names first when header is on".into()),
+                ..Default::default()
+            }],
             ..Default::default()
         }
     }
@@ -311,7 +326,13 @@ impl Node for RowsTable {
                 any_in("rows", false, "Rows: a list of lists"),
                 Port { name: "header".into(), ty: "BOOL".into(), default: serde_json::json!(true), tooltip: Some("The first row holds the column names".into()), ..Default::default() },
             ],
-            outputs: vec![Port { name: "table".into(), ty: ANY.into(), socket: Some(Socket::Socket), ..Default::default() }],
+            outputs: vec![Port {
+                name: "table".into(),
+                ty: ANY.into(),
+                socket: Some(Socket::Socket),
+                tooltip: Some("The table, a named column for each position in a row".into()),
+                ..Default::default()
+            }],
             ..Default::default()
         }
     }

@@ -30,6 +30,13 @@ public enum FaceMetrics {
     /// The node's icon and the more-button (N4 slice 2), square, in the header.
     public static let icon: CGFloat = 14
     public static let more: CGFloat = 18
+    /// The info button (B189, decision 2B): drawn in a node's header, left of the more-button,
+    /// where there is no hover to show help (the iPad); a tap is the core's `node.help`.
+    #if os(iOS)
+    public static let infoButton = true
+    #else
+    public static let infoButton = false
+    #endif
     /// The face's picture reaches this far past its rect on every side, for the pins on its edges
     /// and its border.
     public static let margin: CGFloat = 8
@@ -86,6 +93,8 @@ public struct FaceLayout: Sendable, Equatable {
     /// The node's icon and the more-button (⋮, the node's menu), N4 slice 2.
     public var icon: CGRect?
     public var more: CGRect?
+    /// The info button (B189), where the shell draws one (`FaceMetrics.infoButton`).
+    public var info: CGRect?
     /// The title's drawn width (its text, cut at `title.max`): the title part is only that.
     public var titleWidth: CGFloat = 0
 
@@ -93,7 +102,7 @@ public struct FaceLayout: Sendable, Equatable {
         a.size == b.size && a.header == b.header && a.inputPins == b.inputPins && a.outputPins == b.outputPins && a.widgets == b.widgets && a.opens == b.opens
             && a.preview == b.preview && a.footer == b.footer && a.title == b.title && a.status == b.status
             && a.badges.map(\.text) == b.badges.map(\.text) && a.badges.map(\.rect) == b.badges.map(\.rect)
-            && a.icon == b.icon && a.more == b.more
+            && a.icon == b.icon && a.more == b.more && a.info == b.info
             && a.sections.map(\.text) == b.sections.map(\.text) && a.sections.map(\.rect) == b.sections.map(\.rect)
     }
 
@@ -109,6 +118,7 @@ public struct FaceLayout: Sendable, Equatable {
         if let m = more { out["menu"] = r(m) }
         if let e = enter { out["enter"] = r(e.insetBy(dx: -2, dy: -2)) }
         if let p = preview { out["preview"] = r(p) }
+        if let i = info { out["info"] = r(i) }
         return out
     }
 
@@ -153,9 +163,11 @@ public struct FaceMeasureValues: Sendable, Equatable {
 
 extension FaceLayout {
     /// Lay `face` out with `fonts`.
-    public static func make(_ face: Face, fonts: FaceFonts = .standard) -> FaceLayout {
+    public static func make(_ face: Face, fonts: FaceFonts = .standard, info: Bool = FaceMetrics.infoButton) -> FaceLayout {
         let M = FaceMetrics.self
         let h = face.header
+        // a node's, not a collapsed group's (its menu is the group's)
+        let hasInfo = info && face.proxy == nil
         let collapsed = face.view.word == .collapsed
 
         // the header, left to right: chevron, state spot, title, badges; right: status, engine, enter
@@ -181,7 +193,8 @@ extension FaceLayout {
         let engineW = h.engine.map { TextLine.width($0.text, fonts.small) + 8 } ?? 0
         let enterW: CGFloat = h.enter ? 20 : 0
         let moreW: CGFloat = M.more + 2
-        let headerW = x + max(statusW, M.statusSlot) + engineW + enterW + moreW + 8
+        let infoW: CGFloat = hasInfo ? M.more + 4 : 0
+        let headerW = x + max(statusW, M.statusSlot) + engineW + enterW + infoW + moreW + 8
 
         // rows
         var inW: CGFloat = 0
@@ -280,7 +293,8 @@ extension FaceLayout {
                 progress = f
                 lines = stage.map { [$0] } ?? []
             case .error(let text, _, _): lines = Self.wrap(text, fonts.small, textW, 3)
-            case .save(_, let sheet): lines = [sheet ? "Save Result…   Contact Sheet…" : "Save Result…"]
+            case .save(_, let sheet, _): lines = [sheet ? "Save Result…   Contact Sheet…" : "Save Result…"]
+            case .share(let label, _, _): lines = [label]
             case .excerpt(let text, _, _):
                 mono = true
                 lines = Self.wrap(text, fonts.mono, textW, 3)
@@ -302,6 +316,11 @@ extension FaceLayout {
         var rx = width - 6
         let more = CGRect(x: rx - M.more, y: (M.header - M.more) / 2, width: M.more, height: M.more)
         rx -= moreW + 2
+        var info: CGRect?
+        if hasInfo {
+            info = CGRect(x: rx - M.more, y: (M.header - M.more) / 2, width: M.more, height: M.more)
+            rx -= infoW
+        }
         var enter: CGRect?
         if h.enter {
             enter = CGRect(x: rx - 16, y: M.header / 2 - 8, width: 16, height: 16)
@@ -329,6 +348,7 @@ extension FaceLayout {
                           badges: badges.map { (text: $0.0, rect: $0.1) }, status: status, engine: engine, enter: enter,
                           icon: icon, more: more)
         made.titleWidth = titleW
+        made.info = info
         made.footerParts = collapsed ? [] : footerParts
         made.opens = collapsed ? opens.map { _ in nil } : opens
         made.sections = sections

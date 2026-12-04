@@ -6,6 +6,7 @@
 //! border; a wire whose type can't cross, an unknown kind and a cycle are graph errors; cancel
 //! reaches the fragment in flight and the fragments not yet sent; `run.get` gives the reply.
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use plumcraft_coordinator::Coordinator;
@@ -315,5 +316,44 @@ fn an_alternating_chain_says_only_true_states_as_it_runs() {
             assert_eq!(said.last(), Some(&want), "{id} {n}: {said:?}");
             assert!(!said.iter().any(|s| matches!(s, NodeState::Skipped | NodeState::Error | NodeState::Cancelled)), "{id} {n}: {said:?}");
         }
+    }
+}
+
+/// B196: every fragment's records reach a client's reducer as they come. In-process engines share
+/// a publisher (`inproc@<pid>`) and each fragment's run counts its `seq` from 1, so without the
+/// coordinator telling fragments apart, a later fragment's early records looked like
+/// redeliveries (reducer rule 5) and were dropped: a node's `started` never showed.
+#[test]
+fn every_fragments_records_reduce_as_they_come() {
+    let c = Coordinator::new().with_engine("text", host(plumcraft_text::engine)).with_engine("ports", host(plumcraft_ports::engine));
+    let g = graph(
+        json!({
+            "n1": {"kind": "text.literal", "values": {"text": "a corgi naps"}},
+            "n2": {"kind": "ports.result"},
+            "n3": {"kind": "text.upper"},
+            "n4": {"kind": "ports.result"},
+            "n5": {"kind": "text.lower"},
+        }),
+        &[("n1", "text", "n2", "text"), ("n2", "text", "n3", "text"), ("n3", "text", "n4", "text"), ("n4", "text", "n5", "text")],
+    );
+    let (events, reply) = run(&c, "b196", g, json!({"targets": ["n5"]}));
+    assert!(reply.ok, "{:?}", reply.error);
+    let mut r = Reducer::new("b196", 1);
+    let mut started = BTreeSet::new();
+    let mut done = BTreeSet::new();
+    for e in &events {
+        if let Event::Status(rec) = &e.event
+            && r.apply("b196", 1, rec)
+        {
+            match rec.state {
+                NodeState::Started => started.insert(rec.node_id.clone()),
+                NodeState::Done => done.insert(rec.node_id.clone()),
+                _ => false,
+            };
+        }
+    }
+    for n in ["n1", "n2", "n3", "n4", "n5"] {
+        assert!(started.contains(n), "{n}'s started reached the reducer (kept: {started:?})");
+        assert!(done.contains(n), "{n}'s done reached the reducer before the reply (kept: {done:?})");
     }
 }

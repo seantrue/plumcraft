@@ -36,6 +36,8 @@ final class GraphViewController: UIViewController, UIAdaptivePresentationControl
     /// The core's windows (N4 slice 3).
     var popouts: PadPopouts?
     var parameters: PadParameters?
+    /// A node's help (B189): the info button's popover.
+    var nodeHelp: PadNodeHelp?
     let canvasHost = UIView()
     /// The way back out of an entered group: Graph › outer › inner.
     let crumbs = UIStackView()
@@ -522,6 +524,9 @@ final class GraphViewController: UIViewController, UIAdaptivePresentationControl
         let params = PadParameters(model: model)
         params.host = self
         parameters = params
+        let help = PadNodeHelp(model: model)
+        help.host = self
+        nodeHelp = help
         let sheet = PadSettingsSheet(model: model)
         sheet.host = self
         settingsSheet = sheet
@@ -534,9 +539,10 @@ final class GraphViewController: UIViewController, UIAdaptivePresentationControl
         let cw = PadCoreWindows(model: model, pictures: v.canvas.pictures)
         cw.host = self
         coreWindows = cw
-        model.onWindows = { [weak pops, weak params, weak sheet, weak msgs, weak acks, weak cw] w in
+        model.onWindows = { [weak pops, weak params, weak sheet, weak msgs, weak acks, weak cw, weak help] w in
             pops?.follow(w)
             params?.params.follow(w)
+            help?.help.follow(w)
             sheet?.follow(w.settings)
             msgs?.follow(w.messages ?? false)
             acks?.follow(w.acknowledgements ?? false)
@@ -985,9 +991,13 @@ final class GraphViewController: UIViewController, UIAdaptivePresentationControl
                 let saveAt: JSONValue = f.footer.firstIndex(where: { if case .save = $0 { true } else { false } })
                     .flatMap { k in L.footerParts.indices.contains(k) ? L.footerParts[k] : nil }
                     .map { r in pt(CGPoint(x: f.pos.x + r.minX + r.width / 4, y: f.pos.y + r.midY)) } ?? .null
+                // a Share Result's Share Result… line, its middle (FR9)
+                let shareAt: JSONValue = v.canvas.shareRect(face: f.id).map { r in [.double(Double(r.midX)), .double(Double(r.midY))] } ?? .null
                 let box: JSONValue = .array([pt(CGPoint(x: f.pos.x, y: f.pos.y)), pt(CGPoint(x: f.pos.x + L.size.width, y: f.pos.y + L.size.height))])
-                points[f.id] = ["center": pt(c), "out": .array(outs), "in": .array(ins), "more": more, "box": box, "save": saveAt,
-                                "title": pt(CGPoint(x: f.pos.x + L.size.width * 0.4, y: f.pos.y + 14))]
+                // the info button (B189), its middle
+                let info: JSONValue = L.info.map { r in pt(CGPoint(x: f.pos.x + r.midX, y: f.pos.y + r.midY)) } ?? .null
+                points[f.id] = ["center": pt(c), "out": .array(outs), "in": .array(ins), "more": more, "box": box, "save": saveAt, "share": shareAt,
+                                "title": pt(CGPoint(x: f.pos.x + L.size.width * 0.4, y: f.pos.y + 14)), "info": info]
             }
             s["points"] = .object(points)
             // each face's rows' widgets (view points) and values, for UI tests of inline editing
@@ -1022,6 +1032,7 @@ final class GraphViewController: UIViewController, UIAdaptivePresentationControl
         }
         if let p = popouts { s["popouts"] = p.describe }
         if let p = parameters { s["parameters"] = p.describe }
+        if let h = nodeHelp { s["nodeHelp"] = h.describe }
         if let c = coreWindows { s["coreWindows"] = c.describe }
         if let n = canvasView?.nameField.field {
             s["nameField"] = ["text": .string(n.text ?? ""), "frame": [.double(Double(n.frame.minX)), .double(Double(n.frame.minY)), .double(Double(n.frame.width)), .double(Double(n.frame.height))]]

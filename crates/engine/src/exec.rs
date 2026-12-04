@@ -25,7 +25,7 @@
 //! result whose file is gone is a miss, never an error (spec 4.6; `files_present`).
 //!
 //! **Persisting (spec 14.5):** a `machine`-scope node whose own work (less the setup it reports
-//! with [`Cx::setup_took`]) took the engine's threshold ([`Engine::persist_ms`], 1 s by
+//! with [`Cx::setup_took`]) took the engine's threshold ([`Engine::persist_ms`], 0.5 s by
 //! default) leaves a record in the store ([`crate::persist`]), unless writing and reading its
 //! outputs back would cost about as much; a workflow node's `cache` (`always`, `never`)
 //! overrides. A node not in memory looks for a record before it computes, so a slow result

@@ -16,14 +16,15 @@ import Testing
         func num(_ k: String, _ def: Double, _ lo: Double, _ hi: Double) -> Double { s[k].double.map { min(max($0, lo), hi) } ?? def }
         return MaskBrush(tool: s["tool"].string.flatMap(MaskTool.init(rawValue:)) ?? d.tool, radius: num("radius", d.radius, 0.5, 400),
                          hardness: num("hardness", d.hardness, 0, 1), flow: Float(num("flow", Double(d.flow), 0, 1)),
-                         density: Float(num("density", Double(d.density), 0, 1)), value: UInt8(num("value", Double(d.value), 0, 255).rounded()))
+                         density: Float(num("density", Double(d.density), 0, 1)), value: UInt8(num("value", Double(d.value), 0, 255).rounded()),
+                         level: Float(num("level", Double(d.level), 0, 1)))
     }
 
     @Test func theSharedVectorsHoldBitForBit() throws {
         let v = try fixture("crates/proto/fixtures/masks.json")
         let (w, h) = (Int(v["w"].double ?? 0), Int(v["h"].double ?? 0))
         let cases = try #require(v["cases"].array)
-        #expect(cases.count == 11)
+        #expect(cases.count == 12)
         for c in cases {
             var canvas = MaskCanvas(w: w, h: h, picture: picture(w, h))
             for s in c["strokes"].array ?? [] {

@@ -64,8 +64,8 @@ def _q(s: str) -> str:
     return json.dumps(s, ensure_ascii=False)
 
 
-def _list_out(name: str, ty: str) -> dict:
-    return {"name": name, "type": ty, "list": True, "socket": "socket"}
+def _list_out(name: str, ty: str, tip: str) -> dict:
+    return {"name": name, "type": ty, "tooltip": tip, "list": True, "socket": "socket"}
 
 
 def _number_in(name: str, label: str, ty: str, default: Any, tooltip: str) -> dict:
@@ -233,7 +233,7 @@ class Typed(Node):
                 "Several varied settings zip when they come from the same Vary node, and form every combination when they don't."
             ),
             "inputs": [{"name": "values", "type": "STRING", "default": default, "tooltip": tip}],
-            "outputs": [_list_out("values", ty)],
+            "outputs": [_list_out("values", ty, f"The {what} as a list: the node it feeds runs once for each")],
         }
 
     def run(self, inputs: dict[str, Any], cx: Cx) -> dict[str, Any]:
@@ -261,7 +261,7 @@ class Choices(Node):
                 "widget": "multichoice",
             }
         ],
-        "outputs": [_list_out("values", "STRING")],
+        "outputs": [_list_out("values", "STRING", "The choices as a list: the node it feeds runs once for each")],
         "flags": {"vary_choices": True},
     }
 
@@ -317,7 +317,7 @@ class Range(Node):
         if dims == 1:
             inputs.append(_number_in("start", "start", "FLOAT", 1.0, "The first value"))
             inputs.append(_number_in("stop", "stop", "FLOAT", 3.0, "The last value (included unless endpoint is off)"))
-            outputs = [_list_out("values", "FLOAT")]
+            outputs = [_list_out("values", "FLOAT", "The num numbers from start to stop, as a list")]
             description = (
                 "num numbers evenly spaced from start to stop (stop included unless endpoint is off), as numpy's linspace. "
                 "Wire it into a parameter, such as a width, to run that node once per value."
@@ -326,7 +326,9 @@ class Range(Node):
             for axis in self.names:
                 inputs.append(_number_in(f"start_{axis}", f"start {axis}", "FLOAT", 0.0, f"{axis} at the first point"))
                 inputs.append(_number_in(f"stop_{axis}", f"stop {axis}", "FLOAT", 1.0, f"{axis} at the last point"))
-            outputs = [_list_out(a, "FLOAT") for a in self.names] + [_list_out("".join(self.names), ANY)]
+            outputs = [_list_out(a, "FLOAT", f"The {a} of each point, as a list that zips with the other coordinates") for a in self.names] + [
+                _list_out("".join(self.names), ANY, f"The points as ({', '.join(self.names)}) tuples")
+            ]
             coords = ", ".join(self.names)
             points = "num × num points" if dims == 2 else "num × num × num points"
             description = (

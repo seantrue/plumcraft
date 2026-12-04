@@ -55,7 +55,13 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             group: "Video",
             description,
             inputs: vec![
-                Port { name: "video".into(), ty: ty.into(), socket: Some(Socket::Socket), tooltip: Some("The clip".into()), ..Default::default() },
+                Port {
+                    name: "video".into(),
+                    ty: ty.into(),
+                    socket: Some(Socket::Socket),
+                    tooltip: Some("The video clip to read the frames of".into()),
+                    ..Default::default()
+                },
                 pixels(),
             ],
             outputs: vec![out("frames", ARRAY, "The frames, (T, H, W, C): [t] is one picture"), out("fps", "FLOAT", "Frames a second")],
@@ -78,7 +84,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
                 },
                 float_in("fps", 25.0, 0.1, 240.0, "Frames a second"),
             ],
-            outputs: vec![out("video", ty, "The clip")],
+            outputs: vec![out("video", ty, "The frames as a video file at fps")],
             run,
         })
     };

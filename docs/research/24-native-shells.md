@@ -1349,3 +1349,60 @@ The maintainer: "Build new installer for mac and ipad, build installer for windo
 | 4. What the Windows installer is | The existing Windows installer process (`packaging/windows.sh`, Inno Setup) |
 | 5. Version | B: bump to 0.8.1, merge the dev branch to main, tag, build from main |
 | 6. Open bugs first | C: fix B184, B186 and B180 first (branch `fix/b180-b186-b184`) |
+
+## 25. Hover help: five decisions (2026-11-28)
+
+The maintainer's reports, in order: "bug: missing hover help for [a node of the research software]. Check others as well.", then "parameter row", then "The hover text only ops over the field name (used to happen over value)" (B189), and "COntinue the audit to ensure help is available everywhere it makes sense." A read-only audit of where each shell shows help found ten display gaps, and help text missing at the source in two in-repo engines and in the research software's pack. Five cards went on the checklist page. The answer, verbatim:
+
+`Decisions: 1A; 2B; 3A; 4A; 5C`
+
+| Card | Decided |
+|---|---|
+| 1. The display gaps | A: fix all ten on one branch |
+| 2. Help on the iPad | B: inline help for every inspector row, tooltips for pointer and Pencil hover on the canvas, and also an info button on each node that opens its description and its rows' help |
+| 3. The research software's pack | A: an agent drafts the missing help text in a worktree, parameters first, for the maintainer to review before anything merges |
+| 4. The text and audio engines | A: write the help now, with a test like the array engine's that fails when a port has none (B190, branch `fix/engine-port-help`) |
+| 5. Installers | C: no new installers until the maintainer asks |
+
+The ten display gaps:
+
+- the Mac parameters popover's value controls show no help;
+- the Windows inspector's value controls show no help;
+- the Mac face's parameter names show no help;
+- the Mac's output pins show no help;
+- node titles show no description on the Mac and the iPad;
+- palette entries show no description (the core sends none);
+- an inherited row loses its port's help (in the core);
+- the iPad canvas shows no help at all;
+- the Windows face's rows show no help;
+- the View As picker shows no help on the Mac and the iPad.
+
+**Built (2026-11-28, branch `fix/b189-hover-help`; B189).** All ten, with one rule (`docs/shell-interface.md` 8.10) and the info button and Node Help… (12.25). Choices the maintainer did not make: the info button sits in the header left of the more-button (⋮), the header widened by it, never on a collapsed group's face, drawn only where there is no hover (the iPad); its tap is the core's (`node.help`, a new command with a menu item, not the parameters inspector, so the content is help rather than controls); the Mac and Windows have no button, only Node Help… in the node's menu and Node ›; a face's caption shows its row's help without the core's hit test changing (a shell's `FaceTips` finds the part); `Widget.hover` is kept but read by no shell; a Save Result… line gained `hover`. Windows' half is written, not compiled.
+
+## 26. Sixteen open decisions (2026-11-29)
+
+The maintainer: "Give me the decision checklist document". Sixteen cards went on the checklist page: what was waiting on them after the hover-help work. The answer, verbatim:
+
+`Decisions: 1A; 2A "Eliminate pottrace references and nodes. Audit existing graphs."; 3 "Investigate what it should do and do that."; 4A; 5A; 6A; 7C; 8A; 9A; 10A; 11A; 12C; 14A; 15A; 16A`
+
+| Card | Decided |
+|---|---|
+| 1. The research software's pack: a tracing node's new default in the catalogue's change list | A: leave it unrecorded |
+| 2. The pack: two nodes that ignore the trace settings, one named for potrace | A (put both on the trace settings and relabel), with the note: "Eliminate pottrace references and nodes. Audit existing graphs." |
+| 3. The pack: a watercolor parameter that has no effect | No option picked; the note: "Investigate what it should do and do that." |
+| 4. The pack: the Rust grid node below size 2 | A: make Rust raise the error, as Python does |
+| 5. An application's exact fixture that leaves the tracing default unset | A: pin the old value in the application's copy when it takes the catalogue |
+| 6. The pack's help-text branches | A: push both and open PRs for the maintainer to review |
+| 7. Windows installer: a licence page | C: leave it until the installer is signed and handed to others |
+| 8. Windows installer: about 45 MB of unused Windows App SDK parts | A: trim them, then re-run the kit tests and conformance on the Windows test VM |
+| 9. Windows installer: the `plumcraft` command-line tool | A: add it |
+| 10. Three Windows bugs found while building the installer | A: record all three (B191, B192, B193) |
+| 11. The hover-help C#, never compiled | A: compile, launch and check it now |
+| 12. An application's four failures that predate this work | C: diagnose and fix now, one branch |
+| 13. The craft packs' missing help | Not answered |
+| 14. The timing flake in the text engine's conformance test | A: record it beside the known flakes (B132) |
+| 15. B188, `register` ignores the engine-folder variable | A: file it as an issue and approve the fix (#251) |
+| 16. Four merged worktrees | A: remove them |
+
+Cards 2 and 9 carried no recommendation. Cards 1 to 6 and 12 are work in the research software and the application, not in this repository.
+

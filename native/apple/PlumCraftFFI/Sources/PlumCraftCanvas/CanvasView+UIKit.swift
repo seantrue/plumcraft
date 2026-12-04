@@ -37,7 +37,7 @@ import QuartzCore
 import UIKit
 
 @MainActor
-public final class CanvasView: UIView, UIGestureRecognizerDelegate, UIContextMenuInteractionDelegate {
+public final class CanvasView: UIView, UIGestureRecognizerDelegate, UIContextMenuInteractionDelegate, UIToolTipInteractionDelegate {
     public let canvas: LayerCanvas
     public var model: DocumentModel { canvas.model }
     public var onError: ((String) -> Void)?
@@ -169,6 +169,11 @@ public final class CanvasView: UIView, UIGestureRecognizerDelegate, UIContextMen
         let hover = UIHoverGestureRecognizer(target: self, action: #selector(onHover(_:)))
         addGestureRecognizer(hover)
         addInteraction(UIContextMenuInteraction(delegate: self))
+        // B189: a pointer or a hovering Pencil resting on a face shows the core's words for the
+        // part under it (FaceTips), as the Mac's tooltips
+        let tips = UIToolTipInteraction()
+        tips.delegate = self
+        addInteraction(tips)
         isAccessibilityElement = true
         accessibilityLabel = "Canvas"
         accessibilityTraits = .allowsDirectInteraction
@@ -535,6 +540,25 @@ public final class CanvasView: UIView, UIGestureRecognizerDelegate, UIContextMen
         default:
             canvas.hover(nil)
         }
+    }
+
+    /// What a pointer or hovering Pencil resting at `p` (view points) shows (B189, `FaceTips`,
+    /// the Mac's rule): the part of the face under it says what it is; else, anywhere on a face,
+    /// the node's error whole.
+    public func tip(at p: CGPoint) -> String? {
+        let h = hit(at: p, pointer: true)
+        guard h.ok, h.kind == .node || h.kind == .pin, let f = model.faces[h.node]?.item else { return nil }
+        let g = graph(p)
+        if let L = canvas.faceLayout(nid: h.node),
+           let t = FaceTips.tip(f, L, at: CGPoint(x: g.x - f.pos.x, y: g.y - f.pos.y), hit: h) { return t }
+        for case .error(let text, let full, _) in f.footer { return full.isEmpty ? text : full }
+        return nil
+    }
+
+    public func toolTipInteraction(_ interaction: UIToolTipInteraction, configurationAt point: CGPoint) -> UIToolTipConfiguration? {
+        guard let t = tip(at: point) else { return nil }
+        // the tip's spot is a small square at the pointer, so moving onto the next part asks again
+        return UIToolTipConfiguration(toolTip: t, in: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))
     }
 
     // MARK: Context menus (long press, secondary click)

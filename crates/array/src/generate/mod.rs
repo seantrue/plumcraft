@@ -47,7 +47,10 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             group: GENERATE,
             description: "Each pixel's row and column (the external kernel library's xy), for position-dependent effects with Arithmetic: gradients, vignettes, ramps.",
             inputs: vec![array_in("like", "Take the size from this array")],
-            outputs: vec![array_out("x", "Column index"), array_out("y", "Row index")],
+            outputs: vec![
+                array_out("x", "Each pixel's column number, as an array the size of like"),
+                array_out("y", "Each pixel's row number, as an array the size of like"),
+            ],
             run: noise::coordinates,
         }),
         Box::new(Op {
@@ -281,7 +284,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             inputs: vec![array_in("array", ARRAY_TIP)],
             outputs: vec![
                 array_out("magnitude", "Magnitude, zero frequency at the centre"),
-                array_out("phase", "Radians"),
+                array_out("phase", "Each frequency's phase, in radians"),
                 array_out("log_magnitude", "log(1 + magnitude), for viewing"),
             ],
             run: fft::fft,
@@ -291,7 +294,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             display: "Inverse FFT",
             group: FREQUENCY,
             description: "Back from magnitude and phase (as FFT gives them, zero frequency at the centre) to an array: the real part of the inverse transform.",
-            inputs: vec![array_in("magnitude", ARRAY_TIP), array_in("phase", "Radians")],
+            inputs: vec![array_in("magnitude", ARRAY_TIP), array_in("phase", "Each frequency's phase, in radians, as FFT gives it")],
             outputs: vec![array_out("array", "The real part of the inverse transform")],
             run: fft::inverse_fft,
         }),

@@ -217,6 +217,30 @@ enum PersonSteps {
             return ["ok": false, "error": "empty path"]
         case "view-as":
             return await viewAs(arg)
+        case "hover":
+            return await hover(arg, window: w)
+        case "param-tips":
+            // KEY: every tooltip on the parameters popover's control for KEY, its parts included
+            // (B189: the value controls had none), and its name's
+            guard let c = w.parameters?.content.fields[arg] else { return ["ok": false, "error": .string("no control for \(arg) (is the inspector open?)")] }
+            var tips: [JSONValue] = []
+            func collect(_ v: NSView) {
+                tips.append(["class": .string(String(describing: type(of: v))), "tip": v.toolTip.map(JSONValue.string) ?? .null])
+                for sub in v.subviews { collect(sub) }
+            }
+            var row: NSView? = c
+            while let r = row, r.accessibilityIdentifier() != "param.\(arg)" { row = r.superview }
+            // the whole row: its name, every part of its control, ↺ and the eye
+            collect(row ?? c)
+            let name = ((row as? NSStackView)?.arrangedSubviews.first as? NSTextField)?.toolTip
+            return ["ok": true, "name": name.map(JSONValue.string) ?? .null, "control": .array(tips),
+                    "popover": .bool(w.parameters?.popover.isShown ?? false)]
+        case "palette-tips":
+            guard let v = w.canvasView else { return ["ok": false, "error": "no canvas"] }
+            return ["ok": true, "shown": .bool(v.palettePopover.isShown),
+                    "rows": .array(v.palettePopover.rowTips.prefix(12).map { ["label": .string($0.label), "tip": $0.tip.map(JSONValue.string) ?? .null] })]
+        case "node-help":
+            return ["ok": true, "help": w.nodeHelp?.describe ?? .null]
         case "core-drag":
             // KEY|ID|FX,FY|TX,TY: in the core window KEY (`editor:n`), a mouse drag from fraction
             // (FX, FY) of the element ID's frame (`curves-plot`) to (TX, TY), as a person's: down,
@@ -428,6 +452,50 @@ enum PersonSteps {
             if (o.accessibilityRole?() ?? nil) == .menuItem { out.append(o) } else { out += menuItems(under: o, depth: depth + 1) }
         }
         return out
+    }
+
+    /// `hover:NODE|WHERE` (B189): the pointer moved onto a part of NODE's face as a person's
+    /// rests there (mouse-moved events through the window to the canvas view), and what the view's
+    /// tooltip then is. WHERE: `caption:KEY` (an input row's name), `value:KEY` (its widget),
+    /// `pin:KEY` (its pin), `out:KEY` (an output's label), `outpin:KEY`, `title`, `footer:K`.
+    /// Returns the tooltip, the point (screen, y up) and whether the window took the events.
+    static func hover(_ arg: String, window w: GraphWindowController) async -> [String: JSONValue] {
+        let parts = arg.split(separator: "|", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let v = w.canvasView, let win = v.window else { return ["ok": false, "error": "hover: NODE|WHERE, in a graph window"] }
+        let c = v.canvas
+        guard let nid = c.nid(of: parts[0]), let L = c.faceLayout(nid: nid), let f = v.model.faces[nid]?.item else {
+            return ["ok": false, "error": .string("no face \(parts[0])")]
+        }
+        let (kind, key) = split(parts[1])
+        let k = f.inputs.firstIndex { $0.key == key }
+        let o = f.outputs.firstIndex { $0.key == key }
+        var at: CGPoint?
+        switch kind {
+        case "caption": if let k { at = CGPoint(x: 18, y: L.inputRows[k].midY) }
+        case "value": if let k, let r = L.widgets[k] { at = CGPoint(x: r.midX, y: r.midY) }
+        case "pin": if let k { at = CGPoint(x: 0, y: L.inputPins[k]) }
+        case "out": if let o { at = CGPoint(x: L.outputRows[o].maxX - 20, y: L.outputRows[o].midY) }
+        case "outpin": if let o { at = CGPoint(x: L.size.width, y: L.outputPins[o]) }
+        case "title": if let t = L.parts["title"] { at = CGPoint(x: (t.x0 + t.x1) / 2, y: (t.y0 + t.y1) / 2) }
+        case "footer": if let n = Int(key), n < L.footerParts.count, let r = L.footerParts[n] { at = CGPoint(x: r.midX, y: r.midY) }
+        default: break
+        }
+        guard let at else { return ["ok": false, "error": .string("no \(parts[1]) on \(parts[0])")] }
+        let g = CGPoint(x: f.pos.x + at.x, y: f.pos.y + at.y)
+        let inView = c.viewport.toView(g)
+        let inWindow = v.convert(inView, to: nil)
+        let screen = win.convertToScreen(NSRect(origin: inWindow, size: .zero)).origin
+        await onRunLoop {
+            for d in [CGFloat(-3), -1, 0] {
+                let p = NSPoint(x: inWindow.x + d, y: inWindow.y)
+                if let e = NSEvent.mouseEvent(with: .mouseMoved, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: win.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+                    v.mouseMoved(with: e)
+                }
+            }
+        }
+        return ["ok": true, "tip": v.toolTip.map(JSONValue.string) ?? .null, "screen": [.double(Double(screen.x)), .double(Double(screen.y))],
+                "view": [.double(Double(inView.x)), .double(Double(inView.y))]]
     }
 
     /// The accessibility element with identifier `id` under `node` (the app's own tree, read in

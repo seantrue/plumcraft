@@ -81,6 +81,10 @@ struct Step {
     h: usize,
     picture: Vec<[u8; 4]>,
     base: Option<Vec<f32>>,
+    /// What the node says the picture is (its editor data's `label`, e.g. the step an
+    /// intermediate's editor paints on): the sidecar's `call`, so the node can tell an edit
+    /// painted on another step from its own. None: the node's id.
+    label: Option<String>,
 }
 
 impl Step {
@@ -115,7 +119,8 @@ fn step(s: &Session, node: &NodeId) -> Result<Step, String> {
         Some(_) => return Err("the run's base mask isn't the picture's size".into()),
         None => None,
     };
-    Ok(Step { w, h, picture, base })
+    let label = data.get("label").and_then(Value::as_str).filter(|l| !l.is_empty()).map(str::to_owned);
+    Ok(Step { w, h, picture, base, label })
 }
 
 /// The document's own folder, when it has a file (never the working directory: on the iPad that
@@ -176,13 +181,15 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
-/// Keep `canvas` as the node's edit file in `dir`: its name, from its pixels.
-fn store(canvas: MaskCanvas, node: &NodeId, dir: &Path) -> Result<PathBuf, String> {
+/// Keep `canvas` as the node's edit file in `dir`: its name, from its pixels; its sidecar's
+/// `call`, what it was painted on (`call`: the run's label for it, else the node's id: a node
+/// that checks `call` against its step dropped every edit when it was the id).
+fn store(canvas: MaskCanvas, node: &NodeId, dir: &Path, call: &str) -> Result<PathBuf, String> {
     let canvas = canvas.rounded();
     let file = dir.join(format!("{}-{:016x}.png", node.0, canvas.pixel_hash()));
     if !file.is_file() {
         let png = plumcraft_media::decode::encode_png_rgba(canvas.w as u32, canvas.h as u32, &canvas.rgba())?;
-        let meta = json!({"call": node.0, "w": canvas.w, "h": canvas.h, "node": node.0, "editor": SIDECAR_EDITOR});
+        let meta = json!({"call": call, "w": canvas.w, "h": canvas.h, "node": node.0, "editor": SIDECAR_EDITOR});
         // the sidecar first: a PNG on disk always has one
         write_atomic(&PathBuf::from(format!("{}.json", file.display())), meta.to_string().as_bytes())?;
         write_atomic(&file, &png)?;
@@ -197,7 +204,7 @@ fn set(s: &mut Session, label: &str, node: NodeId, port: String, value: String) 
 
 /// `mask.stroke`: one stroke on the node's edit, saved as a new file; one undo step.
 pub fn stroke(s: &mut Session, p: &Value) -> Result<Value, String> {
-    check_fields(p, &["node", "port", "points", "tool", "radius", "hardness", "flow", "density", "value"])?;
+    check_fields(p, &["node", "port", "points", "tool", "radius", "hardness", "flow", "density", "value", "level"])?;
     let (node, port, value) = target(s, p)?;
     let spec = masks::parse_stroke(p)?;
     let st = step(s, &node)?;
@@ -207,7 +214,7 @@ pub fn stroke(s: &mut Session, p: &Value) -> Result<Value, String> {
     let new = if canvas.is_unchanged(&st.start()) {
         String::new()
     } else {
-        let file = store(canvas, &node, &edits_folder(s)?)?;
+        let file = store(canvas, &node, &edits_folder(s)?, st.label.as_deref().unwrap_or(&node.0))?;
         // relative to the document's folder when it lies inside it, else absolute
         match doc_folder(s) {
             Some(dir) => paths::relative_to(&file, &dir),
@@ -401,6 +408,21 @@ pub fn prune(s: &Session, p: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sidecar_says_what_the_edit_was_painted_on() {
+        let dir = std::env::temp_dir().join(format!("plumcraft-sidecar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let canvas = MaskCanvas::new(4, 3, &[[10, 20, 30, 255]; 12]);
+        for (call, painted) in [("grad(0)", 1.0), ("n7", 0.5)] {
+            let mut c = canvas.clone();
+            c.mask[0] = painted;
+            let file = store(c, &NodeId::from("n7"), &dir, call).unwrap();
+            let side: Value = serde_json::from_str(&std::fs::read_to_string(format!("{}.json", file.display())).unwrap()).unwrap();
+            assert_eq!((side["call"].as_str(), side["node"].as_str(), side["editor"].as_str()), (Some(call), Some("n7"), Some(SIDECAR_EDITOR)));
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn picture_bytes_raw_or_from_an_array_file() {

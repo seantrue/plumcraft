@@ -71,8 +71,8 @@ def _path_port(name: str, mode: str, default: str, tip: str) -> dict:
     return {"name": name, "type": "STRING", "default": default, "path": {"mode": mode, "filters": []}, "tooltip": tip}
 
 
-def _files_out() -> dict:
-    return {"name": "files", "type": "STRING", "list": True, "socket": "socket"}
+def _files_out(tip: str) -> dict:
+    return {"name": "files", "type": "STRING", "tooltip": tip, "list": True, "socket": "socket"}
 
 
 def _expand(p: str) -> str:
@@ -129,7 +129,7 @@ class Select(Node):
         "description": "The files chosen with … (several at once), as a list: wire it into a node's file input to run that node once per file, "
         "each result labelled with the file's name.",
         "inputs": [_path_port("files", "files", "", "The files, one path per line: choose them with …")],
-        "outputs": [_files_out()],
+        "outputs": [_files_out("The chosen files' paths, as a list")],
     }
 
     @staticmethod
@@ -186,7 +186,7 @@ class Find(Node):
             {"name": "pattern", "type": "STRING", "default": "*", "tooltip": "File names to match: * and ?, several separated by commas (*.png, *.jpg)"},
             {"name": "recursive", "type": "BOOL", "default": False, "tooltip": "Search the subfolders too"},
         ],
-        "outputs": [_files_out()],
+        "outputs": [_files_out("The paths of the matching files, sorted, as a list")],
     }
 
     @staticmethod
@@ -272,7 +272,14 @@ class Load(Node):
                 "tooltip": "The file to read; wire Find Files or Select Files to read each",
             }
         ],
-        "outputs": [{"name": "value", "type": ANY, "socket": "socket"}],
+        "outputs": [
+            {
+                "name": "value",
+                "type": ANY,
+                "tooltip": "The file's contents as a value, its type from its extension; a list when given several files",
+                "socket": "socket",
+            }
+        ],
     }
 
     def run(self, inputs: dict[str, Any], cx: Cx) -> dict[str, Any]:
@@ -364,7 +371,7 @@ class Write(Node):
             {"name": "basename", "type": "STRING", "default": "out", "tooltip": "The start of every file name; what varied follows it"},
             {"name": "overwrite", "type": "BOOL", "default": False, "tooltip": "Replace files that are already there"},
         ],
-        "outputs": [_files_out()],
+        "outputs": [_files_out("The paths of the files, one for each value written")],
         "flags": {"input_list": True, "output_node": True},
         "memo": {"scope": "none"},
     }

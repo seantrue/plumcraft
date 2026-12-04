@@ -55,7 +55,7 @@ fn has_file(s: &Session) -> Result<(), String> {
 pub const SHARE_UNAVAILABLE: &str = "Sharing isn't available in this editor";
 
 /// The share commands, which need a shell that answers the `share` ask.
-const SHARE_COMMANDS: &[&str] = &["value.share", "graph.share"];
+const SHARE_COMMANDS: &[&str] = &["value.share", "graph.share", "node.share"];
 
 /// Why this shell can't carry out `id` at all, beside the command's own rule: a share command on
 /// a shell with no share sheet. The core's answer, so every shell shows it the same way.
@@ -75,6 +75,81 @@ pub fn run_selected_reason(s: &Session, selected: usize) -> Option<String> {
         return Some(why);
     }
     (selected == 0).then(|| "select nodes to run what they need".to_owned())
+}
+
+/// Share Result… needs what `run.save` does (an engine connected that saves, no save in flight);
+/// the node and its value are checked when it runs.
+fn has_engine_save(s: &Session) -> Result<(), String> {
+    plumcraft_session::find("run.save").map_or(Ok(()), |c| (c.enabled)(s))
+}
+
+/// Why Share Result `node`'s Share Result… can't run now, if it can't: the shell's share sheet,
+/// the engine's saving, the node's value ([`plumcraft_session::share::problem`]). The same words
+/// on the face's button, in its menu and when it is refused.
+pub fn share_reason(s: &Session, share: bool, node: &NodeId) -> Option<String> {
+    if !share {
+        return Some(SHARE_UNAVAILABLE.to_owned());
+    }
+    if let Some(why) = plumcraft_session::share::problem(s, node) {
+        return Some(why);
+    }
+    has_engine_save(s).err()
+}
+
+/// A Share Result's file (FR9): the engine writes the value wired in, in the format chosen, to a
+/// folder of its own under the editor's cache (`export/<pid>-share-s<n>`, where a cancelled share's
+/// copy is removed from, as `value.share`'s), by `run.save`.
+fn share_node(d: &mut crate::document::Document, params: &Value) -> Result<Value, String> {
+    static SHARES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    check_fields(params, &["node", "format", "ask"])?;
+    let node = params.get("node").and_then(Value::as_str).ok_or("node must be a Share Result's id")?;
+    let id = NodeId::from(node);
+    if !plumcraft_session::share::is_share(d.session.graph(), &id) {
+        return Err(format!("{} is not a Share Result", shown_id(node)));
+    }
+    let asked = match params.get("format") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(f)) => Some(f.as_str()),
+        Some(_) => return Err("format must be a save format's id".into()),
+    };
+    let by = match params.get("ask") {
+        None | Some(Value::Null | Value::Bool(false)) => None,
+        Some(Value::Bool(true)) => Some(crate::asks::By::Person),
+        Some(Value::String(w)) if w == "person" => Some(crate::asks::By::Person),
+        Some(Value::String(w)) if w == "script" => Some(crate::asks::By::Script),
+        Some(_) => return Err("ask must be true (raise the share ask once the file is written)".into()),
+    };
+    if let Some(why) = plumcraft_session::share::problem(&d.session, &id) {
+        return Err(why);
+    }
+    let from = plumcraft_session::share::source(d.session.graph(), &id).ok_or("wire a value into it to share")?;
+    let format = plumcraft_session::share::chosen(&d.session, &id, asked).ok_or("nothing its engine saves takes this value")?;
+    if let Some(a) = asked
+        && a != format.id
+    {
+        let offered: Vec<String> = plumcraft_session::share::formats(&d.session, &id).iter().map(|f| f.id.clone()).collect();
+        return Err(format!("format {a:?} doesn't take this value: one of {}", offered.join(", ")));
+    }
+    let (format_id, ext) = (format.id.clone(), format.extensions.first().map(|e| e.trim_start_matches('.').to_owned()).unwrap_or_default());
+    let title = plumcraft_session::node_title(d.session.graph(), d.session.catalog(), &from.node);
+    let ext = (!ext.is_empty()).then_some(ext);
+    let name = plumcraft_session::save_cmds::suggested_name_as(d.session.catalog(), &title, None, ext.as_deref());
+    let folder = format!("{}-share-s{}", std::process::id(), SHARES.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let dir = d.session.docs.root.join("export").join(folder);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let path = dir.join(&name);
+    let saved = d.session.execute("run.save", &json!({"node": from.node.0, "port": from.port, "path": path}));
+    let pending = match saved {
+        Ok(r) => r["pending"].clone(),
+        Err(e) => {
+            let _ = std::fs::remove_dir(&dir);
+            return Err(e.to_string());
+        }
+    };
+    // the engine writes it at the path asked (a list's items numbered beside it)
+    let file = pending.get("path").and_then(Value::as_str).map_or_else(|| path.clone(), std::path::PathBuf::from);
+    d.share_wait = Some(crate::document::ShareWait { file: file.clone(), node: node.to_owned(), by });
+    Ok(json!({"file": file, "files": [file], "subject": name, "format": format_id, "node": node, "pending": pending}))
 }
 
 /// A pop-out is open (the value commands act on one).
@@ -108,6 +183,15 @@ const COMMANDS: &[CanvasCommand] = &[
         shortcut: None,
         params: "{popout} -> {file, subject} (N4 slice 5: value.export's file; invoked, raises the share ask with it)",
         enabled: has_popout,
+        shell: false,
+    },
+    CanvasCommand {
+        id: "node.share",
+        label: "Share Result…",
+        menu: &[],
+        shortcut: None,
+        params: "{node (a Share Result, core.share), format? (a save format's id; default: the node's own, else the first Save Result… offers for the value wired in), ask?: true} -> {file, files, subject, format, node, pending} (FR9: the engine that made the value wired in writes it to a file of its own in that format, as run.save does, under the editor's cache; the reply arrives later, ui.inspect's save. Invoked, or with ask: true, the share ask is raised with the file once it is written; a share cancelled removes it)",
+        enabled: has_engine_save,
         shell: false,
     },
     CanvasCommand {
@@ -286,7 +370,7 @@ const COMMANDS: &[CanvasCommand] = &[
         label: "Mask Stroke",
         menu: &[],
         shortcut: None,
-        params: "{node, port?, points: [[x, y] | [x, y, pressure 0..1]] (the picture's pixels at the mask's size; a pressure is checked, not used yet), tool?: mask | erase | paint, radius? (0.5..400), hardness?, flow?, density? (0..1), value? (paint's grey, 0..255)} -> {value, w, h}: one brush stroke on the node's mask edit (docs/shell-interface.md 12.22), saved as a new file beside the document (or in the folder chosen for it), one undo step; a canvas back where it started clears the edit. Refused before a run (the editor paints on the picture a run sends), for a wired port, and with \"no folder for mask files\" when there is nowhere to write (invoked, it asks for a folder: folder.pick {purpose: \"edits\"})",
+        params: "{node, port?, points: [[x, y] | [x, y, pressure 0..1]] (the picture's pixels at the mask's size; a pressure is checked, not used yet), tool?: mask | erase | paint, radius? (0.5..400), hardness?, flow?, density? (0..1), value? (paint's grey, 0..255), level? (0..1, default 1: the value mask paints towards, up or down)} -> {value, w, h}: one brush stroke on the node's mask edit (docs/shell-interface.md 12.22), saved as a new file beside the document (or in the folder chosen for it), one undo step; a canvas back where it started clears the edit. Refused before a run (the editor paints on the picture a run sends), for a wired port, and with \"no folder for mask files\" when there is nowhere to write (invoked, it asks for a folder: folder.pick {purpose: \"edits\"})",
         enabled: always,
         shell: false,
     },
@@ -385,7 +469,7 @@ const COMMANDS: &[CanvasCommand] = &[
         label: "Rename",
         menu: &[],
         shortcut: None,
-        params: "{node} | {group} | {frame} | {net, group?} | {port: {node, port}} | {slice: {node, port}} | {label: {node, port}} | {promoted: {group, label}}, or {open: false} -> {open, target, text, hint, label, rect} (N4 slice 3: a name edited in place, the core's state: the scene's view.name; the shell puts a text field over rect, graph units; name.set commits it)",
+        params: "{node} | {group} | {frame} | {net, group?} | {port: {node, port}} | {slice: {node, port}} | {label: {node, port}} | {promoted: {group, label, field?: doc | min | max}}, or {open: false} -> {open, target, text, hint, label, rect} (N4 slice 3: a name edited in place, the core's state: the scene's view.name; the shell puts a text field over rect, graph units; name.set commits it)",
         enabled: always,
         shell: false,
     },
@@ -394,7 +478,7 @@ const COMMANDS: &[CanvasCommand] = &[
         label: "Set Name",
         menu: &[],
         shortcut: None,
-        params: "{text} -> {target, ran?: command, result?, unchanged?} (the open name editor's text, committed through the command that owns the name: node.title, group.rename, frame.set, net.rename, graph.port.name or rename or unname, wire.slice, output.label, group.editPromoted; one undo step, none when nothing changes; the editor closes. Refused, the editor staying open, with why)",
+        params: "{text} -> {target, ran?: command, result?, unchanged?} (the open name editor's text, committed through the command that owns the name: node.title, group.rename, frame.set, net.rename, graph.port.name or rename or unname, wire.slice, output.label, group.editPromoted {newLabel | doc | min | max}; an empty help line or bound goes back to the port's own; a bound that isn't a number is refused; one undo step, none when nothing changes; the editor closes. Refused, the editor staying open, with why)",
         enabled: always,
         shell: false,
     },
@@ -983,6 +1067,7 @@ fn core_part<H: Holder>(h: &mut H, id: &str, params: &Value) -> Result<Value, St
             let r = crate::export::export_for_share(&d.session, &d.media_service, params)?;
             Ok(json!({"file": r["file"], "subject": r["name"]}))
         }
+        "node.share" => share_node(d, params),
         "value.saveAs" => {
             check_fields(params, &["popout", "path"])?;
             let id = params.get("popout").and_then(Value::as_u64).ok_or("popout must be a pop-out's id")?;
@@ -1095,6 +1180,128 @@ mod tests {
         let ask = d.asks.first(Kind::Share).expect("a share ask").clone();
         assert_eq!(ask.params["file"], json!(path));
         assert_eq!(ask.by, crate::asks::By::Person);
+    }
+
+    /// A document on the text engine, run in this process, with a Text node wired into a Share
+    /// Result (FR9).
+    fn sharing_doc() -> (Document, String, String) {
+        let host = plumcraft_engine::host::Host::start(Box::new(|| Ok(plumcraft_text::engine())), None);
+        host.wait_ready(std::time::Duration::from_secs(20));
+        let conn: std::sync::Arc<dyn plumcraft_host::Connection> = std::sync::Arc::new(plumcraft_host::InProc(host));
+        let mut d = Document::new(Session::new(plumcraft_text::engine().schema()));
+        d.link_now(crate::link::Link::start(conn, "in-process", None).unwrap());
+        let t = execute(&mut d, "node.add", &json!({"kind": "text.literal", "pos": [0, 0]})).unwrap()["id"].as_str().unwrap().to_owned();
+        execute(&mut d, "node.set", &json!({"node": t, "port": "text", "value": "corgi"})).unwrap();
+        let sh = execute(&mut d, "node.add", &json!({"kind": plumcraft_proto::share::KIND, "pos": [300, 0]})).unwrap()["id"].as_str().unwrap().to_owned();
+        let out = d.session.catalog().node("text.literal").and_then(|n| n.outputs.first()).map(|o| o.name.clone()).unwrap();
+        execute(&mut d, "wire.connect", &json!({"from": {"node": t, "port": out}, "to": {"node": sh, "port": plumcraft_proto::share::PORT}})).unwrap();
+        (d, t, sh)
+    }
+
+    /// Turn `d` until `until` holds, for at most 30 seconds.
+    fn turn_until(d: &mut Document, until: impl Fn(&Document) -> bool) {
+        let t0 = std::time::Instant::now();
+        while !until(d) {
+            assert!(t0.elapsed() < std::time::Duration::from_secs(30), "no change in 30 s: {:?}", d.last_error.as_deref());
+            crate::document::turn(d);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// FR9: a Share Result's Share Result… has the engine write the value wired in, in the format
+    /// chosen (Save Result's, the same default), then raises the share ask naming the node; a
+    /// share cancelled leaves nothing behind, one answered keeps the file.
+    #[test]
+    fn a_share_result_shares_its_value_as_a_file_and_a_cancelled_share_leaves_nothing_behind() {
+        let (mut d, t, sh) = sharing_doc();
+        let id = NodeId::from(sh.as_str());
+        let save: Vec<String> = plumcraft_session::save_cmds::formats_for(&d.session, &NodeId::from(t.as_str()), "text").iter().map(|f| f.id.clone()).collect();
+        let offered: Vec<String> = plumcraft_session::share::formats(&d.session, &id).iter().map(|f| f.id.clone()).collect();
+        assert!(!offered.is_empty() && offered == save, "Save Result's formats, in order: {offered:?} {save:?}");
+        // the scene's format row and the face's button
+        let scene = d.build_scene(&crate::theme::DEFAULT, None, &std::collections::HashMap::new(), &[]);
+        let face = scene.nodes.iter().find(|f| f.id == sh).unwrap();
+        let w = face.inputs.iter().find(|r| r.key == plumcraft_proto::share::FORMAT).and_then(|r| r.widget.clone()).unwrap();
+        assert_eq!(w.choices.iter().map(|c| c.value.as_str().unwrap_or_default().to_owned()).collect::<Vec<_>>(), save);
+        assert_eq!(w.value, json!(save[0]), "the same default, picked");
+        assert!(face.footer.iter().any(|f| matches!(f, crate::scene::Footer::Share { faded: false, .. })), "{:?}", face.footer);
+        assert!(!face.footer.iter().any(|f| matches!(f, crate::scene::Footer::Error { .. })), "no warning where it can share");
+        // a run sends no Share Result to the engine
+        let sent = execute(&mut d, "run.start", &json!({})).unwrap();
+        assert!(sent.get("run_id").is_some(), "{sent}");
+        turn_until(&mut d, |d| !d.session.run.running);
+        assert!(d.session.run.node(&sh).is_none_or(|n| n.state.is_none()), "nothing ran it");
+        // pressed: the file in the default format, then the share ask by the node's button
+        invoke::invoke_with(&mut d, "node.share", &json!({"node": sh}), crate::asks::By::Script);
+        assert_eq!(d.last_error.as_deref(), None);
+        turn_until(&mut d, |d| d.asks.first(Kind::Share).is_some());
+        let ask = d.asks.first(Kind::Share).unwrap().clone();
+        assert_eq!(ask.params["node"], json!(sh));
+        let file = std::path::PathBuf::from(ask.params["file"].as_str().unwrap());
+        let ext =
+            d.session.catalog().save_formats.iter().find(|f| f.id == save[0]).and_then(|f| f.extensions.first()).unwrap().trim_start_matches('.').to_owned();
+        assert_eq!(file.extension().and_then(|e| e.to_str()), Some(ext.as_str()));
+        assert!(std::fs::read_to_string(&file).unwrap().contains("corgi"));
+        let folder = file.parent().unwrap().to_path_buf();
+        // cancelled: the file and its folder go
+        invoke::cancel(&mut d, ask.id).unwrap();
+        assert!(!file.exists() && !folder.exists(), "{}", file.display());
+        // answered: the file stays (the share sheet has it)
+        invoke::invoke_with(&mut d, "node.share", &json!({"node": sh}), crate::asks::By::Script);
+        turn_until(&mut d, |d| d.asks.first(Kind::Share).is_some());
+        let ask = d.asks.first(Kind::Share).unwrap().clone();
+        invoke::answer(&mut d, ask.id, &json!({"notice": "Shared"})).unwrap();
+        assert!(std::path::Path::new(ask.params["file"].as_str().unwrap()).is_file());
+        // hostile: not a Share Result, a format that doesn't take it, a bad ask, unknown fields
+        for bad in [
+            json!({"node": t}),
+            json!({"node": "gone"}),
+            json!({"node": sh, "format": "nope"}),
+            json!({"node": sh, "format": 7}),
+            json!({"node": sh, "ask": "always"}),
+            json!({"node": sh, "extra": 1}),
+            json!({}),
+        ] {
+            assert!(execute(&mut d, "node.share", &bad).is_err(), "{bad}");
+        }
+        // unwired: refused, with why
+        execute(&mut d, "wire.disconnect", &json!({"to": {"node": sh, "port": plumcraft_proto::share::PORT}})).unwrap();
+        assert_eq!(execute(&mut d, "node.share", &json!({"node": sh})).unwrap_err(), "wire a value into it to share");
+    }
+
+    /// FR9: where the shell has no share sheet, the Share Result's button is disabled with the
+    /// core's reason, the node warns, its menu item is disabled, and a script is refused; no
+    /// share ask is raised and the run is not failed.
+    #[test]
+    fn a_share_result_warns_where_the_shell_has_no_share_sheet() {
+        let (mut d, _t, sh) = sharing_doc();
+        d.share = false;
+        let scene = d.build_scene(&crate::theme::DEFAULT, None, &std::collections::HashMap::new(), &[]);
+        let face = scene.nodes.iter().find(|f| f.id == sh).unwrap();
+        let reason = face.footer.iter().find_map(|f| match f {
+            crate::scene::Footer::Share { faded: true, hover, .. } => Some(hover.clone()),
+            _ => None,
+        });
+        assert_eq!(reason.as_deref(), Some(SHARE_UNAVAILABLE));
+        let warning = face.footer.iter().find_map(|f| match f {
+            crate::scene::Footer::Error { text, paint, .. } => Some((text.clone(), paint.clone())),
+            _ => None,
+        });
+        let (text, paint) = warning.expect("a warning on the node");
+        assert!(text.contains(SHARE_UNAVAILABLE) && text.contains("Share Result"), "{text}");
+        assert_eq!(paint.token.as_deref(), Some("warning"));
+        let facts = crate::control::Shell::menu_facts(&d);
+        let items = crate::menu::context(&crate::menu::Parts::of(&d.session), &facts, &crate::menu::Context::Node { node: NodeId::from(sh.as_str()) });
+        let item = items.iter().find(|i| i.command.as_deref() == Some("node.share")).expect("Share Result… in the node's menu");
+        assert!(!item.enabled && item.reason.as_deref() == Some(SHARE_UNAVAILABLE), "{item:?}");
+        assert_eq!(execute(&mut d, "node.share", &json!({"node": sh})).unwrap_err(), format!("node.share is not available: {SHARE_UNAVAILABLE}"));
+        invoke::invoke_with(&mut d, "node.share", &json!({"node": sh}), crate::asks::By::Person);
+        assert!(d.asks.first(Kind::Share).is_none(), "no share ask");
+        assert!(d.session.save.pending.is_none() && d.session.save.take_outbox().is_empty(), "nothing saved");
+        // a run is not failed by it
+        execute(&mut d, "run.start", &json!({})).unwrap();
+        turn_until(&mut d, |d| !d.session.run.running);
+        assert_eq!(d.session.run.errors(), 0);
     }
 
     #[test]

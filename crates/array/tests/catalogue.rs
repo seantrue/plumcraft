@@ -32,6 +32,14 @@ fn every_node_is_described_and_typed() {
     assert_eq!(array, &core_types::array(), "the core ARRAY type, exactly");
 }
 
+/// Every node described, every port with a tooltip that says what it is, and the family declared
+/// (`plumcraft_engine::help`).
+#[test]
+fn every_node_and_port_has_help() {
+    let gaps = plumcraft_engine::help::gaps(&plumcraft_array::engine().schema());
+    assert!(gaps.is_empty(), "{} gaps in the array engine's help:\n{}", gaps.len(), gaps.join("\n"));
+}
+
 /// #84: simplex's `tileable` wraps its skewed lattice, so the output repeats along the diagonal
 /// and its edges don't meet on x or y (the kernel library's backends included). The tooltip must not promise
 /// seamless edges.

@@ -30,14 +30,20 @@ USAGE = """usage: {script} register [--force] [--print] [--folder DIR]
                ~/.config/plumcraft/engines/{id}.toml, which starts it with this Python
     --force    replace a manifest this command didn't write (a checkout's scripts/install link)
     --print    print the manifest instead of writing it
-    --folder   another engines folder
+    --folder   another engines folder ($PLUMCRAFT_ENGINE_FOLDER names one too)
   unregister   remove the manifest register wrote
 """
+
+# The variable every editor reads its engines folder from when set (docs/interface.md 16.6):
+# a script that points the editor at scratch points `register` there too (B188).
+FOLDER_ENV = "PLUMCRAFT_ENGINE_FOLDER"
 
 
 def folder(args: list[str]) -> Path:
     if "--folder" in args and args.index("--folder") + 1 < len(args):
         return Path(args[args.index("--folder") + 1]).expanduser()
+    if os.environ.get(FOLDER_ENV):
+        return Path(os.environ[FOLDER_ENV])
     return Path.home() / ".config" / "plumcraft" / "engines"
 
 

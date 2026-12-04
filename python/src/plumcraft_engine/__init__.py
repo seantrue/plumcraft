@@ -285,7 +285,7 @@ def code_digest(cls: type) -> str:
 
 # How slow a node must be (ms of its own work) before its result is persisted (spec 14.5), when
 # `PLUMCRAFT_MEMO_PERSIST_MS` (a number of ms, or `off`) doesn't say. As the Rust SDK's.
-PERSIST_MS = 1000.0
+PERSIST_MS = 500.0  # 0.5 s since 2026-12-03 (the maintainer), as the Rust SDK
 PERSIST_ENV = "PLUMCRAFT_MEMO_PERSIST_MS"
 
 
@@ -365,6 +365,9 @@ class Engine:
     # The distributions it is built from (`("numpy", "pillow")`): their licences, and those of
     # what they require, are its acknowledgements (`with_acknowledgements`, FR4). None gives none.
     acknowledgements: ClassVar[tuple[str, ...] | None] = None
+    # The families its nodes name, as (id, display, description): the editor shows a family's
+    # name and what its nodes do with a node's help (`with_family`).
+    families: ClassVar[tuple[tuple[str, str, str], ...]] = ()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -387,6 +390,7 @@ class Engine:
             info = {"id": cls.id, "name": cls.name or cls.id, "version": cls.version, "salt": salt(prefix, code_digest(cls), cls.dependencies)}
         self.info = info
         self.wire_types: list[dict] = []
+        self._families: list[dict] = []
         self.nodes: dict[str, Node] = {}
         self.caps = [
             "codec.json",
@@ -414,6 +418,8 @@ class Engine:
         from .declare import bind
 
         bind(self)
+        for fid, display, description in type(self).families:
+            self.with_family(fid, display, description)
         self._acknowledgements: dict | None = None
         if type(self).acknowledgements is not None:
             from .acknowledgements import from_distributions
@@ -485,6 +491,14 @@ class Engine:
         self.wire_types.append(w)
         return self
 
+    def with_family(self, id: str, display: str, description: str) -> Engine:
+        """Declare a family its nodes name (a node's `family`): its display name and a sentence
+        on what its nodes do, which the editor shows with a node's help. Declared twice, the
+        last stays."""
+        self._families = [f for f in self._families if f["id"] != id]
+        self._families.append({"id": id, "display": display, "description": description})
+        return self
+
     def picture_thumb(self, blob: Blob) -> Any:
         """A thumbnail, (h, w, 4) uint8, for a picture file's value that has none (Load Files'): this
         SDK can't decode pictures, so an engine that can overrides this. None shows no picture."""
@@ -533,6 +547,7 @@ class Engine:
             "v": PROTOCOL,
             "engine": self.info,
             "wire_types": self.wire_types,
+            **({"families": self._families} if self._families else {}),
             "nodes": [self.nodes[k].definition for k in sorted(self.nodes)],
         }
         formats = self.all_save_formats()

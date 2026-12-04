@@ -534,6 +534,12 @@ fn tap(f: &Facts<'_>, snap: &Snapshot, h: &Hit, at: Point, mods: Mods, out: &mut
                         out.push(("canvas.focus", json!({"group": g})));
                     }
                 }
+                // the info button (B189, the iPad's stand-in for hover): the node's help
+                part::INFO => {
+                    if group.is_none() {
+                        out.push(("node.help", json!({"node": id})));
+                    }
+                }
                 // a path row's Browse button (B133): the node selected, and the system's file
                 // dialog asked for (`row.browse`, invoked: the core's file ask, then the value set)
                 part::ROW if !mods.shift && !mods.primary && browse_row(snap, h, at).is_some() => {
@@ -569,6 +575,18 @@ fn tap(f: &Facts<'_>, snap: &Snapshot, h: &Hit, at: Point, mods: Mods, out: &mut
                         let right = rect.is_some_and(|r| at.x > (r.min.x + r.max.x) / 2.0);
                         out.push(("run.save", json!({"node": id, "port": port, "sheet": *sheet && right, "ask": true})));
                     }
+                }
+                // a Share Result's Share Result… line shares (FR9), as its menu item does: the
+                // engine writes the file and the share sheet opens on it
+                part::FOOTER if !mods.shift && !mods.primary && group.is_none() && matches!(snap.footer_tap(h.node, h.index), Some((FooterTap::Share, _))) => {
+                    out.push(select(id, mods));
+                    out.push(("node.share", json!({"node": id, "ask": true})));
+                }
+                // an editor's footer line (Edit Mask…) opens the node's editor, as the row's
+                // caption (B173) and the node's menu do
+                part::FOOTER if !mods.shift && !mods.primary && group.is_none() && matches!(snap.footer_tap(h.node, h.index), Some((FooterTap::Editor, _))) => {
+                    out.push(select(id, mods));
+                    out.push(("node.editor", json!({"node": id})));
                 }
                 _ => {
                     out.push(select(id, mods));
@@ -657,6 +675,9 @@ fn double_tap(snap: &Snapshot, h: &Hit, at: Point, out: &mut Vec<(&'static str, 
             let Some(id) = snap.face_id_of(h.node) else { return };
             match id.strip_prefix("group:") {
                 Some(g) => out.push(("canvas.focus", json!({"group": g}))),
+                // a footer line that does something (Edit Mask…, Save Result…, Share…): its first
+                // click did it; the second opens nothing over it (B194)
+                None if h.part == part::FOOTER && snap.footer_tap(h.node, h.index).is_some_and(|(t, _)| !matches!(t, FooterTap::Watch)) => {}
                 None if matches!(h.part, part::PREVIEW | part::FOOTER) && snap.pin_count(h.node, true) > 0 => {
                     out.push(("view.popout", json!({"node": id})));
                 }

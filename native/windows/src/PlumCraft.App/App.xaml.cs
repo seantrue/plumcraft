@@ -118,7 +118,6 @@ public static class CoreHost
         };
         cfg.Prepare();
         var json = cfg.ToJson();
-        json["app"]!["build"] = "n5-slice3";
         // the shell names itself: the core's default (PlumCraft, the egui editor's) stays
         json["app"]!["name"] = AppName;
         json["app"]!["id"] = AppId;

@@ -41,6 +41,8 @@ struct Pair {
     from: &'static str,
     to: &'static str,
     lossless: bool,
+    /// The input's and the output's tooltips.
+    tips: (&'static str, &'static str),
 }
 
 pub fn nodes() -> Vec<Box<dyn Node>> {
@@ -52,6 +54,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             from: TEXT,
             to: TABLE,
             lossless: false,
+            tips: ("CSV text, its first row naming the columns", "The table, a column for each CSV column"),
         },
         Pair {
             id: "text.table_to_text",
@@ -60,6 +63,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             from: TABLE,
             to: TEXT,
             lossless: false,
+            tips: ("The table to write out", "The table as CSV text, the column names first"),
         },
         Pair {
             id: "text.json_to_text",
@@ -68,6 +72,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             from: JSON,
             to: TEXT,
             lossless: true,
+            tips: ("Any JSON value", "The value as JSON text, indented by two spaces, keys sorted"),
         },
         Pair {
             id: "text.text_to_json",
@@ -76,6 +81,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             from: TEXT,
             to: JSON,
             lossless: false,
+            tips: ("Text holding one JSON value", "The JSON value the text holds"),
         },
         Pair {
             id: "text.json_to_table",
@@ -84,6 +90,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             from: JSON,
             to: TABLE,
             lossless: false,
+            tips: ("Tabular JSON: rows, records or columns", "The table the JSON describes"),
         },
         Pair {
             id: "text.table_to_json",
@@ -92,6 +99,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             from: TABLE,
             to: JSON,
             lossless: false,
+            tips: ("The table to turn into records", "A list of objects, one for each row, keyed by column name"),
         },
         Pair {
             id: "text.table_to_array",
@@ -100,6 +108,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             from: TABLE,
             to: ARRAY,
             lossless: false,
+            tips: ("A table with INT or FLOAT columns", "A rows × columns float64 array of the number columns"),
         },
         Pair {
             id: "text.array_to_table",
@@ -108,6 +117,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             from: ARRAY,
             to: TABLE,
             lossless: false,
+            tips: ("A 1-D or rows × columns array", "The table, a column for each array column"),
         },
     ];
     all.into_iter().map(|p| Box::new(p) as Box<dyn Node>).collect()
@@ -132,8 +142,8 @@ impl Node for Pair {
             display: self.display.into(),
             category: vec!["Text".into(), "Convert".into()],
             description: self.description.into(),
-            inputs: vec![Port { name: input, ty: self.from.into(), socket: Some(Socket::Socket), ..Default::default() }],
-            outputs: vec![Port { name: output, ty: self.to.into(), ..Default::default() }],
+            inputs: vec![Port { name: input, ty: self.from.into(), socket: Some(Socket::Socket), tooltip: Some(self.tips.0.into()), ..Default::default() }],
+            outputs: vec![Port { name: output, ty: self.to.into(), tooltip: Some(self.tips.1.into()), ..Default::default() }],
             family: "text".into(),
             converts: vec![mark],
             ..Default::default()

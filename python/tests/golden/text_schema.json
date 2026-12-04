@@ -92,6 +92,13 @@
    "media": "bytes"
   }
  ],
+ "families": [
+  {
+   "id": "text",
+   "display": "Text",
+   "description": "Nodes that make, change and count text, read and write text files, and convert between text, tables, JSON and arrays."
+  }
+ ],
  "nodes": [
   {
    "id": "file.find",
@@ -129,6 +136,7 @@
     {
      "name": "files",
      "type": "STRING",
+     "tooltip": "The paths of the matching files, sorted, as a list",
      "list": true,
      "socket": "socket"
     }
@@ -164,6 +172,7 @@
     {
      "name": "value",
      "type": "ANY",
+     "tooltip": "The file's contents as a value, its type from its extension; a list when given several files",
      "socket": "socket"
     }
    ]
@@ -192,6 +201,7 @@
     {
      "name": "files",
      "type": "STRING",
+     "tooltip": "The chosen files' paths, as a list",
      "list": true,
      "socket": "socket"
     }
@@ -239,6 +249,7 @@
     {
      "name": "files",
      "type": "STRING",
+     "tooltip": "The paths of the files, one for each value written",
      "list": true,
      "socket": "socket"
     }
@@ -271,6 +282,7 @@
     {
      "name": "list",
      "type": "ANY",
+     "tooltip": "The items of every inner list, in order, as one list",
      "list": true,
      "socket": "socket"
     }
@@ -313,6 +325,7 @@
     {
      "name": "tuples",
      "type": "ANY",
+     "tooltip": "Every combination as a tuple, a varying slowest",
      "list": true,
      "socket": "socket"
     }
@@ -347,6 +360,7 @@
     {
      "name": "table",
      "type": "ANY",
+     "tooltip": "The table, a named column for each position in a row",
      "socket": "socket"
     }
    ]
@@ -377,6 +391,7 @@
     {
      "name": "rows",
      "type": "ANY",
+     "tooltip": "The rows of values, a list for each row, the column names first when header is on",
      "socket": "socket"
     }
    ]
@@ -401,18 +416,21 @@
     {
      "name": "a",
      "type": "ANY",
+     "tooltip": "The first item of each tuple, as a list",
      "list": true,
      "socket": "socket"
     },
     {
      "name": "b",
      "type": "ANY",
+     "tooltip": "The second item of each tuple, as a list",
      "list": true,
      "socket": "socket"
     },
     {
      "name": "c",
      "type": "ANY",
+     "tooltip": "The third item of each tuple, as a list (given only when every tuple has three)",
      "list": true,
      "socket": "socket"
     }
@@ -454,6 +472,7 @@
     {
      "name": "tuples",
      "type": "ANY",
+     "tooltip": "The items paired up in order, one tuple for each position",
      "list": true,
      "socket": "socket"
     }
@@ -474,13 +493,15 @@
     {
      "name": "array",
      "type": "ARRAY",
+     "tooltip": "A 1-D or rows × columns array",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "table",
-     "type": "TABLE"
+     "type": "TABLE",
+     "tooltip": "The table, a column for each array column"
     }
    ],
    "family": "text",
@@ -498,17 +519,20 @@
    "category": [
     "Text"
    ],
+   "description": "The Unicode code point of each character of the text, in order, as a 1-D array of unsigned 32-bit integers.",
    "inputs": [
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "The text to read the characters of",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "codes",
-     "type": "ARRAY"
+     "type": "ARRAY",
+     "tooltip": "One code point for each character, as unsigned 32-bit integers"
     }
    ],
    "family": "text"
@@ -519,17 +543,20 @@
    "category": [
     "Text"
    ],
+   "description": "Always fails, for seeing how a failed node and the nodes after it look and behave.",
    "inputs": [
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "Any text; the node fails without reading it",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "Never given: the node always fails"
     }
    ],
    "family": "text"
@@ -546,13 +573,15 @@
     {
      "name": "csv",
      "type": "CSV",
+     "tooltip": "A CSV file, its first row naming the columns",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "table",
-     "type": "TABLE"
+     "type": "TABLE",
+     "tooltip": "The table, a column for each CSV column"
     }
    ],
    "family": "text",
@@ -575,13 +604,15 @@
     {
      "name": "html",
      "type": "HTML",
+     "tooltip": "An HTML file, its bytes UTF-8 text",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "The file's HTML source, tags and all"
     }
    ],
    "family": "text",
@@ -605,13 +636,15 @@
     {
      "name": "md",
      "type": "MD",
+     "tooltip": "A Markdown file, its bytes UTF-8 text",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "The file's text, markup and all"
     }
    ],
    "family": "text",
@@ -635,13 +668,15 @@
     {
      "name": "txt",
      "type": "TXT",
+     "tooltip": "A TXT file, its bytes UTF-8 text",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "The file's text, without a byte-order mark"
     }
    ],
    "family": "text",
@@ -660,20 +695,24 @@
     "Text",
     "Testing"
    ],
+   "description": "Passes the text on once the file open names exists, waiting until then and stopping when cancelled; after timeout seconds it fails. For testing runs that wait on a signal.",
    "inputs": [
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "The text to pass on",
      "socket": "socket"
     },
     {
      "name": "open",
      "type": "STRING",
+     "tooltip": "The path of the file to wait for; left empty, the text passes at once",
      "default": ""
     },
     {
      "name": "timeout",
      "type": "FLOAT",
+     "tooltip": "How long to wait for the file before failing, in seconds (0 to 600)",
      "default": 60.0,
      "min": 0.0,
      "max": 600.0
@@ -682,7 +721,8 @@
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "The same text, once the file exists"
     }
    ],
    "family": "text"
@@ -693,27 +733,32 @@
    "category": [
     "Text"
    ],
+   "description": "Two texts joined into one, a then sep then b.",
    "inputs": [
     {
      "name": "a",
      "type": "TEXT",
+     "tooltip": "The text that comes first",
      "socket": "socket"
     },
     {
      "name": "b",
      "type": "TEXT",
+     "tooltip": "The text that comes second",
      "socket": "socket"
     },
     {
      "name": "sep",
      "type": "STRING",
+     "tooltip": "What goes between a and b (a space unless changed; empty joins them directly)",
      "default": " "
     }
    ],
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "a, the separator and b as one text"
     }
    ],
    "family": "text"
@@ -730,13 +775,15 @@
     {
      "name": "json",
      "type": "JSON",
+     "tooltip": "Tabular JSON: rows, records or columns",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "table",
-     "type": "TABLE"
+     "type": "TABLE",
+     "tooltip": "The table the JSON describes"
     }
    ],
    "family": "text",
@@ -759,13 +806,15 @@
     {
      "name": "json",
      "type": "JSON",
+     "tooltip": "Any JSON value",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "The value as JSON text, indented by two spaces, keys sorted"
     }
    ],
    "family": "text",
@@ -783,17 +832,20 @@
    "category": [
     "Text"
    ],
+   "description": "How often each Latin letter a to z appears in the text, upper and lower case counted together, as a table in alphabetical order. Other characters, and letters that don't appear, are left out.",
    "inputs": [
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "The text to count the letters of",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "table",
-     "type": "TABLE"
+     "type": "TABLE",
+     "tooltip": "A table with a letter column (a to z) and a count column"
     }
    ],
    "family": "text"
@@ -804,17 +856,20 @@
    "category": [
     "Text"
    ],
+   "description": "Text typed into the node, as a value other nodes can take.",
    "inputs": [
     {
      "name": "text",
      "type": "STRING",
+     "tooltip": "The text this node gives, typed here",
      "default": ""
     }
    ],
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "The text as typed"
     }
    ],
    "family": "text"
@@ -825,10 +880,12 @@
    "category": [
     "Text"
    ],
+   "description": "Reads a text file on the engine's machine. A file over 64 MiB, or one that isn't UTF-8, is an error.",
    "inputs": [
     {
      "name": "path",
      "type": "STRING",
+     "tooltip": "The text file to read: UTF-8, at most 64 MiB",
      "default": "",
      "path": {
       "mode": "open"
@@ -838,7 +895,8 @@
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "The file's text"
     }
    ],
    "family": "text"
@@ -849,17 +907,20 @@
    "category": [
     "Text"
    ],
+   "description": "The text in lower case, by Unicode's case rules.",
    "inputs": [
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "The text to change",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "The text with every letter in lower case"
     }
    ],
    "family": "text"
@@ -870,15 +931,18 @@
    "category": [
     "Text"
    ],
+   "description": "The text repeated end to end a number of times. A result over 64 MiB is an error.",
    "inputs": [
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "The text to repeat",
      "socket": "socket"
     },
     {
      "name": "times",
      "type": "INT",
+     "tooltip": "How many copies to make, 0 to 1,000,000 (0 gives empty text)",
      "default": 2,
      "min": 0.0,
      "max": 1000000.0
@@ -887,7 +951,8 @@
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "The copies of the text, end to end"
     }
    ],
    "family": "text"
@@ -898,27 +963,32 @@
    "category": [
     "Text"
    ],
+   "description": "Every occurrence of find in the text replaced by with, case sensitive. An empty find is an error.",
    "inputs": [
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "The text to search",
      "socket": "socket"
     },
     {
      "name": "find",
      "type": "STRING",
+     "tooltip": "The text to look for, exactly as written (case matters); it must not be empty",
      "default": ""
     },
     {
      "name": "with",
      "type": "STRING",
+     "tooltip": "What each match becomes; left empty, the matches are deleted",
      "default": ""
     }
    ],
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "The text with every match replaced"
     }
    ],
    "family": "text"
@@ -929,17 +999,20 @@
    "category": [
     "Text"
    ],
+   "description": "The text backwards, one Unicode character (code point) at a time, so a letter and a combining accent after it come apart.",
    "inputs": [
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "The text to reverse",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "The text with its characters in reverse order"
     }
    ],
    "family": "text"
@@ -951,15 +1024,18 @@
     "Text",
     "Testing"
    ],
+   "description": "Passes the text on after a wait, reporting its progress and stopping when cancelled. For testing long runs.",
    "inputs": [
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "The text to pass on",
      "socket": "socket"
     },
     {
      "name": "seconds",
      "type": "FLOAT",
+     "tooltip": "How long to wait, in seconds (0 to 600)",
      "default": 1.0,
      "min": 0.0,
      "max": 600.0
@@ -968,7 +1044,8 @@
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "The same text, after the wait"
     }
    ],
    "family": "text"
@@ -985,13 +1062,15 @@
     {
      "name": "table",
      "type": "TABLE",
+     "tooltip": "A table with INT or FLOAT columns",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "array",
-     "type": "ARRAY"
+     "type": "ARRAY",
+     "tooltip": "A rows × columns float64 array of the number columns"
     }
    ],
    "family": "text",
@@ -1015,13 +1094,15 @@
     {
      "name": "table",
      "type": "TABLE",
+     "tooltip": "The table to turn into records",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "json",
-     "type": "JSON"
+     "type": "JSON",
+     "tooltip": "A list of objects, one for each row, keyed by column name"
     }
    ],
    "family": "text",
@@ -1044,13 +1125,15 @@
     {
      "name": "table",
      "type": "TABLE",
+     "tooltip": "The table to write out",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "The table as CSV text, the column names first"
     }
    ],
    "family": "text",
@@ -1073,13 +1156,15 @@
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "Text holding one JSON value",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "json",
-     "type": "JSON"
+     "type": "JSON",
+     "tooltip": "The JSON value the text holds"
     }
    ],
    "family": "text",
@@ -1102,13 +1187,15 @@
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "CSV text, its first row naming the columns",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "table",
-     "type": "TABLE"
+     "type": "TABLE",
+     "tooltip": "The table, a column for each CSV column"
     }
    ],
    "family": "text",
@@ -1131,13 +1218,15 @@
     {
      "name": "table",
      "type": "TABLE",
+     "tooltip": "The table to write",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "csv",
-     "type": "CSV"
+     "type": "CSV",
+     "tooltip": "A CSV file, the column names on its first line"
     }
    ],
    "family": "text",
@@ -1160,13 +1249,15 @@
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "The HTML source to store",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "html",
-     "type": "HTML"
+     "type": "HTML",
+     "tooltip": "An HTML file holding the source as UTF-8"
     }
    ],
    "family": "text",
@@ -1190,13 +1281,15 @@
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "The Markdown text to store",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "md",
-     "type": "MD"
+     "type": "MD",
+     "tooltip": "A Markdown file holding the text as UTF-8"
     }
    ],
    "family": "text",
@@ -1220,13 +1313,15 @@
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "The text to store",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "txt",
-     "type": "TXT"
+     "type": "TXT",
+     "tooltip": "A TXT file holding the text as UTF-8"
     }
    ],
    "family": "text",
@@ -1244,17 +1339,20 @@
    "category": [
     "Text"
    ],
+   "description": "The text in upper case, by Unicode's case rules (ß becomes SS).",
    "inputs": [
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "The text to change",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "The text with every letter in upper case"
     }
    ],
    "family": "text"
@@ -1266,20 +1364,24 @@
     "Text",
     "Testing"
    ],
+   "description": "One setting of every kind a node can have, for testing how an editor shows and edits them. It writes out what it was given, a line for each.",
    "inputs": [
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "The text on the first line, its case set by mode while flag is on",
      "socket": "socket"
     },
     {
      "name": "label",
      "type": "STRING",
+     "tooltip": "A line of text, written before the text",
      "default": "hello"
     },
     {
      "name": "count",
      "type": "INT",
+     "tooltip": "A whole number from 0 to 10, written out as count=",
      "default": 3,
      "min": 0.0,
      "max": 10.0,
@@ -1288,6 +1390,7 @@
     {
      "name": "amount",
      "type": "FLOAT",
+     "tooltip": "A number from 0 to 1, written out to two decimals",
      "default": 0.5,
      "min": 0.0,
      "max": 1.0,
@@ -1296,11 +1399,13 @@
     {
      "name": "flag",
      "type": "BOOL",
+     "tooltip": "On, mode sets the text's case; off, the text is left as it is",
      "default": true
     },
     {
      "name": "mode",
      "type": "ENUM",
+     "tooltip": "The case to put the text in while flag is on: upper, lower or title",
      "default": "upper",
      "choices": [
       "upper",
@@ -1311,18 +1416,21 @@
     {
      "name": "tags",
      "type": "STRING",
+     "tooltip": "Several choices at once, written out as tags=",
      "default": "",
      "widget": "multichoice"
     },
     {
      "name": "note",
      "type": "STRING",
+     "tooltip": "Several lines of text, written out last",
      "default": "",
      "widget": "multiline"
     },
     {
      "name": "tint",
      "type": "STRING",
+     "tooltip": "A colour as #rrggbb, written out as tint=",
      "default": "#3366cc",
      "widget": "hexcolor"
     }
@@ -1330,7 +1438,8 @@
    "outputs": [
     {
      "name": "text",
-     "type": "TEXT"
+     "type": "TEXT",
+     "tooltip": "What the node was given, a line for each setting"
     }
    ],
    "family": "text"
@@ -1341,17 +1450,20 @@
    "category": [
     "Text"
    ],
+   "description": "How many words the text has: runs of characters between spaces, tabs and line breaks (Unicode white space).",
    "inputs": [
     {
      "name": "text",
      "type": "TEXT",
+     "tooltip": "The text to count the words of",
      "socket": "socket"
     }
    ],
    "outputs": [
     {
      "name": "count",
-     "type": "INT"
+     "type": "INT",
+     "tooltip": "The number of words in the text"
     }
    ],
    "family": "text"
@@ -1376,6 +1488,7 @@
     {
      "name": "values",
      "type": "BOOL",
+     "tooltip": "The on/off values as a list: the node it feeds runs once for each",
      "list": true,
      "socket": "socket"
     }
@@ -1402,6 +1515,7 @@
     {
      "name": "values",
      "type": "STRING",
+     "tooltip": "The choices as a list: the node it feeds runs once for each",
      "list": true,
      "socket": "socket"
     }
@@ -1430,6 +1544,7 @@
     {
      "name": "values",
      "type": "FLOAT",
+     "tooltip": "The numbers as a list: the node it feeds runs once for each",
      "list": true,
      "socket": "socket"
     }
@@ -1455,6 +1570,7 @@
     {
      "name": "values",
      "type": "INT",
+     "tooltip": "The whole numbers as a list: the node it feeds runs once for each",
      "list": true,
      "socket": "socket"
     }
@@ -1505,6 +1621,7 @@
     {
      "name": "values",
      "type": "FLOAT",
+     "tooltip": "The num numbers from start to stop, as a list",
      "list": true,
      "socket": "socket"
     }
@@ -1577,18 +1694,21 @@
     {
      "name": "x",
      "type": "FLOAT",
+     "tooltip": "The x of each point, as a list that zips with the other coordinates",
      "list": true,
      "socket": "socket"
     },
     {
      "name": "y",
      "type": "FLOAT",
+     "tooltip": "The y of each point, as a list that zips with the other coordinates",
      "list": true,
      "socket": "socket"
     },
     {
      "name": "xy",
      "type": "ANY",
+     "tooltip": "The points as (x, y) tuples",
      "list": true,
      "socket": "socket"
     }
@@ -1677,24 +1797,28 @@
     {
      "name": "x",
      "type": "FLOAT",
+     "tooltip": "The x of each point, as a list that zips with the other coordinates",
      "list": true,
      "socket": "socket"
     },
     {
      "name": "y",
      "type": "FLOAT",
+     "tooltip": "The y of each point, as a list that zips with the other coordinates",
      "list": true,
      "socket": "socket"
     },
     {
      "name": "z",
      "type": "FLOAT",
+     "tooltip": "The z of each point, as a list that zips with the other coordinates",
      "list": true,
      "socket": "socket"
     },
     {
      "name": "xyz",
      "type": "ANY",
+     "tooltip": "The points as (x, y, z) tuples",
      "list": true,
      "socket": "socket"
     }
@@ -1720,6 +1844,7 @@
     {
      "name": "values",
      "type": "STRING",
+     "tooltip": "The texts as a list: the node it feeds runs once for each",
      "list": true,
      "socket": "socket"
     }

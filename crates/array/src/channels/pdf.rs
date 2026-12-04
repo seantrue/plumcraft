@@ -31,7 +31,13 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
             group: "Arrays",
             description: "A page of a PDF (from WordCraft, GridCraft, PdfCraft or any engine) drawn as arrays, on white, as Decode Image reads a PNG: rgb (H × W × 3, 0-1), alpha, and rgba. Drawn at dpi dots per inch, lowered to fit 64 M pixels. The inverse of Array to PDF.",
             inputs: vec![
-                Port { name: "pdf".into(), ty: PDF.into(), socket: Some(Socket::Socket), tooltip: Some("The PDF".into()), ..Default::default() },
+                Port {
+                    name: "pdf".into(),
+                    ty: PDF.into(),
+                    socket: Some(Socket::Socket),
+                    tooltip: Some("The PDF file to draw a page of".into()),
+                    ..Default::default()
+                },
                 int_in("page", 1, 1.0, 100_000.0, "The page, from 1"),
                 int_in("dpi", 144, 18.0, 1200.0, "Dots per inch: 72 draws a point as a pixel"),
             ],
@@ -51,7 +57,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
                 array_in("image", "The picture: RGB, or one channel (grey)"),
                 int_in("dpi", 72, 18.0, 1200.0, "Dots per inch: the page's size is the picture's at this"),
             ],
-            outputs: vec![out("pdf", PDF, "The PDF")],
+            outputs: vec![out("pdf", PDF, "The picture as a one-page PDF file")],
             run: to_pdf,
         }),
     ]

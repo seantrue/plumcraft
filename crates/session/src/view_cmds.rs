@@ -89,8 +89,14 @@ pub struct Views {
     pub acknowledgements: bool,
     /// The node the parameter editor is open on.
     pub parameters: Option<NodeId>,
+    /// The node whose help is shown (`node.help`, B189): its description and every port's help,
+    /// the stand-in for hover where there is none (the iPad's info button).
+    pub help: Option<NodeId>,
     /// The nodes whose own editors are open (`node.editor`), oldest first.
     pub editors: Vec<NodeId>,
+    /// Rises for an open editor each time it is asked for again (`node.editor` on a node whose
+    /// editor is open): its shell brings the window forward, as a pop-out's `raised` (B194).
+    pub editors_raised: std::collections::BTreeMap<String, u64>,
     /// The panel's probe and zoom.
     pub tools: Tools,
     /// The compare view (the panel's).

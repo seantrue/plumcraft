@@ -239,6 +239,8 @@ pub struct Document {
     pub upload_held: Option<Box<RunRequest>>,
     /// The answer to the save in flight.
     saving: Option<Receiver<Result<SaveReply, String>>>,
+    /// A Share Result's file being written (FR9, `node.share`): shared once its save is done.
+    pub(crate) share_wait: Option<ShareWait>,
     /// What wakes the shell: new links, the worker, the media service, a save's thread.
     waker: Option<Waker>,
     /// Quit or close was asked for, unsaved changes dealt with.
@@ -391,6 +393,7 @@ impl Document {
             rerun_pending: false,
             upload_held: None,
             saving: None,
+            share_wait: None,
             waker: None,
             close_asked: false,
             folders: prefs::Store::default(),
@@ -1240,8 +1243,48 @@ pub fn pump<H: Holder>(h: &mut H) -> Turn {
     t
 }
 
+/// A Share Result's file the engine is writing (FR9, `node.share`): once the save is done, the
+/// share ask is raised with it for whoever asked (`by`), or, for a script that only ran the
+/// command, left where it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShareWait {
+    pub file: PathBuf,
+    pub node: String,
+    pub by: Option<By>,
+}
+
+/// A Share Result's save done (FR9): share what it wrote, or say why not and leave nothing.
+fn settle_share<H: Holder>(h: &mut H, t: &mut Turn) {
+    let d = h.doc_mut();
+    if d.share_wait.is_none() || d.session.save.pending.is_some() || !d.session.save.outbox_is_empty() {
+        return;
+    }
+    let Some(wait) = d.share_wait.take() else { return };
+    let file = wait.file.display().to_string();
+    let outcome = d.session.save.last.as_ref().filter(|(ask, _)| ask.path == file).map(|(_, r)| r.clone());
+    match outcome {
+        Some(r) if r.ok => {
+            let files: Vec<PathBuf> = if r.paths.is_empty() { vec![wait.file.clone()] } else { r.paths.iter().map(PathBuf::from).collect() };
+            if let Some(by) = wait.by {
+                invoke::share_written(h, files, &wait.node, by);
+                t.asked = true;
+            }
+        }
+        failed => {
+            let why = failed.and_then(|r| r.error.map(|e| e.message)).unwrap_or_else(|| "the save didn't finish".to_owned());
+            invoke::remove_shared_copies(std::slice::from_ref(&wait.file));
+            d.last_error.set(format!("not shared: {why}"));
+        }
+    }
+}
+
 /// Send a queued save on a thread of its own, and take its answer when it comes.
 fn pump_saves<H: Holder>(h: &mut H, t: &mut Turn) {
+    pump_save_replies(h, t);
+    settle_share(h, t);
+}
+
+fn pump_save_replies<H: Holder>(h: &mut H, t: &mut Turn) {
     for req in h.doc_mut().session.save.take_outbox() {
         let d = h.doc_mut();
         let Some(conn) = d.link.as_ref().map(|l| Arc::clone(&l.conn)) else {
@@ -1656,6 +1699,7 @@ impl Document {
                 name: self.naming.clone(),
             },
             geometry: Some(&self.geometry),
+            share: self.share,
         }
     }
 }
