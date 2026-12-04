@@ -167,7 +167,7 @@ final class MenuBar: NSObject, NSMenuItemValidation {
     /// The model's id of File › Open Recent (the core's `menu::OPEN_RECENT`).
     static let openRecentID = "menu:File/Open Recent"
 
-    /// File's items NSDocument gives that the model has no command for: Close, Revert; and with
+    /// File's items NSDocument gives that the model has no command for: Close; and with
     /// no document, Open Recent from the last model's list.
     ///
     /// B166: Open Recent was AppKit's, a submenu holding only Clear Menu for the document
@@ -188,10 +188,8 @@ final class MenuBar: NSObject, NSMenuItemValidation {
         }
         let close = NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         m.insertItem(close, at: openAt)
-        let saveAt = m.items.firstIndex { $0.action == #selector(NSDocument.saveAs(_:)) }.map { $0 + 1 }
-        if let saveAt {
-            m.insertItem(NSMenuItem(title: "Revert to Saved", action: #selector(NSDocument.revertToSaved(_:)), keyEquivalent: ""), at: saveAt)
-        }
+        // Revert to Saved is the core's (`graph.revert`, note 24 section 27), in the model with
+        // the other shells' File menus, no longer NSDocument's
     }
 
     /// File › Open Recent with no document (every window closed): the last model's items, each
@@ -228,7 +226,7 @@ final class MenuBar: NSObject, NSMenuItemValidation {
         }
     }
 
-    /// The view's own zoom, which the core never hears (plan 5.3), and full screen.
+    /// Zoom In, Zoom Out and Actual Size (the canvas asks the core, `canvas.zoom`), and full screen.
     private func viewExtras(_ m: NSMenu) {
         if !m.items.isEmpty { m.addItem(.separator()) }
         m.addItem(withTitle: "Zoom In", action: #selector(CanvasView.zoomIn(_:)), keyEquivalent: "+")

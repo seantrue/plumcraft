@@ -508,7 +508,7 @@ impl EditorApp {
     }
 
     /// What only this window does of a canvas command, once the core has checked it and kept its
-    /// part (`plumcraft_editor_core::canvas_cmds`): fit, the palette, reveal.
+    /// part (`plumcraft_editor_core::canvas_cmds`): fit, the palette, reveal, zoom.
     pub(crate) fn canvas_command(&mut self, id: &str, v: &Value) {
         match id {
             // the core worked the rect out from what this canvas measured (N2 slice 3)
@@ -559,6 +559,8 @@ impl EditorApp {
                     self.canvas.reveal(&NodeId::from(n));
                 }
             }
+            // the core checked it and keeps it as view state (`view.zoom`); the view is ours
+            "canvas.zoom" => self.canvas.zoom(v["by"].as_f64().map(|f| f as f32), v["to"].as_f64().map(|f| f as f32)),
             _ => {}
         }
     }

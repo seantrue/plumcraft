@@ -168,6 +168,8 @@ public final class LayerCanvas {
     var working = false
     var settleTask: Task<Void, Never>?
     var lastFitSeq: UInt64?
+    /// The core's zoom ask (`view.zoom`, `canvas.zoom`) last taken (note 24 section 27, golden rule 4).
+    var lastZoomSeq: UInt64?
     var lastRevealSeq: UInt64?
     /// The first full scene's faces were all measured (the time to first frame stops here).
     public private(set) var firstFrameAt: ContinuousClock.Instant?
@@ -1149,9 +1151,26 @@ public final class LayerCanvas {
                 }
             }
         }
+        // Zoom In, Zoom Out and Actual Size are the core's (`canvas.zoom`): its ask, taken once, about the centre
+        if let z = model.view.zoom, z.seq != lastZoomSeq {
+            let first = lastZoomSeq == nil && firstFrameAt == nil
+            lastZoomSeq = z.seq
+            if !first {
+                if let to = z.to { zoom(to: CGFloat(to)) } else if let by = z.by { zoom(to: viewport.zoom * CGFloat(by)) }
+            }
+        }
         guard let f = model.view.fit, f.seq != lastFitSeq else { return }
         lastFitSeq = f.seq
         fit(CGRect(x: f.rect.x0, y: f.rect.y0, width: f.rect.width, height: f.rect.height), animated: firstFrameAt != nil)
+    }
+
+    /// Zoom In, Zoom Out, Actual Size: asked of the core (`canvas.zoom`, golden rule 4), which says so in
+    /// the scene's `view.zoom`; followed there, once per ask.
+    public func requestZoom(by: Double? = nil, to: Double? = nil) {
+        var p: [String: JSONValue] = [:]
+        if let by { p["by"] = .double(by) }
+        if let to { p["to"] = .double(to) }
+        Task { _ = try? await model.run("canvas.zoom", .object(p)) }
     }
 
     /// View › Fit: the core works out the rect (`canvas.fit`); its reply and the scene carry it.

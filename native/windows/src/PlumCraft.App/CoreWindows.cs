@@ -29,18 +29,26 @@ public sealed class CoreWindows(DocWindow owner, DocumentModel model, Pictures p
     PanelWindow? acknowledgements;
     NodeHelpWindow? help;
     SettingsWindow? settings;
+    /// <summary>Each open editor's `editorsRaised` count as last seen: a rise brings its window forward (B194).</summary>
+    Dictionary<string, ulong> raisedSeen = new(StringComparer.Ordinal);
 
     public void Follow(DocumentWindows w)
     {
         var keys = CoreWindowKeys.Of(w);
         foreach (var k in keys.Where(k => !open.ContainsKey(k)).ToList())
         {
-            PanelWindow win = k == "compare" ? new CompareWindow(owner, new CompareModel(model), pictures) : new ReportWindow(owner, new ReportModel(model, k));
+            PanelWindow win = k == "compare" ? new CompareWindow(owner, new CompareModel(model), pictures) : new ReportWindow(owner, new ReportModel(model, k), pictures);
             win.ClosedByPerson += () => { open.Remove(k); owner.NoteStatus(); };
             open[k] = win;
             Ui.Prepare(win, owner, win.Size.w, win.Size.h, open.Count - 1);
             win.Activate();
         }
+        // an editor asked for again while open (Edit Mask… with its window behind another): in front again (B194)
+        var raised = w.EditorsRaised ?? [];
+        foreach (var (raisedNode, n) in raised)
+            if (n > raisedSeen.GetValueOrDefault(raisedNode) && open.TryGetValue("editor:" + raisedNode, out var ed))
+                ed.Activate();
+        raisedSeen = new Dictionary<string, ulong>(raised, StringComparer.Ordinal);
         foreach (var k in open.Keys.Where(k => !keys.Contains(k)).ToList())
         {
             open[k].CloseFromCore();
@@ -191,11 +199,23 @@ public abstract class PanelWindow : Window
         g.Children.Add(body);
         g.KeyDown += async (_, e) =>
         {
-            if (e.Key == VirtualKey.Escape && !e.Handled && e.OriginalSource is not TextBox)
+            if (e.Handled || e.OriginalSource is TextBox) return;
+            if (e.Key == VirtualKey.Escape)
             {
                 e.Handled = true;
                 await PersonClosesAsync();
+                return;
             }
+            // Undo and Redo here undo the document, as in its own window (the Mac's CoreUndoManager): a mask
+            // stroke or a curve's drag undone from the editor's window
+            static bool Down(VirtualKey k) =>
+                (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
+            if (!Down(VirtualKey.Control)) return;
+            var redo = e.Key == VirtualKey.Y || (e.Key == VirtualKey.Z && Down(VirtualKey.Shift));
+            if (e.Key != VirtualKey.Z && !redo) return;
+            e.Handled = true;
+            try { await Owner.Model.RunAsync(redo ? "edit.redo" : "edit.undo"); }
+            catch (PlumCraft.Core.PlumException ex) { CoreHost.Log($"undo from a core window: {ex.Message}"); }
         };
         return g;
     }
@@ -211,9 +231,17 @@ public sealed class ReportWindow : PanelWindow
     readonly StackPanel body = new() { Spacing = 0, Padding = new Thickness(20, 12, 20, 20) };
     readonly TextBlock heading = new() { Style = Ui.TextStyle("TitleTextBlockStyle"), Margin = new Thickness(20, 16, 20, 0) };
 
-    public override (int w, int h) Size => report.Key == "params" ? (520, 480) : (600, 640);
+    /// <summary>A value editor's native view's model, once the node's kind says it has one (`curves`; the Mac's
+    /// ValueEditorView): the window then shows that view instead of the core's value window.</summary>
+    CurvesModel? curves;
+    MaskModel? mask;
+    ulong? curvesStamp;
+    /// <summary>The native editor's own heading (an element has one parent: `heading` stays where it is).</summary>
+    TextBlock? nativeHeading;
 
-    public ReportWindow(DocWindow owner, ReportModel report) : base(owner, report.Key == "cache" ? "Cache Report" : report.Key == "params" ? "Parameters" : "Value Editor")
+    public override (int w, int h) Size => report.Key == "params" ? (520, 480) : report.Key.StartsWith("editor:", StringComparison.Ordinal) ? (800, 760) : (600, 640);
+
+    public ReportWindow(DocWindow owner, ReportModel report, Pictures? pictures = null) : base(owner, report.Key == "cache" ? "Cache Report" : report.Key == "params" ? "Parameters" : "Value Editor")
     {
         this.report = report;
         var g = new Grid();
@@ -225,17 +253,65 @@ public sealed class ReportWindow : PanelWindow
         report.Changed += Show;
         report.Reload();
         heading.Text = report.Title;
+        if (report.Key.StartsWith("editor:", StringComparison.Ordinal)) Native(pictures);
+    }
+
+    /// <summary>The node's editor kind (`node.editorData`): `curves` gets the native editor.</summary>
+    async void Native(Pictures? pictures)
+    {
+        try
+        {
+            var r = await report.Model.RunAsync("node.editorData", Jsonv.Object(("node", Jsonv.Of(report.Key["editor:".Length..]))));
+            var kind = r.Get("kind").Str();
+            if (Gone || kind is not ("curves" or "mask")) return;
+            UIElement view;
+            if (kind == "curves")
+            {
+                curves = new CurvesModel(report);
+                // the status file says what the editor holds (scripts read it), so it is written again as that changes
+                curves.Changed += Owner.NoteStatus;
+                view = new CurvesView(curves, pictures);
+            }
+            else
+            {
+                mask = new MaskModel(report);
+                // not on every dab of a stroke: when the edit, the view or the brush settles
+                mask.Changed += () => { if (mask?.Stroking == false) Owner.NoteStatus(); };
+                view = new MaskView(mask);
+            }
+            var g = new Grid();
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            nativeHeading = new TextBlock { Style = heading.Style, Margin = heading.Margin, Text = report.Title };
+            g.Children.Add(nativeHeading);
+            g.Children.Add(new ScrollViewer { Content = view, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto }.At(0, 1));
+            Content = Root(g);
+            if (curves is not null) await curves.ReloadAsync();
+            if (mask is not null) await mask.ReloadAsync();
+        }
+        catch (Exception e) { CoreHost.Log($"value editor kind: {e}"); }
     }
 
     protected override Task CloseInCoreAsync() => report.CloseAsync();
 
-    public override void Follow(ulong? stamp) => report.Follow(stamp);
+    public override void Follow(ulong? stamp)
+    {
+        report.Follow(stamp);
+        // the core's reports stamp moved (an edit, an undo, a run): the native editor reads again
+        if ((curves is not null || mask is not null) && stamp != curvesStamp)
+        {
+            curvesStamp = stamp;
+            if (curves is not null) _ = curves.ReloadAsync();
+            if (mask is not null) _ = mask.ReloadAsync();
+        }
+    }
 
     void Show()
     {
         if (Gone) return;
         Title = report.Title;
         heading.Text = report.Title;
+        if (nativeHeading is not null) nativeHeading.Text = report.Title;
         body.Children.Clear();
         var r = report.Reply;
         if (r is null)
@@ -341,6 +417,7 @@ public sealed class ReportWindow : PanelWindow
     {
         ["key"] = report.Key, ["title"] = report.Title, ["rows"] = report.Rows, ["error"] = report.Error,
         ["sections"] = report.Reply?.Get("sections").Items().Count() ?? 0,
+        ["native"] = (System.Text.Json.Nodes.JsonNode?)curves?.Describe() ?? mask?.Describe(),
     };
 }
 

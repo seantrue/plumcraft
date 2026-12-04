@@ -115,7 +115,8 @@ pub fn scene_editors() -> Vec<plumcraft_editor_core::scene::Editor> {
     out
 }
 
-/// Every kind this application has. PlumCraft itself has none.
+/// Every kind this application has: its own, then PlumCraft's built-in editors for a kind it
+/// registered none of (note 24 section 27, decision 2A: `curves` and `mask`, as every shell draws them).
 pub fn registry() -> &'static [EditorKind] {
     KINDS.get_or_init(|| {
         let added = ADDED.lock().map(|mut a| std::mem::take(&mut *a)).unwrap_or_default();
@@ -124,6 +125,11 @@ pub fn registry() -> &'static [EditorKind] {
             if kinds.iter().any(|x| x.kind == k.kind) {
                 plumcraft_editor_core::log::say(plumcraft_editor_core::log::Level::Warn, "editor", &format!("value editor {}: the kind is taken", k.kind));
             } else {
+                kinds.push(k);
+            }
+        }
+        for k in [crate::curves_editor::kind(), crate::mask_editor::kind()] {
+            if !kinds.iter().any(|x| x.kind == k.kind) {
                 kinds.push(k);
             }
         }
@@ -160,6 +166,9 @@ pub struct ValueEditors {
     /// this application draws none of: the core's value window, the value as JSON to edit
     /// and apply, by node, with the text being edited.
     fallback: Vec<(NodeId, String)>,
+    /// The core's `editorsRaised` count each open editor last followed: a rise brings its window
+    /// forward (B194, Edit… asked for again with the editor open behind another window).
+    raised: std::collections::BTreeMap<String, u64>,
 }
 
 impl ValueEditors {
@@ -181,6 +190,18 @@ impl ValueEditors {
         let wanted = &session.views.editors;
         self.open.retain(|o| wanted.contains(&o.node));
         self.fallback.retain(|(n, _)| wanted.contains(n));
+        self.raised.retain(|n, _| wanted.iter().any(|w| w.0 == *n));
+        for node in wanted {
+            let count = session.views.editors_raised.get(&node.0).copied().unwrap_or(0);
+            let seen = self.raised.entry(node.0.clone()).or_insert(count);
+            if count > *seen {
+                // both windows' ids, whichever this editor is drawn as
+                for id in [egui::Id::new(("plumcraft-value-editor", node)), egui::Id::new(("plumcraft-value-window", &node.0))] {
+                    ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
+                }
+            }
+            *seen = count;
+        }
         for (i, node) in wanted.iter().enumerate() {
             let def = session.graph().node(node).and_then(|n| session.catalog().node(&n.kind));
             let Some(kind) = def.and_then(offered) else {

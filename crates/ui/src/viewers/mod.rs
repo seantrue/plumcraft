@@ -70,6 +70,10 @@ pub struct ViewInput<'a> {
     /// A pop-out's histogram (FR6), the core's (`viewer.histogram`, kept in the graph's meta):
     /// `(spec, log)`; `None`: every value in the default bins.
     pub histogram: Option<&'a (Value, bool)>,
+    /// A pop-out's viewer state, the core's (`viewer.table`, `viewer.tree`, `viewer.audio`, …;
+    /// `plumcraft_session::viewer_state`): the viewer draws it and sends those commands; `None`
+    /// where there is no pop-out to keep one (the Watched panel, a wire's preview).
+    pub state: Option<&'a plumcraft_session::viewer_state::ViewerState>,
 }
 
 /// A viewer of one value (see the module docs).
@@ -256,13 +260,31 @@ pub fn kind(id: &str) -> Option<&'static ViewerKind> {
     registry().iter().find(|k| k.id == id)
 }
 
+/// The commands a viewer's controls send that act on a watch entry: a pop-out's take its id.
+pub const AIMED: &[&str] = &[
+    "run.view",
+    "run.item",
+    "view.viewer",
+    "viewer.probe",
+    "viewer.zoom",
+    "viewer.sheet",
+    "viewer.picture",
+    "viewer.grid",
+    "viewer.table",
+    "viewer.tree",
+    "viewer.audio",
+    "viewer.chart",
+    "viewer.range",
+    "viewer.select",
+];
+
 /// Add `popout`'s id to the commands that act on a watch entry, so a pop-out's controls act on
 /// its own value, not the panel's.
 pub fn aim(asks: Vec<Action>, role: WatchRole) -> Vec<Action> {
     let WatchRole::Popout(id) = role else { return asks };
     asks.into_iter()
         .map(|(cmd, mut p)| {
-            if matches!(cmd, "run.view" | "run.item" | "view.viewer" | "viewer.probe" | "viewer.zoom" | "viewer.sheet" | "viewer.picture" | "viewer.grid")
+            if AIMED.contains(&cmd)
                 && let Some(o) = p.as_object_mut()
             {
                 o.insert("popout".into(), json!(id));
@@ -296,6 +318,8 @@ pub struct Pane {
     pub selection: Option<plumcraft_session::chart_view::Selection>,
     /// A pop-out's histogram, the core's ([`ViewInput::histogram`]).
     pub histogram: Option<(Value, bool)>,
+    /// A pop-out's viewer state, the core's ([`ViewInput::state`]).
+    pub state: Option<plumcraft_session::viewer_state::ViewerState>,
     /// What the session last gave its viewers.
     tools: Tools,
 }
@@ -366,6 +390,7 @@ impl Pane {
             chart_range: self.chart_range,
             selection: self.selection.as_ref(),
             histogram: self.histogram.as_ref(),
+            state: self.state.as_ref(),
         };
         if let Some((_, v)) = self.viewers.get_mut(i) {
             v.sync(ctx, &input);
@@ -437,6 +462,7 @@ impl Pane {
             chart_range: self.chart_range,
             selection: self.selection.as_ref(),
             histogram: self.histogram.as_ref(),
+            state: self.state.as_ref(),
         };
         self.viewers.get_mut(i).map(|(_, v)| v.full(ui, &input, tokens)).unwrap_or_default()
     }
@@ -460,6 +486,7 @@ impl Pane {
             chart_range: self.chart_range,
             selection: self.selection.as_ref(),
             histogram: self.histogram.as_ref(),
+            state: self.state.as_ref(),
         };
         if let Some((_, v)) = self.viewers.get_mut(i) {
             v.preview(ui, &input, max, tokens);

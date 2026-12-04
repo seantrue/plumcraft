@@ -707,6 +707,10 @@ public sealed class TableViewer : IViewer
     readonly StackPanel top = new() { Spacing = 2, Padding = new Thickness(12, 6, 12, 4) };
     readonly ContentControl pager = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     double[] widths = [];
+    /// <summary>Widths a person dragged, by column (note 26 slice 3; the Mac's `dragged`): a column's width is the
+    /// shell's (docs/shell-interface.md 13.2.1), kept while the viewer shows this table (these column names).</summary>
+    readonly Dictionary<int, double> dragged = [];
+    string draggedFor = "";
     bool numericRows;
     bool[] numeric = [];
     string? asked;
@@ -822,9 +826,12 @@ public sealed class TableViewer : IViewer
         var chosen = r.Get("selected").Items().Select(x => x.ValueKind == JsonValueKind.True).ToList();
         var rows = cells.Select((c, i) => new RowItem(start + (ulong)i, [.. c.Items().Select(x => x.Str() ?? x.GetRawText())],
             i < tints.Count ? [.. tints[i].Items().Select(t => t.Double())] : [], i < chosen.Count && chosen[i])).ToList();
-        // each column as wide as its header and the page's cells need, within reason
+        // each column as wide as its header and the page's cells need, within reason, or as a person dragged it
+        var shape = string.Join("\u001f", names);
+        if (shape != draggedFor) { dragged.Clear(); draggedFor = shape; }
         widths = [.. names.Select((n, i) =>
         {
+            if (dragged.TryGetValue(i, out var w)) return w;
             var longest = rows.Take(200).Select(x => i < x.Cells.Length ? x.Cells[i].Length : 0).DefaultIfEmpty(0).Max();
             return Math.Clamp(Math.Max(n.Length + 3, longest) * 7.6 + 24, 64, 360);
         })];
@@ -945,7 +952,62 @@ public sealed class TableViewer : IViewer
                 cell = b;
             }
             header.Children.Add(cell.At(i + k));
+            header.Children.Add(Edge(col, k, names[col]).At(i + k));
         }
+    }
+
+    /// <summary>The handle at a header's trailing edge: a drag sets the column's width (at least 48), as on the Mac.</summary>
+    FrameworkElement Edge(int col, int k, string name)
+    {
+        var handle = new Border
+        {
+            Width = 8, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Stretch,
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            Child = new Border { Width = 2, Height = 18, Background = Ui.Brush("ControlStrokeColorDefaultBrush"), HorizontalAlignment = HorizontalAlignment.Center },
+        };
+        ToolTipService.SetToolTip(handle, $"Drag to set the width of {name}");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(handle, $"Width of {name}");
+        double? from = null, startWidth = null;
+        handle.PointerPressed += (_, e) =>
+        {
+            from = e.GetCurrentPoint(header).Position.X;
+            startWidth = widths[col];
+            handle.CapturePointer(e.Pointer);
+            e.Handled = true;
+        };
+        handle.PointerMoved += (_, e) =>
+        {
+            if (from is not { } x0 || startWidth is not { } w0) return;
+            var w = Math.Max(48, w0 + e.GetCurrentPoint(header).Position.X - x0);
+            header.ColumnDefinitions[col + k].Width = new GridLength(w);
+            e.Handled = true;
+        };
+        void End(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+        {
+            if (from is not { } x0 || startWidth is not { } w0) return;
+            var w = Math.Max(48, w0 + e.GetCurrentPoint(header).Position.X - x0);
+            from = startWidth = null;
+            handle.ReleasePointerCapture(e.Pointer);
+            dragged[col] = w;
+            widths[col] = w;
+            header.ColumnDefinitions[col + k].Width = new GridLength(w);
+            list.Width = widths.Sum() + (numericRows ? 64 : 0) + 40;
+            // the rows already drawn take the width now; the rest as they are filled
+            for (int i = 0; i < list.Items.Count; i++)
+                if (list.ContainerFromIndex(i) is ListViewItem c && c.ContentTemplateRoot is Grid cg) Widen(cg);
+            e.Handled = true;
+        }
+        handle.PointerReleased += (_, e) => End(e);
+        handle.PointerCaptureLost += (_, _) => from = startWidth = null;
+        return handle;
+    }
+
+    /// <summary>A row's columns as wide as the header's.</summary>
+    void Widen(Grid cellGrid)
+    {
+        int k = numericRows ? 1 : 0;
+        for (int i = 0; i < widths.Length && i + k < cellGrid.ColumnDefinitions.Count; i++)
+            if (cellGrid.ColumnDefinitions[i + k].Width.Value != widths[i]) cellGrid.ColumnDefinitions[i + k].Width = new GridLength(widths[i]);
     }
 
     void Fill(ListViewBase sender, ContainerContentChangingEventArgs e)
@@ -967,6 +1029,7 @@ public sealed class TableViewer : IViewer
                 cellGrid.Children.Add(new Border { Child = t, VerticalAlignment = VerticalAlignment.Stretch }.At(i));
             }
         }
+        Widen(cellGrid);
         int k = 0;
         if (numericRows)
         {

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Plummer
+GenericName=Node-flow editor
+Comment=A node-flow editor with interchangeable engines
+Exec=plummer %f
+Icon=plummer
+Terminal=false
+Categories=Development;
+MimeType=application/x-plumcraft-graph;
+StartupWMClass=plumcraft-editor

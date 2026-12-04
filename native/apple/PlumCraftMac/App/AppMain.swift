@@ -208,7 +208,7 @@ enum CoreHost {
         config.reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         // document_windows (decision 20, "Mac adopts it"): New and Open in a window are the
         // core's commands, and the feed's `window` domain says which windows to make
-        // (DocumentWindows); NSDocument keeps the title bar, Save, Revert, close and Quit
+        // (DocumentWindows); NSDocument keeps the title bar, Save, close and Quit
         config.platform = ["os": "macos", "subprocess": true, "craft_apps": true, "python": true, "multi_window": true,
                            "pointer": true, "keyboard": true, "hover": true, "document_windows": true]
         config.displayScale = Double(NSScreen.main?.backingScaleFactor ?? 2)

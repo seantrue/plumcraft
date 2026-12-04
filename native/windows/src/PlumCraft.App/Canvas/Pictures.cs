@@ -128,37 +128,8 @@ public sealed class Pictures(DocumentModel model, long budget = 128L << 20)
     /// <summary>What the core makes of `handle` as bytes (N5 slice 4: a waveform's peaks, a sound's samples,
     /// a value's own bytes), copied out of the lent buffer on a worker, with the note that says their shape;
     /// null when they couldn't be had (`Failures` says why). At most `cap` bytes.</summary>
-    public async Task<(MediaNote note, byte[] bytes)?> LendAsync(string handle, string want, int? px = null, long cap = 512L << 20, TimeSpan? timeout = null)
-    {
-        try
-        {
-            var ask = new List<(string, JsonElement)> { ("handle", Jsonv.Of(handle)), ("want", Jsonv.Of(want)) };
-            if (px is { } p) ask.Add(("px", Jsonv.Of((long)p)));
-            var note = await model.Core.RequestAsync<MediaNote>("media.get", Jsonv.Object([.. ask]), model.RequestDoc);
-            var key = note.Key;
-            if (note.StatusWord == MediaWord.Pending)
-            {
-                var ok = await model.WaitAsync(() => model.Media.TryGetValue(key, out var m) && m.StatusWord != MediaWord.Pending, timeout ?? TimeSpan.FromSeconds(60));
-                if (!ok || !model.Media.TryGetValue(key, out var m2)) { Failures[handle] = "it didn't come in time"; return null; }
-                note = m2;
-            }
-            if (note.StatusWord != MediaWord.Ready) { Failures[handle] = note.Reason ?? $"it is {note.Status}"; return null; }
-            var core = model.Core;
-            var copy = await Task.Run(() =>
-            {
-                using var lease = core.Blob(key, out _);
-                if (lease is null || lease.Length > cap) return null;
-                return lease.Span.ToArray();
-            });
-            if (copy is null) { Failures[handle] = "the bytes went before they were read, or are too many"; return null; }
-            return (note, copy);
-        }
-        catch (Exception e)
-        {
-            Failures[handle] = e.Message;
-            return null;
-        }
-    }
+    public Task<(MediaNote note, byte[] bytes)?> LendAsync(string handle, string want, int? px = null, long cap = 512L << 20, TimeSpan? timeout = null) =>
+        model.LendAsync(handle, want, px, cap, timeout, Failures);
 
     void Put(string handle, CanvasBitmap b, long size)
     {

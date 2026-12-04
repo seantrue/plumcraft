@@ -246,6 +246,8 @@ pub fn pixel_picture(
     tokens: &Tokens,
 ) -> Rect {
     let (view, r) = crate::media::view_rect(ui, ask_size);
+    // the zoom made on the item before, in this picture's terms (B159), then any zoom asked
+    zp.adapt(view, vec2(grid.cols as f32, grid.rows as f32));
     tools.apply_zoom(zp, view, grid, ui.ctx().pixels_per_point());
     zp.interact(ui, &r);
     crate::media::paint_picture(ui, zp, tex, view, vec2(grid.cols as f32, grid.rows as f32), tokens);

@@ -1,6 +1,7 @@
 //! The viewers the Watched panel had before the registry, as [`Viewer`]s: a picture, an SVG, a
 //! craft document, an array's pictures (its views, stats and histograms) or plot, and audio.
-//! Each wraps its own instance, so every window has its own zoom, view and player.
+//! Each wraps its own instance, so every window has its own zoom, view and player; a pop-out's
+//! audio follows the core's `viewer.audio` state.
 
 use std::sync::Arc;
 
@@ -146,12 +147,14 @@ pub struct Audio(pub AudioView);
 
 impl Viewer for Audio {
     fn sync(&mut self, _: &egui::Context, v: &ViewInput<'_>) {
+        // a pop-out's play, position, loop and level are the core's (`viewer.audio`)
+        self.0.core = v.state.map(crate::audio::CoreAudio::of);
         self.0.sync(Some(v.display), v.full.map(Arc::as_ref));
     }
 
     fn full(&mut self, ui: &mut egui::Ui, v: &ViewInput<'_>, tokens: &Tokens) -> Vec<Action> {
         self.0.ui(ui, v.display, v.missing, tokens);
-        Vec::new()
+        std::mem::take(&mut self.0.asks)
     }
 
     fn inspect(&self) -> Value {

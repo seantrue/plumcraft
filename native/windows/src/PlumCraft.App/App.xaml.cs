@@ -45,6 +45,19 @@ public partial class App : Application
         Canvas.CompositionCanvas.WireLayers = o.WireLayers;
         CoreHost.Status.Path = o.Status;
         CoreHost.Mark("launched");
+        // a person's launch while Plummer runs (a graph opened from Explorer): its graphs go to the running
+        // app, which opens them, and this one quits (note 24 section 27, decision 9A)
+        if (CoreHost.JoinsRunningApp(o))
+        {
+            var pipe = SingleInstance.PipeName(CoreHost.AppName, o.Root);
+            if (SingleInstance.TryHandOff(pipe, o.Paths.Select(Path.GetFullPath)))
+            {
+                Exit();
+                return;
+            }
+            var ui = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+            CoreHost.Joined = SingleInstance.Serve(pipe, paths => ui.TryEnqueue(async () => await CoreHost.OpenFromAnotherLaunchAsync(paths)), CoreHost.Log);
+        }
         try
         {
             await CoreHost.StartAsync();
@@ -67,6 +80,24 @@ public static class CoreHost
     public const string AppId = "com.swapwizard.plummer.windows";
 
     public static Options Options { get; set; } = new();
+    /// <summary>The pipe later launches hand their graphs to (decision 9A); none for a scripted launch.</summary>
+    public static SingleInstance? Joined { get; set; }
+
+    /// <summary>A person's launch (no scratch root, control port, status file or bench) joins the running app.</summary>
+    public static bool JoinsRunningApp(Options o) => !o.RootGiven && o.ControlPort is null && !o.Scripted;
+
+    /// <summary>Graphs another launch was given: each in a window of its own, as Explorer's Open does on the
+    /// Mac's Finder; none, the app comes forward (a new window when it has none).</summary>
+    public static async Task OpenFromAnotherLaunchAsync(string[] paths)
+    {
+        if (paths.Length == 0)
+        {
+            if (Windows.FirstOrDefault() is { } w) w.Activate();
+            else await OpenWindowAsync(null);
+            return;
+        }
+        foreach (var p in paths) await OpenWindowAsync(p);
+    }
     public static PlumCore? Core { get; private set; }
     public static readonly List<DocWindow> Windows = [];
     public static readonly StatusFile Status = new();
@@ -102,6 +133,41 @@ public static class CoreHost
         catch (UnauthorizedAccessException) { }
     }
 
+    /// <summary>This program's build stamp (B151): `{commit, dirty, date}` from the metadata the build wrote
+    /// (PlumCraft.App.csproj's PlumStampBuild), as the Apple apps' Info.plist; null when it has none.</summary>
+    static System.Text.Json.Nodes.JsonObject? BuildStamp()
+    {
+        var meta = typeof(App).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .Cast<System.Reflection.AssemblyMetadataAttribute>().ToDictionary(m => m.Key, m => m.Value, StringComparer.Ordinal);
+        if (!meta.TryGetValue("PlumBuildCommit", out var commit) || !meta.TryGetValue("PlumBuildDate", out var date) || commit is null || date is null) return null;
+        System.Text.Json.Nodes.JsonNode? dirty = meta.GetValueOrDefault("PlumBuildDirty") switch { "yes" => true, "no" => false, _ => null };
+        return new System.Text.Json.Nodes.JsonObject { ["commit"] = commit, ["dirty"] = dirty, ["date"] = date };
+    }
+
+    /// <summary>The store this launch uses (note 24 section 27, as the Mac's): COMMONKIT_STORE_ROOT when set,
+    /// else --store-root, else a scripted launch's own (`store` under --root: null), else the preferences'
+    /// `store_root` (the core's preferences file, Settings' key), else commonkit's shared default.</summary>
+    static string? StoreFor(Options o)
+    {
+        var env = Environment.GetEnvironmentVariable("COMMONKIT_STORE_ROOT");
+        if (string.IsNullOrWhiteSpace(env) && o.StoreRoot is null && o.RootGiven) return null;
+        return ShellConfig.ResolveSharedStore(env, o.StoreRoot, PreferredStore(Path.Combine(o.Root, "prefs", "prefs.json")));
+    }
+
+    /// <summary>The preferences' `store_root`, or null when there is none or the file can't be read.</summary>
+    static string? PreferredStore(string prefs)
+    {
+        try
+        {
+            if (!File.Exists(prefs)) return null;
+            return System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(prefs))?["store_root"]?.GetValue<string>();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
+    }
+
     public static async Task StartAsync()
     {
         var o = Options;
@@ -113,7 +179,7 @@ public static class CoreHost
         if (o.Appearance == "light") dark = false;
         var cfg = new ShellConfig
         {
-            Root = o.Root, Engine = o.Engine, ControlPort = o.ControlPort, TokenFile = o.TokenFile, FrameMs = FrameMs, Dark = dark,
+            Root = o.Root, StoreRoot = StoreFor(o), Engine = o.Engine, ControlPort = o.ControlPort, TokenFile = o.TokenFile, FrameMs = FrameMs, Dark = dark,
             ShellVersion = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.1.0",
         };
         cfg.Prepare();
@@ -121,6 +187,8 @@ public static class CoreHost
         // the shell names itself: the core's default (PlumCraft, the egui editor's) stays
         json["app"]!["name"] = AppName;
         json["app"]!["id"] = AppId;
+        // which build this is (B151): the core's About line shows it
+        if (BuildStamp() is { } built) json["app"]!["built"] = built;
         json["engines"]!["auto"] = true;
         // a window per document: New, Open and Quit are the core's, and it says which documents to show
         // and no share sheet yet: the core disables Share with its reason (platform.share, 4.2)
@@ -225,6 +293,8 @@ public static class CoreHost
         Status.RemoveWindow(w.Doc);
         if (Windows.Count == 0)
         {
+            Joined?.Dispose();
+            Joined = null;
             Status.Set("quit", true);
             Core?.Dispose();
             Core = null;

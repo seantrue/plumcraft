@@ -360,6 +360,21 @@ fn has_file(s: &Session) -> std::result::Result<(), String> {
     if s.path().is_none() { Err("save the graph first: it has no file yet".into()) } else { Ok(()) }
 }
 
+fn has_changes_to_revert(s: &Session) -> std::result::Result<(), String> {
+    has_file(s)?;
+    if s.is_dirty() { Ok(()) } else { Err("nothing to revert: the graph is as it was saved".into()) }
+}
+
+/// `graph.revert {discard?}`: the graph read again from its own file (note 24 section 27, the
+/// Mac's Revert to Saved, now one command every shell's File menu reaches).
+fn graph_revert(s: &mut Session, p: &Value) -> Result<Value> {
+    let path = s.path().map(Path::to_path_buf).ok_or_else(|| SessionError::Params("save the graph first: it has no file yet".into()))?;
+    crate::graph_cmds::check_discard(s, p)?;
+    let graph = read_any(&path)?;
+    s.replace_opened(graph, path.clone(), path);
+    Ok(opened(s))
+}
+
 pub(crate) fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec {
@@ -390,6 +405,16 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
             params: "{path} -> {path, dirty, nodes, wires, undo, redo} (relative path inputs are re-anchored to the new folder: an undo step when any changes)",
             enabled: always,
             run: graph_save_as,
+            journal: true,
+        },
+        CommandSpec {
+            id: "graph.revert",
+            label: "Revert to Saved",
+            menu: &["File"],
+            shortcut: None,
+            params: "{discard?: bool} -> {path, dirty, nodes, wires, undo, redo, problemCount, problems} (the graph read again from its own file, dropping unsaved changes and clearing undo; refused over unsaved changes unless discard is true: a person's menu item asks first; disabled with no file or nothing unsaved)",
+            enabled: has_changes_to_revert,
+            run: graph_revert,
             journal: true,
         },
         CommandSpec {
@@ -540,6 +565,24 @@ mod tests {
         s.execute("node.add", &json!({"id": "a", "kind": "core.convert"})).ok();
         s.execute("graph.saveAs", &json!({"path": dir.join(name)})).unwrap();
         s
+    }
+
+    #[test]
+    fn revert_reads_the_file_again_only_when_told_to_drop_the_changes() {
+        let dir = plumcraft_scratch::dir("file-cmds-revert");
+        let mut s = saved(&dir, "r.plum");
+        assert!(s.execute("graph.revert", &json!({})).is_err(), "nothing unsaved: disabled");
+        // a change on disk since: what Revert reads is the file as it is now
+        let mut changed: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("r.plum")).unwrap()).unwrap();
+        changed["nodes"] = json!({});
+        std::fs::write(dir.join("r.plum"), changed.to_string()).unwrap();
+        s.mark_dirty();
+        assert!(s.is_dirty());
+        assert!(matches!(s.execute("graph.revert", &json!({})), Err(SessionError::Unsaved)), "refused over unsaved changes");
+        let r = s.execute("graph.revert", &json!({"discard": true})).unwrap();
+        assert_eq!(s.graph().nodes.len(), 0, "the file's graph: {r}");
+        assert!(!s.is_dirty() && s.path() == Some(dir.join("r.plum").as_path()));
+        assert!(Session::default().execute("graph.revert", &json!({"discard": true})).is_err(), "no file, nothing to revert to");
     }
 
     #[test]

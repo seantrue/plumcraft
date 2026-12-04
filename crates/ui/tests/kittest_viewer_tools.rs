@@ -591,7 +591,10 @@ fn a_table_plots_its_points_and_segments() {
     let (mut h, ids) = editor();
     watch(&mut h, &ids[5]);
     assert_eq!(h.state().panel_pane.current(), Some("array.plot"));
-    assert_eq!(h.state().panel_pane.inspect()["state"], json!({"kind": "plot", "drawn": 4, "rows": 4, "marks": "points", "sameScale": true}));
+    let st = h.state().panel_pane.inspect()["state"].clone();
+    let shown: Value = ["kind", "drawn", "rows", "marks", "sameScale"].iter().map(|k| (k.to_string(), st[k].clone())).collect::<serde_json::Map<_, _>>().into();
+    assert_eq!(shown, json!({"kind": "plot", "drawn": 4, "rows": 4, "marks": "points", "sameScale": true}));
+    assert_eq!((st["selected"].clone(), st["hit"].clone()), (Value::Null, Value::Null), "nothing selected, nothing under the pointer");
     h.get_by_label("4 points of 4 rows");
     for tab in ["Plot", "Values", "Bytes"] {
         h.get_by_label(tab);

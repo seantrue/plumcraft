@@ -137,6 +137,10 @@ pub struct Canvas {
     pub(crate) routed: Vec<crate::wire_route::Routed>,
     /// A bend point being dragged.
     pub(crate) route_drag: Option<crate::wire_route::RouteDrag>,
+    /// The core's geometry snapshot as of the last frame (the right-angled routes' corners, B155).
+    pub(crate) geometry: std::sync::Arc<plumcraft_editor_core::geometry::Snapshot>,
+    /// The wires whose bend points showed last frame (B158; tests and `ui.inspect`).
+    pub dots_shown: Vec<PortRef>,
     /// Wires drawn through net labels, which the canvas draws itself ([`crate::net_view`]).
     pub nets: crate::net_view::NetState,
     /// A wire slice being edited ([`crate::slice_view`]).
@@ -145,6 +149,8 @@ pub struct Canvas {
     pub highlight: Option<(NodeId, f64)>,
     /// A node to centre on next frame.
     reveal: Option<NodeId>,
+    /// A zoom to apply next frame about the view's centre (`canvas.zoom`'s `by` or `to`).
+    zoom_ask: Option<(Option<f32>, Option<f32>)>,
     /// The document's selection, which the canvas draws ([`crate::edit_view`]).
     pub picked: crate::edit_view::Picked,
     /// The wires the snarl was built with, as graph ports, to see what a ⌘-drag took out
@@ -209,10 +215,13 @@ impl Default for Canvas {
             hover_wire: None,
             routed: Vec::new(),
             route_drag: None,
+            geometry: std::sync::Arc::default(),
+            dots_shown: Vec::new(),
             nets: crate::net_view::NetState::default(),
             slice_edit: None,
             highlight: None,
             reveal: None,
+            zoom_ask: None,
             picked: crate::edit_view::Picked::default(),
             built_wires: Vec::new(),
             focus: None,
@@ -434,6 +443,12 @@ impl Canvas {
         self.reveal = Some(node.clone());
     }
 
+    /// Zoom the view by `by` or to `to` about its centre next frame: the core's `canvas.zoom`
+    /// (Zoom In, Zoom Out and Actual Size are commands; the view stays the canvas's own).
+    pub fn zoom(&mut self, by: Option<f32>, to: Option<f32>) {
+        self.zoom_ask = Some((by, to));
+    }
+
     /// The selected nodes, by graph id (the document's selection:
     /// [`crate::edit_view::Picked`]).
     pub fn selection(&self) -> Vec<NodeId> {
@@ -638,6 +653,10 @@ impl Canvas {
                     i.consume_key(egui::Modifiers::NONE, egui::Key::F),
                 )
             });
+            // Zoom In, Zoom Out and Actual Size: the core's `canvas.zoom`, as on the Mac and Windows
+            if let Some(zoom) = ctx.input_mut(zoom_key) {
+                keyed.push(("canvas.zoom", zoom));
+            }
             if open {
                 keyed.push(self.palette_at(pointer.unwrap_or_else(|| self.rect.center())));
             }
@@ -670,6 +689,12 @@ impl Canvas {
             if self.node_rects.len() >= node_count || self.fit_tries > 10 {
                 self.fit_frames = self.fit_frames.saturating_sub(1);
             }
+        }
+        if let Some((by, to)) = self.zoom_ask.take()
+            && self.rect.is_finite()
+        {
+            forced = Some(zoomed(forced.unwrap_or(self.to_global), self.rect.center(), by, to));
+            ctx.request_repaint();
         }
         if let Some(target) = self.reveal.take() {
             let now = ctx.input(|i| i.time);
@@ -911,6 +936,32 @@ impl Canvas {
 /// ([`crate::edit_view`]); snarl's may name nodes by stale indices.
 ///
 /// The canvas and its grid are the theme's (`canvas`, `grid`), not egui's field colour.
+/// The zoom snarl allows (its defaults, which [`snarl_style`] keeps).
+const ZOOM_RANGE: (f32, f32) = (0.2, 2.0);
+
+/// The keys for Zoom In (Command or Ctrl with = or +), Zoom Out (with -) and Actual Size (with 0),
+/// as `canvas.zoom`'s params, consumed.
+fn zoom_key(i: &mut egui::InputState) -> Option<Value> {
+    let m = egui::Modifiers::COMMAND;
+    if i.consume_key(m, egui::Key::Equals) || i.consume_key(m, egui::Key::Plus) || i.consume_key(m | egui::Modifiers::SHIFT, egui::Key::Equals) {
+        Some(json!({"by": 1.25}))
+    } else if i.consume_key(m, egui::Key::Minus) {
+        Some(json!({"by": 0.8}))
+    } else if i.consume_key(m, egui::Key::Num0) {
+        Some(json!({"to": 1.0}))
+    } else {
+        None
+    }
+}
+
+/// `t` zoomed by `by` (or to `to`) about `centre` (screen), within [`ZOOM_RANGE`]: the graph point
+/// under the centre stays there.
+fn zoomed(t: TSTransform, centre: Pos2, by: Option<f32>, to: Option<f32>) -> TSTransform {
+    let s = to.unwrap_or(t.scaling * by.unwrap_or(1.0)).clamp(ZOOM_RANGE.0, ZOOM_RANGE.1);
+    let g = t.inverse() * centre;
+    TSTransform { scaling: s, translation: centre.to_vec2() - g.to_vec2() * s }
+}
+
 pub fn snarl_style(tokens: &Tokens) -> egui_snarl::ui::SnarlStyle {
     let hidden = egui_snarl::ui::SelectionStyle { margin: egui::Margin::ZERO, rounding: egui::CornerRadius::ZERO, fill: CLEAR, stroke: egui::Stroke::NONE };
     egui_snarl::ui::SnarlStyle {

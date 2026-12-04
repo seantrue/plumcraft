@@ -25,6 +25,11 @@ pub struct PopoutWindow {
     pub pane: Pane,
     /// Its title: `node.port`.
     pub title: String,
+    /// The core's `raised` count this window last followed: a rise brings it forward (B194,
+    /// the same port and item asked for again).
+    pub raised: u64,
+    /// Brought forward on the next frame.
+    pub raise: bool,
 }
 
 impl EditorApp {
@@ -55,18 +60,27 @@ impl EditorApp {
             let w = match self.popouts.iter_mut().position(|w| w.id == id) {
                 Some(i) => &mut self.popouts[i],
                 None => {
-                    self.popouts.push(PopoutWindow { id, pane: Pane::default(), title: title.clone() });
+                    let raised = self.doc.session.views.popout(id).map_or(0, |o| o.raised);
+                    self.popouts.push(PopoutWindow { id, pane: Pane::default(), title: title.clone(), raised, raise: false });
                     let last = self.popouts.len() - 1;
                     &mut self.popouts[last]
                 }
             };
             w.title = title;
+            let raised = self.doc.session.views.popout(id).map_or(0, |o| o.raised);
+            if raised > w.raised {
+                w.raise = true;
+            }
+            w.raised = raised;
             w.pane.chosen = viewer;
             w.pane.channel = Some(channel);
             w.pane.grid_col = Some(col);
             w.pane.chart = chart;
             w.pane.histogram = histogram;
             w.pane.chart_range = self.doc.session.views.popout(id).map(|o| o.state.chart_range).unwrap_or_default();
+            // the whole viewer state, the core's: the table's sort and page, the outline's open
+            // members, the sound's play, position, loop and level
+            w.pane.state = self.doc.session.views.popout(id).map(|o| o.state.clone());
             w.pane.selection = plumcraft_session::chart_view::port_of(&self.doc.session, id).and_then(|k| self.doc.session.views.selections.get(&k).cloned());
             if w.pane.sync(ctx, display.as_ref(), offered, &mut self.thumbs, &source, tools) {
                 self.doc.rerun_pending = true;
@@ -97,6 +111,10 @@ impl EditorApp {
                 .with_inner_size([760.0, 560.0])
                 .with_min_inner_size([320.0, 220.0])
                 .with_window_level(level);
+            if std::mem::take(&mut w.raise) {
+                // asked for again while open, perhaps behind the editor: bring it forward
+                ctx.send_viewport_cmd_to(vid, egui::ViewportCommand::Focus);
+            }
             let pane = &mut w.pane;
             ctx.show_viewport_immediate(vid, builder, |ui, class| {
                 let mut draw = |ui: &mut egui::Ui| {

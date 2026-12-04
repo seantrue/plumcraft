@@ -20,7 +20,7 @@ fn folder(name: &str) -> PathBuf {
 fn version_and_help_say_what_they_should() {
     let o = editor(&["--version"]);
     assert!(o.status.success());
-    assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), format!("PlumCraft {}", env!("CARGO_PKG_VERSION")));
+    assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), format!("Plummer {}", env!("CARGO_PKG_VERSION")));
     let o = editor(&["-h"]);
     assert!(o.status.success());
     for word in ["run FILE", "nodes", "--out", "--engine"] {

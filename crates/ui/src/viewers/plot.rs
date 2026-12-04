@@ -6,6 +6,13 @@
 //! ([`plumcraft_editor_core::chart::layout`]); here it is painted, nothing computed.
 //!
 //! Laid out again only when the value or the size changes.
+//!
+//! In a pop-out the pointer works on the chart through the core (decision 5A, as the Mac's
+//! `ChartView`): a drag brushes x (`viewer.select {brush}`, the value's rows there selected), a
+//! scroll or pinch zooms x about the pointer (`viewer.range {x}`; a double-click or Reset Zoom:
+//! `{reset}`), the pointer reads the mark under it by the core's hit test
+//! ([`plumcraft_editor_core::viewers::hit`]), and a table's chart kind and columns are chosen with
+//! `viewer.chart`. What is drawn is the core's range and selection, whoever set them.
 
 use plumcraft_editor_core::chart::{self, Kind};
 use plumcraft_proto::data::Form;
@@ -43,6 +50,7 @@ pub struct TablePlot {
     list: Option<(Value, (u32, u32))>,
     seen: String,
     error: Option<String>,
+    pointer: ChartPointer,
 }
 
 /// The core's view of a chart from a viewer's input (its range and its value's selection).
@@ -128,21 +136,29 @@ impl Viewer for TablePlot {
                     Some("segments") => "segments",
                     _ => "points",
                 };
-                ui.label(egui::RichText::new(format!("{} {what} of {} rows", list["drawn"], list["rows"])).small().color(tokens.text_dim));
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
+                let mut asks = Vec::new();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new(format!("{} {what} of {} rows", list["drawn"], list["rows"])).small().color(tokens.text_dim));
+                    tools(ui, v, &list, &self.pointer, &mut asks, tokens);
+                });
+                let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), sense(v));
                 paint(ui, rect, &list, tokens);
+                self.pointer.handle(ui, &resp, rect, &list, v.state.is_some(), true, &mut asks);
+                self.pointer.paint(ui, rect, &list, tokens);
+                asks
             }
             None => {
                 ui.label(egui::RichText::new(self.error.clone().unwrap_or_else(|| "no numbers to plot".into())).color(tokens.text_dim));
+                Vec::new()
             }
         }
-        Vec::new()
     }
 
     fn inspect(&self) -> Value {
         let l = self.list.as_ref().map(|(l, _)| l);
         json!({"kind": "plot", "drawn": l.map(|l| l["drawn"].clone()), "rows": l.map(|l| l["rows"].clone()), "marks": l.map(|l| l["kind"].clone()),
-               "sameScale": l.map(|l| l["sameScale"].clone())})
+               "sameScale": l.map(|l| l["sameScale"].clone()), "selected": l.map(|l| l["selected"].clone()), "scale": l.map(|l| l["scale"].clone()),
+               "hit": self.pointer.readout})
     }
 }
 
@@ -166,9 +182,74 @@ pub struct TableChart {
     list: Option<(Value, (u32, u32), Value)>,
     seen: String,
     error: Option<String>,
+    pointer: ChartPointer,
 }
 
+/// The kinds of a table's chart offered: label, `mark`, `stack` (as the Mac's chart choices).
+pub const CHART_KINDS: &[(&str, &str, bool)] = &[
+    ("Column", "column", false),
+    ("Stacked Column", "column", true),
+    ("Line", "line", false),
+    ("Stacked Line", "line", true),
+    ("Histogram", "histogram", false),
+    ("Treemap", "treemap", false),
+];
+
 impl TableChart {
+    /// The chart's choices, each the core's `viewer.chart` (kept in the graph's meta): the kind,
+    /// and which columns are x, y and colour (a treemap's groups and size). Each sends the spec
+    /// drawn with the one choice changed, so a first choice changes only what it names.
+    fn choices(&self, ui: &mut egui::Ui, spec: &Value, asks: &mut Vec<Action>) {
+        let Some(t) = self.table.as_ref() else { return };
+        let all: Vec<&str> = t.columns.iter().map(|c| c.name.as_str()).collect();
+        let numbers: Vec<&str> = t.columns.iter().filter(|c| c.numeric()).map(|c| c.name.as_str()).collect();
+        let mark = spec["mark"].as_str().unwrap_or("column");
+        let stack = spec["stack"].as_bool().unwrap_or(false);
+        let mut send = |change: Value| {
+            let mut all = spec.as_object().cloned().unwrap_or_default();
+            for (k, v) in change.as_object().into_iter().flatten() {
+                all.insert(k.clone(), v.clone());
+            }
+            asks.push(("viewer.chart", Value::Object(all)));
+        };
+        ui.horizontal_wrapped(|ui| {
+            let shown = CHART_KINDS.iter().find(|k| k.1 == mark && k.2 == stack).map_or(mark, |k| k.0);
+            egui::ComboBox::from_id_salt("chart-kind").selected_text(shown).show_ui(ui, |ui| {
+                for (label, m, st) in CHART_KINDS {
+                    if ui.selectable_label(*m == mark && *st == stack, *label).clicked() {
+                        send(json!({"mark": m, "stack": st}));
+                    }
+                }
+            });
+            let mut pick = |ui: &mut egui::Ui, role: &str, shown: Option<&str>, names: &[&str], none: Option<&str>, set: &dyn Fn(Option<&str>) -> Value| {
+                let text = format!("{role}: {}", shown.or(none).unwrap_or("–"));
+                egui::ComboBox::from_id_salt(("chart-pick", role)).selected_text(text).show_ui(ui, |ui| {
+                    if let Some(n) = none
+                        && ui.selectable_label(shown.is_none(), n).clicked()
+                    {
+                        send(set(None));
+                    }
+                    for n in names {
+                        if ui.selectable_label(shown == Some(*n), *n).clicked() {
+                            send(set(Some(n)));
+                        }
+                    }
+                });
+            };
+            if mark == "treemap" {
+                pick(ui, "Groups", spec["path"][0].as_str(), &all, None, &|c| json!({"path": c.map(|c| vec![c])}));
+                pick(ui, "Size", spec["size"].as_str(), &numbers, Some("Rows"), &|c| json!({"size": c}));
+            } else {
+                let xs = if mark == "histogram" || mark == "line" { &numbers } else { &all };
+                pick(ui, "X", spec["x"].as_str(), xs, (mark == "line").then_some("Row"), &|c| json!({"x": c}));
+                if mark != "histogram" {
+                    pick(ui, "Y", spec["y"][0].as_str(), &numbers, (mark == "column").then_some("Count"), &|c| json!({"y": c.map(|c| vec![c])}));
+                }
+                pick(ui, "Colour", spec["color"].as_str(), &all, Some("None"), &|c| json!({"color": c}));
+            }
+        });
+    }
+
     fn list_at(&mut self, v: &ViewInput<'_>, size: egui::Vec2) -> Option<&Value> {
         let want = (size.x.round().max(1.0) as u32, size.y.round().max(1.0) as u32);
         let t = self.table.as_ref()?;
@@ -234,24 +315,40 @@ impl Viewer for TableChart {
     }
 
     fn full(&mut self, ui: &mut egui::Ui, v: &ViewInput<'_>, tokens: &Tokens) -> Vec<Action> {
+        let mut asks = Vec::new();
+        if v.state.is_some()
+            && let Some(t) = self.table.as_ref()
+        {
+            let spec = v.chart.cloned().unwrap_or_else(|| plumcraft_editor_core::chart_kinds::auto_spec(t));
+            self.choices(ui, &spec, &mut asks);
+        }
+        // the summary and the tools take a row whether or not the chart is laid out yet, so the
+        // size asked for doesn't change when it is
+        let row = ui.text_style_height(&egui::TextStyle::Body) + 8.0;
         let w = ui.available_width().max(chart::MIN_SIDE as f32);
-        let h = (w * 0.66).clamp(chart::MIN_SIDE as f32, ui.available_height().max(chart::MIN_SIDE as f32));
+        let h = (w * 0.66).clamp(chart::MIN_SIDE as f32, (ui.available_height() - row).max(chart::MIN_SIDE as f32));
         match self.list_at(v, egui::vec2(w, h)).cloned() {
             Some(list) => {
-                ui.label(egui::RichText::new(list["a11y"]["summary"].as_str().unwrap_or_default()).small().color(tokens.text_dim));
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new(list["a11y"]["summary"].as_str().unwrap_or_default()).small().color(tokens.text_dim));
+                    tools(ui, v, &list, &self.pointer, &mut asks, tokens);
+                });
+                let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), sense(v));
                 paint(ui, rect, &list, tokens);
+                self.pointer.handle(ui, &resp, rect, &list, v.state.is_some(), true, &mut asks);
+                self.pointer.paint(ui, rect, &list, tokens);
             }
             None => {
                 ui.label(egui::RichText::new(self.error.clone().unwrap_or_else(|| "no table to chart".into())).color(tokens.text_dim));
             }
         }
-        Vec::new()
+        asks
     }
 
     fn inspect(&self) -> Value {
         let l = self.list.as_ref();
-        json!({"kind": "chart", "chart": l.map(|l| l.0["kind"].clone()), "spec": l.map(|l| l.2.clone()), "marks": l.map(|l| l.0["marks"].as_array().map_or(0, Vec::len))})
+        json!({"kind": "chart", "chart": l.map(|l| l.0["kind"].clone()), "spec": l.map(|l| l.2.clone()), "marks": l.map(|l| l.0["marks"].as_array().map_or(0, Vec::len)),
+               "selected": l.map(|l| l.0["selected"].clone()), "scale": l.map(|l| l.0["scale"].clone()), "hit": self.pointer.readout, "error": self.error})
     }
 }
 
@@ -389,6 +486,7 @@ pub struct Histogram {
     made: Option<(String, Value, Result<Value, String>)>,
     list: Option<(Value, (u32, u32))>,
     seen: String,
+    pointer: ChartPointer,
 }
 
 impl Histogram {
@@ -441,20 +539,150 @@ impl Viewer for Histogram {
         match self.list_at(v, egui::vec2(w, h)).cloned() {
             Ok(list) => {
                 let line = list["derived"]["caption"].as_str().unwrap_or_default().to_owned();
-                ui.label(egui::RichText::new(line).small().color(tokens.text_dim));
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
+                let mut asks = Vec::new();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new(line).small().color(tokens.text_dim));
+                    tools(ui, v, &list, &self.pointer, &mut asks, tokens);
+                });
+                let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), sense(v));
                 paint(ui, rect, &list, tokens);
+                // a histogram's bins are no rows of the value: it zooms and reads, it doesn't brush
+                self.pointer.handle(ui, &resp, rect, &list, v.state.is_some(), false, &mut asks);
+                asks
             }
             Err(e) => {
                 let text = if v.missing { "the values are gone (reaped); rerun to publish them".to_owned() } else { e };
                 ui.label(egui::RichText::new(text).color(tokens.text_dim));
+                Vec::new()
             }
         }
-        Vec::new()
     }
 
     fn inspect(&self) -> Value {
         let l = self.list.as_ref().map(|(l, _)| l);
         json!({"kind": "histogram", "drawn": l.map(|l| l["drawn"].clone()), "derived": l.map(|l| l["derived"].clone())})
+    }
+}
+
+// ---------- the pointer on a chart ----------
+
+/// The tools beside a chart (a pop-out's, the core's state): Reset Zoom while a range is shown
+/// (`viewer.range {reset}`), the rows selected and Clear Selection (`viewer.select {clear}`), and
+/// what is under the pointer.
+fn tools(ui: &mut egui::Ui, v: &ViewInput<'_>, list: &Value, pointer: &ChartPointer, asks: &mut Vec<Action>, tokens: &Tokens) {
+    if v.state.is_some() {
+        if (v.chart_range.x.is_some() || v.chart_range.y.is_some()) && ui.small_button(RESET_ZOOM).on_hover_text("viewer.range {reset: true}").clicked() {
+            asks.push(("viewer.range", json!({"reset": true})));
+        }
+        if let Some(n) = list["selected"].as_u64().filter(|_| v.selection.is_some()) {
+            ui.label(egui::RichText::new(format!("{n} selected")).small().color(egui::Color32::from_rgb(255, 127, 14)));
+            if ui.small_button(CLEAR_SELECTION).on_hover_text("viewer.select {clear: true}").clicked() {
+                asks.push(("viewer.select", json!({"clear": true})));
+            }
+        }
+    }
+    if let Some(r) = &pointer.readout {
+        ui.label(egui::RichText::new(r).small().color(tokens.text));
+    }
+}
+
+/// The chart tools' buttons (tests find them by these labels).
+pub const RESET_ZOOM: &str = "Reset Zoom";
+pub const CLEAR_SELECTION: &str = "Clear Selection";
+/// The chart itself, as accessibility names it.
+pub const CHART_PLOT: &str = "Chart plot";
+
+/// What a chart senses: a pop-out's is dragged, clicked and scrolled; elsewhere it is read only.
+fn sense(v: &ViewInput<'_>) -> egui::Sense {
+    if v.state.is_some() { egui::Sense::click_and_drag() } else { egui::Sense::hover() }
+}
+
+/// A point's data on the x axis by the list's own scale (`scale.x`: `[d0, d1, p0, p1]`), `x` in
+/// the list's points.
+pub fn data_x(list: &Value, x: f64) -> Option<f64> {
+    let s: Vec<f64> = list["scale"]["x"].as_array()?.iter().filter_map(Value::as_f64).collect();
+    match s.as_slice() {
+        [d0, d1, p0, p1] if p1 != p0 => Some(d0 + (x - p0) / (p1 - p0) * (d1 - d0)),
+        _ => None,
+    }
+}
+
+/// The x range a zoom by `by` about `at` (the list's points) asks for: the span shown divided by
+/// `by`, centred where the pointer is (as the Mac's pinch).
+pub fn zoomed_x(list: &Value, by: f64, at: f64) -> Option<[f64; 2]> {
+    let s: Vec<f64> = list["scale"]["x"].as_array()?.iter().filter_map(Value::as_f64).collect();
+    let [d0, d1, ..] = s.as_slice() else { return None };
+    let c = data_x(list, at)?;
+    let half = (d1 - d0) / 2.0 / by;
+    (by > 0.05 && half.is_finite() && half > 0.0).then_some([c - half, c + half])
+}
+
+/// The pointer on a chart: a brush being dragged (its two x in the list's points), and the
+/// core's reading of the mark under it.
+#[derive(Default)]
+pub struct ChartPointer {
+    brushing: Option<(f32, f32)>,
+    readout: Option<String>,
+}
+
+impl ChartPointer {
+    /// Read the pointer over the chart drawn in `rect`: hover reads the core's hit test; in a
+    /// pop-out (`popout`) a drag brushes x when `brush`, a scroll or pinch zooms x, and a
+    /// double-click shows all of it again; each asks the core.
+    #[allow(clippy::too_many_arguments)]
+    fn handle(&mut self, ui: &egui::Ui, resp: &egui::Response, rect: egui::Rect, list: &Value, popout: bool, brush: bool, asks: &mut Vec<Action>) {
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Image, true, CHART_PLOT));
+        let o = rect.min;
+        self.readout = resp
+            .hover_pos()
+            .and_then(|p| plumcraft_editor_core::viewers::hit(list, f64::from(p.x - o.x), f64::from(p.y - o.y))["hit"]["text"].as_str().map(str::to_owned));
+        if !popout {
+            return;
+        }
+        if brush {
+            // from where the button went down, not where the drag was first seen
+            if resp.drag_started()
+                && let Some(p) = ui.input(|i| i.pointer.press_origin()).or_else(|| resp.interact_pointer_pos())
+            {
+                self.brushing = Some((p.x - o.x, p.x - o.x));
+            }
+            if resp.dragged()
+                && let (Some(b), Some(p)) = (self.brushing.as_mut(), resp.interact_pointer_pos())
+            {
+                b.1 = p.x - o.x;
+            }
+            if resp.drag_stopped()
+                && let Some((a, b)) = self.brushing.take()
+                && (a - b).abs() >= 6.0
+                && let (Some(x0), Some(x1)) = (data_x(list, f64::from(a.min(b))), data_x(list, f64::from(a.max(b))))
+                && x1 > x0
+            {
+                asks.push(("viewer.select", json!({"brush": {"x": [x0, x1]}})));
+            }
+        }
+        if resp.double_clicked() {
+            asks.push(("viewer.range", json!({"reset": true})));
+        }
+        if resp.hovered()
+            && let Some(p) = resp.hover_pos()
+        {
+            let (zoom, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta.y));
+            let by = f64::from(zoom) * (f64::from(scroll) * 0.004).exp();
+            if (by - 1.0).abs() > 1e-3
+                && let Some(x) = zoomed_x(list, by, f64::from(p.x - o.x))
+            {
+                ui.ctx().input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
+                asks.push(("viewer.range", json!({"x": x})));
+            }
+        }
+    }
+
+    /// A brush being dragged, over the chart.
+    fn paint(&self, ui: &egui::Ui, rect: egui::Rect, list: &Value, tokens: &Tokens) {
+        let Some((a, b)) = self.brushing else { return };
+        let [_, py, _, ph] = nums(&list["plot"])[..] else { return };
+        let o = rect.min.to_vec2();
+        let band = egui::Rect::from_min_max(egui::pos2(a.min(b), py) + o, egui::pos2(a.max(b), py + ph) + o);
+        ui.painter_at(rect).rect_filled(band, 0.0, tokens.accent.gamma_multiply(0.2));
     }
 }

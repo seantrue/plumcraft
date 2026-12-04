@@ -1406,3 +1406,24 @@ The maintainer: "Give me the decision checklist document". Sixteen cards went on
 
 Cards 2 and 9 carried no recommendation. Cards 1 to 6 and 12 are work in the research software and the application, not in this repository.
 
+
+## 27. Windows and Linux to parity with the Mac: ten decisions (2026-12-04)
+
+The maintainer: "Update the windows native app and the linux egui port to parity with the Mac OS app". The Mac shell is now the reference (section 23 had the egui editor as the reference). Two audits of `main` at `91e9c0a`, `claude-debug/windows-vs-mac-2026-12-04.md` and `claude-debug/egui-vs-mac-2026-12-04.md`, gave the gaps; ten cards went on the checklist page, with section 23's decisions (Windows' own share panel, its curves and mask editors in C#, MSIX) not asked again. The answer, verbatim:
+
+`Decisions: 1A; 2A; 3A; 4A; 5A; 6A; 7A; 8A; 9A; 10B`
+
+| Card | Decided |
+|---|---|
+| 1. Order of the work | A: the small gaps on both shells first, then the curves editor on both, then the mask editor on both, then the rest |
+| 2. The curves and mask editors in egui | A: native egui widgets in `crates/ui` on the same Rust models, matching the Mac's controls and keys |
+| 3. egui's canvas against the core's gestures | A: piecemeal in snarl: B155, B158 and `canvas.zoom`; egui keeps its own editing windows |
+| 4. Several documents in egui | A: New and Open with a document already open start a second egui process for it |
+| 5. egui's viewers, status line and settings | A: viewers and chart interaction from the core's viewer state; the status line and Settings stay egui's own |
+| 6. Revert to Saved | A: a core command, `document.revert`, that every shell's menu reaches; the Mac moves to it too |
+| 7. The Linux app's name and file type | A: Plummer on Linux too: desktop entry, `.plum` MIME type and icon, fresh installers at the current version |
+| 8. An application built on the Windows shell | A: in this round, after the editors (the card recommended B, later) |
+| 9. Windows: a `.plum` from Explorer joins the running app | A: single instance now, by a named pipe in the unpackaged app; MSIX later as decided |
+| 10. What the Mac lacks | B: the zoom keys through `canvas.zoom` and opening a `.zip` bundle come to the Mac in this round; the rest later |
+
+**Progress (2026-12-04, branch `feat/parity-small-gaps`).** Done: 2A (egui's curves and mask editors), 3A (egui's `canvas.zoom`, B158, B155), 4A, 5A (pop-outs; the Watched panel has no core viewer state and keeps its own), 6A (the command is `graph.revert`, beside `graph.open`, not `document.revert` as the card put it), 7A, 9A, 10B, and the Windows curves and mask editors (the editor half of card 1). Left: Windows' share panel, zoom and route drag, then 8A. See `docs/STATUS.md` for what was checked and how.

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Plummer's graph files (.plum), as the Mac app declares them (com.swapwizard.plummer.graph). -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-plumcraft-graph">
+    <comment>Plummer graph</comment>
+    <icon name="application-x-plumcraft-graph"/>
+    <glob pattern="*.plum"/>
+  </mime-type>
+</mime-info>

@@ -2,7 +2,10 @@
 //
 //   PlumCraft.exe [graph.plum ...]           each graph in its own window (none: one untitled window)
 //     --root DIR                  every root the core and its engines write under DIR (default
-//                                 %LOCALAPPDATA%\Plummer): store, marks, preferences, scratch, logs
+//                                 %LOCALAPPDATA%\Plummer): marks, preferences, scratch, logs; given,
+//                                 the store too (a scripted launch keeps everything in its folder)
+//     --store-root DIR            the shared commonkit store's folder (default: the preferences'
+//                                 store_root, else %LOCALAPPDATA%\commonkit\store; COMMONKIT_STORE_ROOT wins)
 //     --engine text|array         the engine the core starts on (default text; the core starts the
 //                                 others a graph uses, engines.auto)
 //     --control-port N --token-file F   open the core's control port on loopback (0: any free port),
@@ -25,6 +28,10 @@ public sealed class Options
 {
     public List<string> Paths = [];
     public string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), CoreHost.AppName);
+    /// <summary>--root was given: a scripted launch, whose store is under it unless --store-root or the
+    /// environment names one.</summary>
+    public bool RootGiven;
+    public string? StoreRoot;
     public string Engine = "text";
     public int? ControlPort;
     public string? TokenFile;
@@ -55,7 +62,8 @@ public sealed class Options
             static int Int(string s, int d) => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : d;
             switch (a[i])
             {
-                case "--root": o.Root = Next(); break;
+                case "--root": o.Root = Next(); o.RootGiven = true; break;
+                case "--store-root": o.StoreRoot = Next(); break;
                 case "--engine": o.Engine = Next(); break;
                 case "--control-port": o.ControlPort = Int(Next(), 0); break;
                 case "--token-file": o.TokenFile = Next(); break;
