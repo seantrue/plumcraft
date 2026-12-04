@@ -20,6 +20,12 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-03 — The dev branch retired: development on `main` (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Seems like it's time to move plumcraft to main, too. Downside?", then, shown the downsides (a release is then its tag, not the tip of `main`; one more CI run per merge; #161 to retarget), "CPM".
+
+**What the AI did:** merged `feat/native-n0` into `main` by this PR (57 commits; `main`'s only commits not on it were the sync merges #241 and #245, so nothing diverged); retargeted the open PR #161 to `main` first; deleted `feat/native-n0`; a STATUS line says how releases are marked now. Checked first that no pin, script or workflow names the branch (every consumer pins PlumCraft by commit).
+
 ### 2026-12-03 — The run planner keeps an engine whole around another engine's source node (Claude Opus 5.5)
 
 **What the maintainer asked for:** Vary Range wired into a node of the research software's renderer failed (`input "boxes": no <i8 arrays here`); of three fixes offered, "Do 1 and 3. 2 should not be necessary, and violates the do it once rule" (3 is this one; 1 is the app's own dtype fix; 2 would have copied the Vary nodes into that engine).
