@@ -182,7 +182,12 @@ fn bend_points_show_only_when_wanted() {
         h.event(egui::Event::PointerMoved(handle + egui::vec2(10.0 * k as f32, 0.0)));
         h.run_steps(1);
     }
-    h.event(egui::Event::PointerButton { pos: handle + egui::vec2(40.0, 0.0), button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+    h.event(egui::Event::PointerButton {
+        pos: handle + egui::vec2(40.0, 0.0),
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
     h.run_steps(3);
     assert!(via(&h, &to)[0][0] > 300, "{:?}", via(&h, &to));
 }

@@ -220,7 +220,11 @@ impl MaskEditor {
             self.canvas = None;
             return true;
         };
-        let key = format!("{}|{}", serde_json::to_string(&pref).unwrap_or_default(), base.as_ref().map(|b| serde_json::to_string(b).unwrap_or_default()).unwrap_or_default());
+        let key = format!(
+            "{}|{}",
+            serde_json::to_string(&pref).unwrap_or_default(),
+            base.as_ref().map(|b| serde_json::to_string(b).unwrap_or_default()).unwrap_or_default()
+        );
         if self.run.as_ref().is_some_and(|r| r.key == key) {
             return true;
         }
@@ -387,7 +391,10 @@ impl MaskEditor {
         });
         // the brush's sliders, three a row
         let mut sliders: Vec<Slider<'_>> = vec![
-            Box::new(|ui| ui.add(egui::Slider::new(&mut self.radius, 1.0..=200.0).logarithmic(true).text("Size")).on_hover_text("The brush's radius, in picture pixels ([ and ])")),
+            Box::new(|ui| {
+                ui.add(egui::Slider::new(&mut self.radius, 1.0..=200.0).logarithmic(true).text("Size"))
+                    .on_hover_text("The brush's radius, in picture pixels ([ and ])")
+            }),
             Box::new(|ui| ui.add(egui::Slider::new(&mut self.hardness, 0.0..=1.0).text("Hardness"))),
             Box::new(|ui| ui.add(egui::Slider::new(&mut self.flow, 0.0..=1.0).text("Flow"))),
             Box::new(|ui| ui.add(egui::Slider::new(&mut self.density, 0.0..=1.0).text("Density"))),

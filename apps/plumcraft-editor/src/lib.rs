@@ -567,11 +567,8 @@ pub fn run(config: AppConfig) -> ExitCode {
     };
     // the app id is the program's name: a Linux desktop matches the window to its desktop entry
     // by it (`packaging/plumcraft-editor.desktop`), on Wayland and X11 alike
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_title(title)
-        .with_app_id(program)
-        .with_inner_size([1440.0, 860.0])
-        .with_min_inner_size([720.0, 440.0]);
+    let mut viewport =
+        egui::ViewportBuilder::default().with_title(title).with_app_id(program).with_inner_size([1440.0, 860.0]).with_min_inner_size([720.0, 440.0]);
     // A bad icon costs the icon, not the editor.
     match eframe::icon_data::from_png_bytes(icon) {
         Ok(icon) => viewport = viewport.with_icon(icon),

@@ -305,7 +305,11 @@ impl Canvas {
                         (true, true) => egui::CursorIcon::ResizeVertical,
                         (true, false) => egui::CursorIcon::ResizeHorizontal,
                     };
-                    resp.on_hover_cursor(cursor).on_hover_text(if h.leg { "Drag to move this part of the wire" } else { "Drag to move this corner of the wire" })
+                    resp.on_hover_cursor(cursor).on_hover_text(if h.leg {
+                        "Drag to move this part of the wire"
+                    } else {
+                        "Drag to move this corner of the wire"
+                    })
                 })
                 .inner;
             if resp.dragged() {

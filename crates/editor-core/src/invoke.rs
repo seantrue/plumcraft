@@ -134,9 +134,18 @@ impl PromptAnswer {
     }
 
     pub fn from_name(name: &str) -> Option<PromptAnswer> {
-        [PromptAnswer::Discard, PromptAnswer::Save, PromptAnswer::Cancel, PromptAnswer::Trust, PromptAnswer::Png, PromptAnswer::Npy, PromptAnswer::Remove, PromptAnswer::Revert]
-            .into_iter()
-            .find(|a| a.name() == name)
+        [
+            PromptAnswer::Discard,
+            PromptAnswer::Save,
+            PromptAnswer::Cancel,
+            PromptAnswer::Trust,
+            PromptAnswer::Png,
+            PromptAnswer::Npy,
+            PromptAnswer::Remove,
+            PromptAnswer::Revert,
+        ]
+        .into_iter()
+        .find(|a| a.name() == name)
     }
 }
 

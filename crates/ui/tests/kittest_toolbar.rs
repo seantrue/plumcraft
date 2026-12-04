@@ -24,4 +24,3 @@ fn the_toolbar_is_the_cores_and_its_buttons_run_its_commands() {
     h.run_steps(3);
     assert!(h.state().canvas.palette.is_some(), "Add Node opened the palette (canvas.palette)");
 }
-

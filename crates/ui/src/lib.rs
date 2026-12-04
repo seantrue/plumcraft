@@ -48,9 +48,8 @@ pub mod cache_view;
 pub mod canvas;
 pub mod compare_view;
 pub mod control;
-pub mod curves_editor;
-pub mod mask_editor;
 pub mod craft_ui;
+pub mod curves_editor;
 pub mod diff;
 pub mod edit_view;
 pub mod engine_view;
@@ -61,6 +60,7 @@ pub mod graph_params_view;
 pub mod groups_view;
 mod icon_data;
 pub mod icons;
+pub mod mask_editor;
 pub use plumcraft_session::layout;
 pub mod link;
 pub mod media;
@@ -1299,8 +1299,15 @@ impl EditorApp {
                 }
                 let Some(name) = it.icon.as_deref() else { continue };
                 let on = it.checked == Some(true);
-                let tint = if !it.enabled { dim } else if on { accent } else { text };
-                let help = if it.enabled { it.hover.as_deref().unwrap_or(&it.label) } else { it.reason.as_deref().or(it.hover.as_deref()).unwrap_or(&it.label) };
+                let tint = if !it.enabled {
+                    dim
+                } else if on {
+                    accent
+                } else {
+                    text
+                };
+                let help =
+                    if it.enabled { it.hover.as_deref().unwrap_or(&it.label) } else { it.reason.as_deref().or(it.hover.as_deref()).unwrap_or(&it.label) };
                 let r = ui.add_enabled(it.enabled, egui::Button::image(icons::image(name, 18.0, tint)).frame(false).selected(on));
                 // named by what it does (the core's hover), so a dialog's Cancel or the Run menu stays the only one by that name
                 let name = it.hover.as_deref().unwrap_or(&it.label);

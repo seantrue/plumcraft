@@ -74,7 +74,11 @@ impl RunData {
             .and_then(Value::as_array)
             .map(|hs| {
                 hs.iter()
-                    .map(|h| h.as_array().map(|b| b.iter().map(|c| c.as_f64().filter(|c| c.is_finite() && *c >= 0.0).unwrap_or(0.0) as u64).collect()).unwrap_or_default())
+                    .map(|h| {
+                        h.as_array()
+                            .map(|b| b.iter().map(|c| c.as_f64().filter(|c| c.is_finite() && *c >= 0.0).unwrap_or(0.0) as u64).collect())
+                            .unwrap_or_default()
+                    })
                     .collect()
             })
             .unwrap_or_default();
