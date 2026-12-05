@@ -78,8 +78,11 @@ pub fn node_keys(m: &Manifest, spec: &NodeSpec) -> NodeKeys {
             if let Some(a) = own.or(if spec.command.is_none() { shared } else { None }) {
                 sent.extend(a.params.keys().cloned());
             }
-            if own.is_none() && spec.command.is_none() {
-                sent.insert("format".into());
+            if own.is_none()
+                && spec.command.is_none()
+                && let Some(key) = shared.map_or(Some("format".into()), crate::manifest::Action::format_key)
+            {
+                sent.insert(key);
             }
             if spec.options_from.is_some() {
                 sent.extend(spec.options.iter().cloned());

@@ -652,8 +652,10 @@ impl Runner<'_> {
         let file = dir.join(format!("{}.{ext}", self.s.manifest.doc.stem));
         let mut p = params;
         p.insert(export.path.clone().unwrap_or_else(|| "path".into()), Value::from(file.display().to_string()));
-        if own.is_none() {
-            p.insert("format".into(), Value::from(format.as_str()));
+        if own.is_none()
+            && let Some(key) = export.format_key()
+        {
+            p.insert(key, Value::from(format.as_str()));
         }
         let what = if format.is_empty() { ext.clone() } else { format.clone() };
         let result = self.action(lease, &export, p, cx, 0.1, 0.9, &format!("exporting {what}"));

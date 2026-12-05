@@ -268,6 +268,22 @@ pub struct Action {
     /// names documents by id (`doc.id_param`; PdfCraft's `doc_open` → `doc`).
     #[serde(default)]
     pub returns: Option<String>,
+    /// The parameter the shared export action takes the format in (default `format`); empty
+    /// for a craft that picks the format from the file's extension and refuses a key it doesn't
+    /// know (WordCraft's `save_document`).
+    #[serde(default)]
+    pub format: Option<String>,
+}
+
+impl Action {
+    /// The key an export sends its format in, if it sends one ([`Action::format`]).
+    pub fn format_key(&self) -> Option<String> {
+        match self.format.as_deref() {
+            None => Some("format".into()),
+            Some("") => None,
+            Some(k) => Some(k.into()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
