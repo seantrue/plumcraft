@@ -248,6 +248,8 @@ public sealed class FaceLayout
                         break;
                     case FooterWord.Error: lines = t.Wrap(item.Text ?? "", TextStyle.Small, textW, 3); break;
                     case FooterWord.Save: lines.Add(item.Sheet == true ? "Save Result…   Contact Sheet…" : "Save Result…"); break;
+                    // a Share Result's button (FR9): measured, so a tap there is the core's `node.share`
+                    case FooterWord.Share: lines.Add(item.Label ?? "Share Result…"); break;
                     case FooterWord.Excerpt:
                         mono = true;
                         lines = t.Wrap(item.Text ?? "", TextStyle.Mono, textW, 3);

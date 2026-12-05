@@ -38,6 +38,9 @@ public sealed class DocWindow : Window
     readonly Menus menus;
     readonly Asks asks;
     readonly Popouts popouts;
+
+    /// <summary>Pop-out `id`'s window, when open.</summary>
+    public ValueWindow? PopoutWindow(ulong id) => popouts.WindowOf(id);
     readonly Pictures pictures;
     /// <summary>The parameters inspector, a pane beside the canvas (N5 slice 4).</summary>
     public Inspector Inspector { get; }
@@ -653,7 +656,12 @@ public sealed class DocWindow : Window
             ["banner"] = banner.IsOpen ? banner.Message : null,
             ["statusLine"] = new JsonObject { ["visible"] = status.Visibility == Visibility.Visible, ["shown"] = new JsonArray([.. statusPlan.Select(x => (JsonNode)x.Segment.Id)]), ["forms"] = new JsonArray([.. statusPlan.Select(x => (JsonNode)$"{x.Segment.Id}:{x.Form}:{x.Words}")]) }, ["asks"] = asks.Shown, ["showing"] = asks.Showing, ["picking"] = Picking,
             ["contextMenu"] = LastMenu, ["popouts"] = popouts.Describe(), ["inspector"] = Inspector.Describe(), ["coreWindows"] = coreWindows.Describe(), ["menus"] = menus.Model.Count, ["toolbar"] = toolbar.PrimaryCommands.Count,
-            ["drag"] = CanvasView.DragState, ["fits"] = CanvasView.TargetFits, ["note"] = CanvasView.LastNote, ["editors"] = Editors.Describe(),
+            ["drag"] = CanvasView.DragState,
+            // the share panel open (decision 3A): its ask, its file, whether from a pop-out
+            ["sharing"] = asks.Sharing is { } sh ? new JsonObject { ["ask"] = sh.ask, ["file"] = sh.file, ["popout"] = sh.popout } : null,
+            // B155, B158: the wires whose bend dots show, and the wire a drag is bending (as the core says)
+            ["bendDots"] = new JsonObject([.. c.BendDotsShown.Select(kv => KeyValuePair.Create(kv.Key.ToString(System.Globalization.CultureInfo.InvariantCulture), (JsonNode?)kv.Value.Count))]),
+            ["bent"] = c.BentShown is { } bw ? new JsonObject { ["nid"] = bw.Nid, ["points"] = bw.Path.Count, ["via"] = new JsonArray([.. bw.Via.Select(q => (JsonNode)new JsonArray(Math.Round(q.X), Math.Round(q.Y)))]) } : null, ["fits"] = CanvasView.TargetFits, ["note"] = CanvasView.LastNote, ["editors"] = Editors.Describe(),
             ["focus"] = (Content?.XamlRoot is { } xr ? FocusManager.GetFocusedElement(xr)?.GetType().Name : null), ["undo"] = Model.State.Undo,
             ["wires"] = Model.Wires.Count, ["hover"] = c.Hovered, ["tags"] = c.TagCount, ["marks"] = c.MarkCount, ["touches"] = c.TouchCount, ["drawOnUi"] = c.DrawOnUiThread, ["counts"] = new JsonObject { ["laid"] = c.Counts.FacesLaidOut, ["drawn"] = c.Counts.FacesDrawn, ["batches"] = c.Counts.Batches },
         };

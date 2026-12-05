@@ -31,6 +31,9 @@ namespace PlumCraft.App;
 public sealed class Popouts(DocWindow owner, DocumentModel model, Pictures pictures)
 {
     readonly Dictionary<ulong, ValueWindow> open = [];
+
+    /// <summary>Pop-out `id`'s window, when it is open here (a value's share opens from it).</summary>
+    public ValueWindow? WindowOf(ulong id) => open.GetValueOrDefault(id);
     Dictionary<ulong, PopoutWindow> known = [];
 
     public IReadOnlyDictionary<ulong, ValueWindow> Open => open;
@@ -81,6 +84,8 @@ public sealed class ValueWindow : Window
     IViewer? viewer;
     public IViewer? Viewer => viewer;
     bool closingFromCore;
+    /// <summary>The picture's zoom and view kept through the items (B159), whichever viewer draws them.</summary>
+    readonly ZoomMemory zoomMemory = new();
     string? shareRefused;
     bool shareKnown;
 
@@ -218,7 +223,7 @@ public sealed class ValueWindow : Window
 
     IViewer Make(string kind) => kind switch
     {
-        "picture" => new PictureViewer(Pop, pictures, this),
+        "picture" => new PictureViewer(Pop, pictures, this, zoomMemory) { Changed = () => owner.NoteStatus() },
         "text.plain" => new TextViewer(Pop),
         "scalar" => new ScalarViewer(),
         "table.grid" => new TableViewer(Pop, grid: false),
@@ -232,7 +237,8 @@ public sealed class ValueWindow : Window
         "view.histogram" => new ChartViewer(Pop, table: false, kind: "view.histogram"),
         "audio" => new AudioViewer(Pop, pictures),
         "items" => new ItemsViewer(Pop, pictures),
-        "array.pictures" => new ArrayPicturesViewer(Pop, pictures),
+        // the same zoom memory as one picture's: an array shown one picture a channel keeps the zoom too (B159)
+        "array.pictures" => new ArrayPicturesViewer(Pop, pictures, zoomMemory) { Changed = () => owner.NoteStatus() },
         "error" => new MessageViewer(v => $"This value failed: {(v.Error is { ValueKind: JsonValueKind.String } e ? e.GetString() : v.Error.Get("message").Str() ?? v.Error?.GetRawText())}", error: true),
         "none" => new MessageViewer(v => v.Summary is null ? "Run the graph to see this value." : "No value yet."),
         _ => new OpaqueViewer(pictures),

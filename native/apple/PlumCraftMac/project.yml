@@ -74,6 +74,16 @@ targets:
             LSItemContentTypes:
               - public.json
             NSDocumentClass: GraphDocument
+          # a bundle (graph.bundle's .zip, note 24 section 27, decision 10B): offered in Open With and
+          # the Open panel, never the default for zips; the core unpacks it beside itself and the
+          # document follows the unpacked graph (GraphDocument.isBundle)
+          - CFBundleTypeName: Plummer Bundle
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.zip-archive
+              - com.pkware.zip-archive
+            NSDocumentClass: GraphDocument
     # signing, the hardened runtime and versions (Config/Mac.xcconfig; a local, untracked
     # Config/Signing.local.xcconfig or the environment names the team and identity)
     configFiles:

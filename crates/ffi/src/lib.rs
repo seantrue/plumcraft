@@ -73,7 +73,7 @@ pub struct PlumBuf {
 impl PlumBuf {
     const EMPTY: PlumBuf = PlumBuf { ptr: std::ptr::null_mut(), len: 0, cap: 0 };
 
-    fn from_vec(v: Vec<u8>) -> PlumBuf {
+    pub(crate) fn from_vec(v: Vec<u8>) -> PlumBuf {
         if v.is_empty() {
             return PlumBuf::EMPTY;
         }

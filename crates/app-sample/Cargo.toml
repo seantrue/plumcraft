@@ -1,0 +1,31 @@
+[package]
+name = "plumcraft-app-sample"
+version.workspace = true
+edition.workspace = true
+publish = false
+repository.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "An application built on PlumCraft's native shells, as small as one can be (docs/shell-interface.md 4.5): its library is plumcraft-ffi with the public test engine compiled in and a file opener, registered through the entry plum_app_entry! makes. The Windows kit's check loads it in place of PlumCraft's own library"
+
+# the ffi crate's lints, not the workspace's: an application's library exports a C entry
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "deny"
+
+# An rlib for the workspace's builds and tests; the Windows check builds the DLL a shell loads with
+# `cargo rustc -p plumcraft-app-sample --release --crate-type cdylib` (plumcraft_app_sample.dll),
+# so the workspace's own builds don't link a second copy of the whole library.
+[lib]
+name = "plumcraft_app_sample"
+
+[dependencies]
+plumcraft-ffi = { path = "../ffi" }
+plumcraft-ports = { path = "../ports" }
+plumcraft-engine = { workspace = true }
+plumcraft-build-stamp = { workspace = true }
+serde_json = { workspace = true }

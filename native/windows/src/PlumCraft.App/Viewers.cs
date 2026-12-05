@@ -406,8 +406,18 @@ public sealed class PictureViewer : IViewer
     readonly ComboBox channel = new() { MinWidth = 130 };
     readonly ToggleButton fit = new() { Content = "Fit", Padding = new Thickness(12, 3, 12, 4), CornerRadius = new CornerRadius(4, 0, 0, 4) };
     readonly ToggleButton one = new() { Content = "1:1", Padding = new Thickness(12, 3, 12, 4), CornerRadius = new CornerRadius(0, 4, 4, 0) };
-    readonly ScrollViewer scroll = new() { ZoomMode = ZoomMode.Enabled, MinZoomFactor = 0.1f, MaxZoomFactor = 64, HorizontalScrollMode = ScrollMode.Auto, VerticalScrollMode = ScrollMode.Auto };
-    readonly Image image = new() { Stretch = Stretch.Fill };
+    readonly ScrollViewer scroll = new()
+    {
+        ZoomMode = ZoomMode.Enabled, MinZoomFactor = MinZoom, MaxZoomFactor = (float)PictureZoom.MaxScale,
+        HorizontalScrollMode = ScrollMode.Auto, VerticalScrollMode = ScrollMode.Auto,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+    };
+    // laid out at the value's own size in DIPs (times `lay`), the zoom the scroll viewer's: one rule for Fit, 1:1 and
+    // a kept zoom. WinUI's scroll viewer zooms out to 0.1 at most, so a picture that fits only smaller than that is
+    // laid out smaller (`lay` < 1): its scale is then lay x the zoom factor.
+    const float MinZoom = 0.1f;
+    double lay = 1;
+    readonly Image image = new() { Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     readonly Window window;
     PictureSource? src;
     CanvasBitmap? original;
@@ -418,9 +428,26 @@ public sealed class PictureViewer : IViewer
     PopoutValue? value;
     JsonElement? lastReading;
     readonly ChannelStatsPanel stats;
+    /// <summary>B159: the zoom and view a pinch, a Ctrl+wheel, a pan of a kept zoom, or a zoom ask made, in the
+    /// picture's own terms; null: it fits, or shows 1:1 when the core says so. The viewer outlives the pop-out's
+    /// items (Popouts.Show keeps a viewer of the same kind), so the next item shows at the same zoom and centre.</summary>
+    PictureZoom? kept { get => memory.Kept; set => memory.Kept = value; }
+    /// <summary>Kept by the pop-out, not the viewer: an item that is still running has no picture, so the viewer
+    /// is made again for the next one (the Mac keeps it in the pop-out's controller too).</summary>
+    readonly ZoomMemory memory;
+    JsonElement? pendingAsk;
+    /// <summary>The view this viewer last set (zoom, offsets), so a view change it made isn't taken for a person's.</summary>
+    (float z, double x, double y)? ourView;
+    /// <summary>When a person last turned the wheel or touched the view: a view change soon after is theirs.</summary>
+    DateTime personAt = DateTime.MinValue;
+    System.Text.Json.Nodes.JsonObject? zoomFacts;
+    /// <summary>Told when what the viewer shows changed after its update returned (the picture loaded, a zoom
+    /// applied or kept), so the status file follows.</summary>
+    public Action? Changed { get; init; }
 
-    public PictureViewer(PopoutModel pop, Pictures pictures, Window window)
+    public PictureViewer(PopoutModel pop, Pictures pictures, Window window, ZoomMemory? memory = null)
     {
+        this.memory = memory ?? new ZoomMemory();
         this.pop = pop;
         this.pictures = pictures;
         this.window = window;
@@ -434,8 +461,9 @@ public sealed class PictureViewer : IViewer
             if (following || channel.SelectedIndex < 0) return;
             await pop.CommandAsync("viewer.picture", ("channel", Jsonv.Of(PictureSource.Channels[channel.SelectedIndex].id)));
         };
-        fit.Click += async (_, _) => await pop.ZoomAsync("fit");
-        one.Click += async (_, _) => await pop.ZoomAsync("1:1");
+        // Fit and 1:1 forget a kept zoom at once (the core's zoomAsk says the same a moment later)
+        fit.Click += async (_, _) => { kept = null; await pop.ZoomAsync("fit"); Apply(); };
+        one.Click += async (_, _) => { kept = null; await pop.ZoomAsync("1:1"); Apply(); };
         foreach (var h in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto }) g.RowDefinitions.Add(new RowDefinition { Height = h });
         var bar = Ui.Columns(Ui.Star, Ui.Auto, Ui.Auto);
         bar.Padding = new Thickness(12, 6, 12, 4);
@@ -454,7 +482,18 @@ public sealed class PictureViewer : IViewer
         // an array's channels and histograms under its picture (13.2.2); nothing for a picture without stats
         g.Children.Add(stats.View.At(0, 3));
         scroll.SizeChanged += (_, _) => Apply();
-        scroll.ViewChanged += (_, e) => { if (!e.IsIntermediate) Detail(); };
+        scroll.ViewChanged += (_, e) =>
+        {
+            if (e.IsIntermediate) return;
+            Keep();
+            Detail();
+            // the view as it now is, for the status file (a ChangeView lands after the call returns)
+            Changed?.Invoke();
+        };
+        // a person's input: a wheel turn, a finger or a pen or the mouse down on the picture (a pinch, a pan). Not
+        // DirectManipulation's events: they fire for this viewer's own ChangeView too.
+        scroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, _) => personAt = DateTime.UtcNow), true);
+        scroll.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => personAt = DateTime.UtcNow), true);
         image.PointerMoved += Probe;
         // which value's picture is drawn, read back (a new view mode changes only the picture's handle)
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(image, "view-picture");
@@ -473,15 +512,18 @@ public sealed class PictureViewer : IViewer
     async Task UpdateAsync(PopoutValue v)
     {
         value = v;
+        // a zoom asked of the pop-out (`viewer.zoom`), taken once (B159)
+        if (v.ZoomAsk is { ValueKind: JsonValueKind.Object } a && a.Get("seq").U64() is { } seq && seq > memory.AskSeen)
+        {
+            memory.AskSeen = seq;
+            pendingAsk = a.Clone();
+        }
         stats.Update(v);
         channel.Visibility = v.Viewer == "svg" ? Visibility.Collapsed : Visibility.Visible;
         var c = v.State.Get("picture").Get("channel").Str() ?? "rgba";
         following = true;
         channel.SelectedIndex = Math.Max(0, Array.FindIndex(PictureSource.Channels, x => x.id == c));
         following = false;
-        var isOne = v.Fit == "1:1";
-        fit.IsChecked = !isOne;
-        one.IsChecked = isOne;
         var s = PictureSource.Of(v);
         if (s is null)
         {
@@ -532,32 +574,66 @@ public sealed class PictureViewer : IViewer
         image.Source = V.Picture(made).Source;
     }
 
-    /// <summary>Laid out at the value's own size (so 1:1 is a pixel of the value), fitted unless 1:1.</summary>
+    /// <summary>Laid out at the value's own size in DIPs, then zoomed: a kept zoom (B159) at its scale and
+    /// centre; else fitted (at most 8), or 1:1 (a pixel of the value to one of the screen). A zoom ask waits for
+    /// the view to have a size (a fit of an unsized view is the smallest zoom).</summary>
     void Apply()
     {
+        var isOne = value?.Fit == "1:1";
+        fit.IsChecked = kept is null && !isOne;
+        one.IsChecked = kept is null && isOne;
         if (shownSize.w <= 0 || src is null) return;
         var f = src.Full ?? shownSize;
-        var scale = (float)(window.Content?.XamlRoot?.RasterizationScale ?? 1);
-        if (value?.Fit == "1:1")
+        double pw = f.w, ph = f.h;
+        var raster = window.Content?.XamlRoot?.RasterizationScale ?? 1;
+        double vw = scroll.ViewportWidth, vh = scroll.ViewportHeight;
+        var fits = PictureZoom.Fit(vw, vh, pw, ph);
+        if (fits is not { } fs) return;
+        lay = Math.Min(1, fs / MinZoom);
+        image.Width = pw * lay;
+        image.Height = ph * lay;
+        if (pendingAsk is { } a)
         {
-            // one pixel of the value to one of the screen, scrolled
-            image.Width = f.w / scale;
-            image.Height = f.h / scale;
-            image.Stretch = Stretch.Fill;
-            scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
-            scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            scroll.ChangeView(null, null, 1, true);
+            pendingAsk = null;
+            var now = kept ?? Shown(pw, ph) ?? new PictureZoom(isOne ? 1 / raster : fs, 0.5, 0.5);
+            kept = PictureZoom.Asked(a, now, raster, pw, ph);
+            fit.IsChecked = kept is null && !isOne;
+            one.IsChecked = kept is null && isOne;
         }
-        else
-        {
-            // fitted: the picture held to the window, a pinch or Ctrl+wheel still zooming it
-            image.Width = double.NaN;
-            image.Height = double.NaN;
-            image.Stretch = Stretch.Uniform;
-            scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-            scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
-            scroll.ChangeView(0, 0, 1, true);
-        }
+        var z = kept ?? new PictureZoom(isOne ? 1 / raster : fs, 0.5, 0.5);
+        var zf = (float)Math.Clamp(z.Scale / lay, MinZoom, PictureZoom.MaxScale);
+        var shown = z with { Scale = zf * lay };
+        var (ox, oy) = shown.Offset(vw, vh, pw, ph);
+        ourView = (zf, ox, oy);
+        // the picture's new size laid out first: a view asked of the old extent is clamped to it
+        scroll.UpdateLayout();
+        scroll.ChangeView(ox, oy, zf, true);
+        zoomFacts = shown.Facts(kept is not null, fs);
+        Changed?.Invoke();
+    }
+
+    /// <summary>The view shown now, in the picture's own terms; null before it is laid out.</summary>
+    PictureZoom? Shown(double pw, double ph) =>
+        scroll.ViewportWidth > 0 && scroll.ViewportHeight > 0 && pw > 0 && ph > 0
+            ? PictureZoom.Shown(scroll.ZoomFactor * lay, scroll.HorizontalOffset, scroll.VerticalOffset, scroll.ViewportWidth, scroll.ViewportHeight, pw, ph)
+            : null;
+
+    /// <summary>A view change a person made (a pinch or Ctrl+wheel; a pan of a zoom already kept) is the view
+    /// kept through the items (B159). One this viewer made, or a layout's, is not.</summary>
+    void Keep()
+    {
+        if (src is null || shownSize.w <= 0 || (DateTime.UtcNow - personAt).TotalMilliseconds > 1500) return;
+        var zoomed = ourView is not { } o || Math.Abs(scroll.ZoomFactor - o.z) > 1e-3;
+        var moved = ourView is not { } p || Math.Abs(scroll.HorizontalOffset - p.x) > 1 || Math.Abs(scroll.VerticalOffset - p.y) > 1;
+        if (!(zoomed || (moved && kept is not null))) return;
+        var f = src.Full ?? shownSize;
+        if (Shown(f.w, f.h) is not { } now) return;
+        kept = now;
+        ourView = (scroll.ZoomFactor, scroll.HorizontalOffset, scroll.VerticalOffset);
+        fit.IsChecked = false;
+        one.IsChecked = false;
+        zoomFacts = now.Facts(true, PictureZoom.Fit(scroll.ViewportWidth, scroll.ViewportHeight, f.w, f.h));
+        Changed?.Invoke();
     }
 
     /// <summary>Zoomed in past the picture's own pixels: more detail, once (a picture file decoded larger, an
@@ -623,32 +699,124 @@ public sealed class PictureViewer : IViewer
     {
         ["picture"] = $"{shownSize.w}x{shownSize.h}", ["loaded"] = original is not null, ["channel"] = shownChannel, ["fit"] = value?.Fit ?? "fit", ["want"] = src?.Want,
         ["detail"] = sharpened, ["reading"] = lastReading.Get("text").Str(), ["stats"] = stats.Describe(),
+        ["zoom"] = zoomFacts?.DeepClone(),
+        // the view as the scroll viewer shows it (what `zoom` asked for, measured)
+        ["view"] = src is not null && Shown((src.Full ?? shownSize).w, (src.Full ?? shownSize).h) is { } now ? now.Facts(kept is not null, null) : null,
     };
 }
 
-/// <summary>An array's several pictures, each with its caption; its channels and their histograms above
-/// (13.2.2), redrawn on every update (the log toggle changes the bars, not the pictures).</summary>
+/// <summary>A pop-out's picture zoom and view kept through its items (B159), and the zoom ask (`zoomAsk.seq`) last
+/// taken: the pop-out's, outliving the viewer.</summary>
+public sealed class ZoomMemory
+{
+    public PictureZoom? Kept { get; set; }
+    public ulong AskSeen { get; set; }
+}
+
+/// <summary>An array's several pictures (one per channel), each with its caption, sharing one zoom and view and one
+/// probe, as the egui editor's array view and the Mac's SharedZoomPictures do (note 26 slice 2): Ctrl+wheel or a
+/// pinch on any picture zooms them all, a drag pans them all, Fit forgets it, 1:1 is a screen pixel a value pixel,
+/// a tap reads the value's own numbers there (`viewer.data probe`) and pins the probe (`viewer.probe`). The zoom is
+/// the shell's, kept by the pop-out in the picture's own terms through a list's items (B159, `ZoomMemory`); a
+/// `zoomAsk` is taken as for one picture. Its channels and their histograms above (13.2.2).</summary>
 public sealed class ArrayPicturesViewer : IViewer
 {
+    const double TileW = 230, TileH = 180;
+    readonly PopoutModel pop;
     readonly Pictures pictures;
     readonly ScrollViewer scroll = new();
     readonly StackPanel outer = new();
     readonly StackPanel panel = new() { Spacing = 8, Padding = new Thickness(12) };
     readonly ChannelStatsPanel stats;
+    readonly Button fitButton = new() { Content = "Fit", Padding = new Thickness(12, 3, 12, 4) };
+    readonly Button oneButton = new() { Content = "1:1", Padding = new Thickness(12, 3, 12, 4) };
+    readonly TextBlock percent = Ui.Caption("", wrap: false);
+    readonly TextBlock reading = new() { Style = Ui.TextStyle("CaptionTextBlockStyle"), FontFamily = new FontFamily("Cascadia Mono, Consolas"), TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly List<(Microsoft.UI.Xaml.Controls.Canvas tile, Image image)> tiles = [];
+    readonly ZoomMemory memory;
+    PopoutValue? value;
     int count;
     string? key;
+    /// <summary>A drag or a pinch under way, on top of what is kept: its scale and its translation (DIPs).</summary>
+    double pinch = 1;
+    Windows.Foundation.Point drag;
+    JsonElement? lastReading;
+    /// <summary>Told when the zoom shown changed, so the status file follows.</summary>
+    public Action? Changed { get; init; }
 
-    public ArrayPicturesViewer(PopoutModel pop, Pictures pictures)
+    public ArrayPicturesViewer(PopoutModel pop, Pictures pictures, ZoomMemory? memory = null)
     {
+        this.pop = pop;
         this.pictures = pictures;
+        this.memory = memory ?? new ZoomMemory();
         stats = new ChannelStatsPanel(pop);
+        fitButton.Click += (_, _) => { this.memory.Kept = null; Show(); };
+        oneButton.Click += (_, _) => { this.memory.Kept = Shown() with { Scale = 1 / Raster }; Show(); };
+        ToolTipService.SetToolTip(fitButton, "Fit each picture to its tile");
+        ToolTipService.SetToolTip(oneButton, "One pixel of the value to one of the screen");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(fitButton, "pictures-fit");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(oneButton, "pictures-one");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(percent, "pictures-zoom");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(reading, "pictures-reading");
+        percent.VerticalAlignment = VerticalAlignment.Center;
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        bar.Children.Add(fitButton);
+        bar.Children.Add(oneButton);
+        bar.Children.Add(percent);
         outer.Children.Add(stats.View);
+        panel.Children.Add(bar);
+        panel.Children.Add(reading);
         outer.Children.Add(panel);
         scroll.Content = outer;
     }
 
     public string Kind => "array.pictures";
     public FrameworkElement View => scroll;
+    double Raster => scroll.XamlRoot?.RasterizationScale ?? 1;
+
+    /// <summary>The value's size in pixels (the pictures may be smaller renditions of it).</summary>
+    (double w, double h) Full =>
+        value is { } v && PictureSource.FullSize(v) is { } f ? (f.w, f.h)
+        : value?.Views is { Count: > 0 } vs ? (vs[0].W, vs[0].H) : (1, 1);
+
+    double Fit => PictureZoom.Fit(TileW, TileH, Full.w, Full.h) ?? 1;
+
+    /// <summary>What is shown: the kept zoom (or each tile fitted, about the middle), with a gesture under way.</summary>
+    PictureZoom Shown()
+    {
+        var (fw, fh) = Full;
+        var z = memory.Kept ?? new PictureZoom(Fit, 0.5, 0.5);
+        var sc = Math.Clamp(z.Scale * pinch, PictureZoom.MinScale, PictureZoom.MaxScale);
+        return new PictureZoom(sc, Math.Clamp(z.Cx - drag.X / (fw * sc), 0, 1), Math.Clamp(z.Cy - drag.Y / (fh * sc), 0, 1));
+    }
+
+    /// <summary>A gesture ended: what it made is kept.</summary>
+    void Keep()
+    {
+        memory.Kept = Shown();
+        pinch = 1;
+        drag = default;
+        Show();
+    }
+
+    /// <summary>Every tile at the zoom shown: the picture `full x scale` DIPs, its centre at the tile's middle.</summary>
+    void Show()
+    {
+        var z = Shown();
+        var (fw, fh) = Full;
+        double w = fw * z.Scale, h = fh * z.Scale;
+        foreach (var (tile, image) in tiles)
+        {
+            image.Width = w;
+            image.Height = h;
+            Microsoft.UI.Xaml.Controls.Canvas.SetLeft(image, TileW / 2 - z.Cx * w);
+            Microsoft.UI.Xaml.Controls.Canvas.SetTop(image, TileH / 2 - z.Cy * h);
+        }
+        percent.Text = $"{Math.Round(z.Scale * 100)}%";
+        fitButton.IsEnabled = memory.Kept is not null;
+        Changed?.Invoke();
+    }
+
     public async void Update(PopoutValue v)
     {
         try { await UpdateAsync(v); }
@@ -657,37 +825,104 @@ public sealed class ArrayPicturesViewer : IViewer
 
     async Task UpdateAsync(PopoutValue v)
     {
+        value = v;
         stats.Update(v);
+        // a zoom asked of the pop-out (`viewer.zoom`), taken once (B159): its scale and centre kept, Fit forgetting
+        if (v.ZoomAsk is { ValueKind: JsonValueKind.Object } a && a.Get("seq").U64() is { } seq && seq > memory.AskSeen)
+        {
+            memory.AskSeen = seq;
+            memory.Kept = a.Get("to").Str() == "1:1" ? Shown() with { Scale = 1 / Raster } : PictureZoom.Asked(a.Clone(), memory.Kept ?? Shown(), Raster, Full.w, Full.h);
+            Show();
+        }
         var views = v.Views ?? [];
         var k = string.Join("|", views.Select(p => Pictures.HandleOf(p.Ref)));
         if (k == key) return;
         key = k;
         count = views.Count;
-        panel.Children.Clear();
-        var wrap = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 240, ItemHeight = 210 };
-        panel.Children.Add(wrap);
-        foreach (var p in views)
+        foreach (var x in panel.Children.OfType<VariableSizedWrapGrid>().ToList()) panel.Children.Remove(x);
+        tiles.Clear();
+        var wrap = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = TileW + 10, ItemHeight = TileH + 30 };
+        panel.Children.Insert(1, wrap);
+        var loads = new List<(Image img, string h)>();
+        for (var i = 0; i < views.Count; i++)
         {
+            var p = views[i];
             var cell = new Grid { RowSpacing = 3, Margin = new Thickness(0, 0, 10, 10) };
-            cell.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            cell.RowDefinitions.Add(new RowDefinition { Height = new GridLength(TileH) });
             cell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var frame = V.Frame(new ProgressRing { IsActive = true, Width = 24, Height = 24 });
-            cell.Children.Add(frame);
+            var tile = new Microsoft.UI.Xaml.Controls.Canvas
+            {
+                Width = TileW, Height = TileH, Background = Ui.Brush("SubtleFillColorSecondaryBrush"),
+                Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, TileW, TileH) },
+                ManipulationMode = ManipulationModes.TranslateX | ManipulationModes.TranslateY | ManipulationModes.Scale,
+            };
+            var img = new Image { Stretch = Stretch.Fill };
+            // named by its caption, its value's handle as its status: which picture is shown, read back
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(img, p.Caption is { Length: > 0 } cap ? cap : "picture");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(img, "view-picture");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tile, $"pictures-tile-{i}");
+            tile.Children.Add(img);
+            Gestures(tile);
+            cell.Children.Add(tile);
             cell.Children.Add(Ui.Caption(p.Caption ?? "", wrap: false).At(0, 1));
             wrap.Children.Add(cell);
-            if (Pictures.HandleOf(p.Ref) is { } h && await pictures.LoadAsync(h) is { } bmp)
+            tiles.Add((tile, img));
+            if (Pictures.HandleOf(p.Ref) is { } h)
             {
-                // named by its caption, its value's handle as its status: which picture is shown, read back
-                var img = V.Picture(bmp);
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(img, p.Caption is { Length: > 0 } cap ? cap : "picture");
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(img, "view-picture");
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(img, h);
-                frame.Child = img;
+                loads.Add((img, h));
             }
-            else frame.Child = Ui.Caption("couldn't load");
+        }
+        Show();
+        foreach (var (img, h) in loads)
+        {
+            if (await pictures.LoadAsync(h) is { } bmp) img.Source = V.Picture(bmp).Source;
+            Changed?.Invoke();
         }
     }
-    public System.Text.Json.Nodes.JsonObject? Describe() => new() { ["pictures"] = count, ["key"] = key, ["stats"] = stats.Describe() };
+
+    /// <summary>A tile's gestures, which move every tile: a drag or a pinch (touch, pen, or the mouse's drag),
+    /// Ctrl+wheel about the tile's middle, a tap the probe.</summary>
+    void Gestures(Microsoft.UI.Xaml.Controls.Canvas tile)
+    {
+        tile.ManipulationDelta += (_, e) =>
+        {
+            pinch *= e.Delta.Scale;
+            drag = new Windows.Foundation.Point(drag.X + e.Delta.Translation.X, drag.Y + e.Delta.Translation.Y);
+            Show();
+        };
+        tile.ManipulationCompleted += (_, _) => Keep();
+        tile.PointerWheelChanged += (_, e) =>
+        {
+            if ((e.KeyModifiers & Windows.System.VirtualKeyModifiers.Control) == 0) return;
+            var d = e.GetCurrentPoint(tile).Properties.MouseWheelDelta;
+            pinch = Math.Pow(1.0015, d);
+            Keep();
+            e.Handled = true;
+        };
+        tile.Tapped += async (_, e) =>
+        {
+            var at = e.GetPosition(tile);
+            var z = Shown();
+            var (fw, fh) = Full;
+            double w = fw * z.Scale, h = fh * z.Scale;
+            double c = (at.X - (TileW / 2 - z.Cx * w)) / w, r = (at.Y - (TileH / 2 - z.Cy * h)) / h;
+            if (c < 0 || c >= 1 || r < 0 || r >= 1) return;
+            ulong row = (ulong)(r * fh), col = (ulong)(c * fw);
+            var got = await pop.DataAsync("probe", TimeSpan.FromSeconds(5), ("row", Jsonv.Of(row)), ("col", Jsonv.Of(col)));
+            lastReading = got;
+            reading.Text = $"row {row}, col {col}  {got.Get("text").Str() ?? got.Get("unavailable").Str() ?? got.Get("error").Str() ?? ""}";
+            try { await pop.Model.RunAsync("viewer.probe", Jsonv.Object(("popout", Jsonv.Of(pop.Id)), ("row", Jsonv.Of(row)), ("col", Jsonv.Of(col)))); } catch (Exception) { }
+            Changed?.Invoke();
+        };
+    }
+
+    public System.Text.Json.Nodes.JsonObject? Describe() => new()
+    {
+        ["pictures"] = count, ["key"] = key, ["stats"] = stats.Describe(),
+        ["zoom"] = Shown().Facts(memory.Kept is not null, Fit), ["reading"] = lastReading.Get("text").Str(),
+        ["loaded"] = tiles.Count(t => t.image.Source is not null),
+    };
 }
 
 // ---------------- table and grid ----------------

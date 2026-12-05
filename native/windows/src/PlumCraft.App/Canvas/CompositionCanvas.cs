@@ -199,6 +199,8 @@ public sealed partial class CompositionCanvas
         if (c.Full && FirstDrawnMs is null) CoreHost.Mark("first_scene");
         // a move kept at its drop until the scene has it: the scene has it now
         NoteMoveArrived(c);
+        // a routed wire kept at its bent path until the scene has it (B158): the scene has it now
+        NoteBentArrived(c);
         foreach (var nid in c.Removed) Remove(nid);
         foreach (var nid in c.Changed)
         {
@@ -233,6 +235,8 @@ public sealed partial class CompositionCanvas
             Pump();
         });
         if (c.SelectionChanged || c.Full) UpdateSelection();
+        // the bend dots follow the selection and the wires' bend points (B158)
+        if (c.SelectionChanged || c.Full || c.Removed.Count > 0 || c.Changed.Any(n => Model.Wires[n] is not null)) ShowBendDots();
         UpdateWashes(c.Changed);
         if (c.ViewChanged || c.Full) HonourFit();
         if (c.ViewChanged || c.Full) HonourZoom();
