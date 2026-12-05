@@ -20,6 +20,20 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-05 — Windows share: B198 diagnosed, not explained (Claude Opus 5.5)
+
+**What the maintainer asked for:** they found that "Share functionality does nothing on windows: file/share, share result, share button on popup do nothing", then checked Explorer's Share ("Share works for a file from explorer"), asked for the app again for their test, and reported "Share is now working".
+
+**What the AI did** (~50 lines in `Asks.cs`, `Interop.cs`, `Script.cs`): read the app's log (every press reached `Share`, Windows never asked for the data), reproduced it in a script, logged each step of a share, made `Share` ask for its window to be in front first, and added the script steps `popout:` and `share-popout`; recorded B198. The maintainer's test the next day passed with the window already in front, so the foreground request was not what made it work, and the cause is not established.
+
+**Defects in AI-written work:**
+
+- The G12 check of PR #268 was reported as "the share panel opens" on one scripted run with the window forced to the front; it never tried a pop-out first, a person's clicks, or a second share, and it left its panel open. The maintainer's hands-on use found Share doing nothing.
+- The VM harness's sync ran `git clean`, which deleted the unlocked files of untracked build folders, including the folder of the Plummer the maintainer was testing in. Found from the clean's own warnings; the clean now leaves `bin-*` alone.
+- An Alt keypress used to bring a window forward went to the maintainer's window and lit its menu's access keys; removed.
+- A `popout` step reused a variable name of another case in the same switch (a compile error), unnoticed because the VM's clone was at the old base and the patch had not applied; caught on the next sync.
+
+
 ### 2026-12-04 — The craft pack tests matched to the current craft apps (Claude Opus 5.5)
 
 **What the maintainer asked for:** "Update the tests to match the current craft app behavior", after three craft tests failed on the Mac against the installed apps; mid-way, "Drop the reference to the deleted work tree".

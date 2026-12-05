@@ -166,6 +166,11 @@ public static class Script
                 // File › Share… as a person chooses it (an ask by a script is the script's, 11.1)
                 _ = w.Dispatch(new MenuItem { Id = "graph.share", Command = "graph.share", Label = "Share…", Enabled = true }, true);
                 break;
+            case "share-popout":
+                // the first pop-out's Share… as a person presses it (`value.share`)
+                if (w.PopoutWindows.Open.Values.FirstOrDefault() is not { } pw) throw new InvalidOperationException("no pop-out to share from");
+                _ = pw.Pop.TakeOutAsync("value.share");
+                break;
             case "share-close":
                 // the share panel dismissed as a person dismisses it (Esc), which cancels the ask (B184)
                 Interop.PressEscape();
@@ -189,6 +194,10 @@ public static class Script
             case "watch":
                 var dot = arg.LastIndexOf('.');
                 await w.Model.RunAsync("run.watch", Jsonv.Object(("node", Jsonv.Of(Id(arg[..dot]))), ("port", Jsonv.Of(arg[(dot + 1)..]))));
+                break;
+            case "popout":
+                var popDot = arg.LastIndexOf('.');
+                await w.Model.RunAsync("view.popout", Jsonv.Object(("node", Jsonv.Of(Id(arg[..popDot]))), ("port", Jsonv.Of(arg[(popDot + 1)..]))));
                 break;
             case "zoom":
                 var parts = arg.Split('@');

@@ -359,6 +359,7 @@ public sealed class Asks(DocWindow window, DocumentModel model)
         var dtm = DataTransferManagerInterop.GetForWindow(hwnd);
         void Requested(DataTransferManager m, DataRequestedEventArgs e)
         {
+            CoreHost.Log($"share ask {a.Id}: data requested");
             m.DataRequested -= Requested;
             var d = e.Request.Data;
             d.Properties.Title = p.Get("title").Str() ?? Path.GetFileName(paths[0]);
@@ -373,7 +374,14 @@ public sealed class Asks(DocWindow window, DocumentModel model)
         window.NoteStatus();
         try
         {
+            // Windows shows the panel only over the foreground window, and otherwise does nothing at all (no data
+            // asked for, no error): the window shared from is brought forward first (the maintainer's "Share
+            // functionality does nothing on windows")
+            var before = Interop.ForegroundWindow();
+            if (before != hwnd) Interop.TryForeground(hwnd);
+            CoreHost.Log($"share ask {a.Id}: showing for {(fromPopout ? "a pop-out" : "the document")} window {hwnd}, foreground was {before}, now {Interop.ForegroundWindow()}");
             DataTransferManagerInterop.ShowShareUIForWindow(hwnd);
+            CoreHost.Log($"share ask {a.Id}: shown");
             var chosen = await done.Task;
             CoreHost.Log($"share ask {a.Id}: {(chosen is null ? "dismissed" : $"shared with {chosen}")}");
             return chosen is null ? null : Jsonv.Object(("notice", Jsonv.Of($"Shared with {chosen}")));
