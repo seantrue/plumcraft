@@ -135,7 +135,8 @@ fn every_soundcraft_node_runs() {
         ("g", "sc.meter", json!({"numerator": 3})),
         ("h", "sc.marker", json!({"name": "Intro"})),
         ("i", "sc.volume", json!({"db": -3.0})),
-        ("j", "sc.pan", json!({"pan": -0.3})),
+        // Synth is stereo: SoundCraft 0.21 pans one of its channels at a time
+        ("j", "sc.pan", json!({"pan": -0.3, "channel": 0})),
         ("k", "sc.insert", json!({"plugin": "chorus"})),
         ("l", "sc.delay", json!({"mix": 20.0})),
         ("m", "sc.compressor", json!({"threshold": -20.0})),

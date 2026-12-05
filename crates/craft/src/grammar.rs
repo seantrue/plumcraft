@@ -87,7 +87,9 @@ fn is_key(s: &str) -> bool {
 ///   `→` or `Returns` left out, and an entry that doesn't start with a key read as the previous
 ///   one's prose.
 ///
-/// What follows the params object (`{…} → {reply}`), or the reply in prose, is never a key.
+/// What follows the params object (`{…} → {reply}`), or the reply in prose, is never a key. In
+/// braces, an entry that doesn't start with a key, after one that did, is that key's prose cut at
+/// a comma (unless it starts `or `: another key offered in prose, which is refused).
 pub fn doc_keys(doc: &str) -> Result<ParamKeys<'_>, String> {
     let doc = doc.trim_start();
     if !doc.starts_with('{') {
@@ -107,8 +109,14 @@ pub fn doc_keys(doc: &str) -> Result<ParamKeys<'_>, String> {
         }
         if entry.starts_with('"') {
             quoted_entry(entry, &mut out)?;
-        } else {
-            entry_keys(entry, &mut out)?;
+        } else if let Err(e) = entry_keys(entry, &mut out) {
+            // a comma in a key's prose (GridCraft's `range?: "A1:F40" or several areas
+            // "A1:B5,D1:E5", one run of pages each (active sheet)`): what follows it is that
+            // key's text, as in the prose dialect; refused before any key, and for `or …`, which
+            // offers another key in prose (`…, or blendingOptions (a group)`)
+            if out.keys.is_empty() || entry.starts_with("or ") {
+                return Err(e);
+            }
         }
     }
     Ok(out)
@@ -635,6 +643,9 @@ mod tests {
         assert!(doc_keys("no object").is_err());
         assert!(doc_keys("{unclosed").is_err());
         assert!(doc_keys("{3x: nope}").is_err());
+        // a comma in a key's prose: the rest is that key's text (GridCraft's file.exportPdf)
+        let grid = r#"{path?, sheets?: active|all, range?: "A1:F40" or several areas "A1:B5,D1:E5", one run of pages each (active sheet), fitToPage?: bool} → {pages, bytes, path}"#;
+        assert_eq!(doc_keys(grid).unwrap().names(), ["path", "sheets", "range", "fitToPage"]);
     }
 
     #[test]

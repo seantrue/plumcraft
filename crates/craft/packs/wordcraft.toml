@@ -45,9 +45,9 @@ run = { tool = "execute", id = "command", params = "params" }
 open = { tool = "open_document", path = "path" }
 save = { tool = "save_document", path = "path" }
 close_all = { command = "file.closeDocument", params = { force = true } }
-# save_document picks the format from the extension (docx, pdf, odt, rtf, html, md, txt, png);
-# the `format` key the adapter adds is ignored.
-export = { tool = "save_document", path = "path" }
+# save_document picks the format from the extension (docx, pdf, odt, rtf, html, md, txt, png),
+# and refuses a key it doesn't know: no `format` is sent (format = "").
+export = { tool = "save_document", path = "path", format = "" }
 
 # WordCraft has no object ids: every selection is the whole body (select.all), or none.
 [selection]

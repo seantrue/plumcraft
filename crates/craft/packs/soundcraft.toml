@@ -306,6 +306,14 @@ type = "FLOAT"
 default = 0.0
 min = -1.0
 max = 1.0
+[[node.widget]]
+name = "channel"
+key = "index"
+type = "INT"
+min = 0.0
+max = 1.0
+optional = true
+tooltip = "A stereo track's channel: 0 left, 1 right (SoundCraft 0.21 wants one for a stereo track; unset, none is sent)"
 
 [[node]]
 id = "sc.insert"

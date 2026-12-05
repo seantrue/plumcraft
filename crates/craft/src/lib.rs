@@ -693,12 +693,17 @@ fn auto_on(m: &Manifest, spec: &NodeSpec) -> bool {
 }
 
 /// The keys a curated node sends of itself ([`coverage::node_keys`], the one place that works
-/// them out), and `format` on every export: an export with a command of its own is never offered
-/// one, since the node is one format.
+/// them out), and the format's key on every export (`format` unless the export action names
+/// another, or none): an export with a command of its own is never offered one, since the node
+/// is one format.
 fn sent_keys(m: &Manifest, spec: &NodeSpec) -> Vec<String> {
     let mut sent: Vec<String> = coverage::node_keys(m, spec).sent.into_iter().collect();
-    if spec.kind == Kind::Export && !sent.iter().any(|k| k == "format") {
-        sent.push("format".into());
+    let key = m.actions.export.as_ref().map_or(Some("format".into()), crate::manifest::Action::format_key);
+    if spec.kind == Kind::Export
+        && let Some(key) = key
+        && !sent.contains(&key)
+    {
+        sent.push(key);
     }
     sent
 }

@@ -20,6 +20,16 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-04 — The craft pack tests matched to the current craft apps (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Update the tests to match the current craft app behavior", after three craft tests failed on the Mac against the installed apps; mid-way, "Drop the reference to the deleted work tree".
+
+**What the AI did** (~88 added, ~42 removed by `git diff --numstat`, about half of it the coverage baseline): the AI found that two of the failures were the packs, not the tests, and fixed them there rather than in the tests. WordCraft's `save_document` now refuses the `format` key the adapter added to every export, so the pack's Export node was broken for anyone; an export action can now name its format key or none (`format = ""`, `manifest::Action::format_key`, used by the export node, the coverage count and `sent_keys`). SoundCraft 0.21 wants a channel `index` to pan a stereo track; Pan gained an optional Channel input sent as `index` (checked against a running SoundCraft: accepted on mono and stereo), and the test pans the stereo Synth's channel 0. The coverage baseline was blessed for the parameters the apps have gained, after one entry turned out to be a parser fault: GridCraft's Export PDF description has a comma inside one key's prose, which made the whole description unreadable and cost the node its `sheets`, `range` and `fitToPage`; in braces, an entry that doesn't start with a key after one that did is now read as that key's prose, still refused when it starts `or ` (an existing test case), with a unit test on GridCraft's text. CADCraft's `properties.set` parses as a result. The maintainer's engines folder had `atlas.toml` pointing at a deleted worktree's Python; at their word it was removed (a copy kept), and the test it broke passes.
+
+**Checked:** the craft crate 130 of 130 (blessed, then unblessed); tier 0 over the 11 dependent packages 1375 of 1375; clippy and fmt clean.
+
+**Defects and detours:** the first tier 0 run failed to link: the disk had 277 MB free; per the maintainer's rule the AI ran `cargo clean` on four Rust workspaces (~95 GB). Three engine-menu tests then failed because the clean had removed the array engine's program; rebuilding the engine programs fixed them, not a code change.
+
 ### 2026-12-04 — Windows to parity with the Mac, second round; an application on the Windows shell (Claude Opus 5.5)
 
 **What the maintainer asked for:** the rest of note 24 section 27 on Windows, after the first round merged ("Go", twice); "plummer cant open zip" on the Mac; then, after reconnecting the Windows VM's desktop, "Go for G16" (decision 8A: an application built on the Windows shell).
