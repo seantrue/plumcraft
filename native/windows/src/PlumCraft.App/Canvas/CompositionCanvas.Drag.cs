@@ -287,6 +287,15 @@ public sealed partial class CompositionCanvas
         return new MRect(e.Face.Pos.X + r.X, e.Face.Pos.Y + r.Y, e.Face.Pos.X + r.X + r.Width, e.Face.Pos.Y + r.Y + r.Height);
     }
 
+    /// <summary>A face's footer line of `kind` (the first: `share` is a Share Result's button), graph units.</summary>
+    public MRect? FooterRect(string face, string kind)
+    {
+        if (NidOf(face) is not { } n || !faces.TryGetValue(n, out var e) || e.Layout is not { } L) return null;
+        if (L.Footer.FirstOrDefault(f => f.Kind == kind) is not { } f) return null;
+        var r = f.Rect;
+        return new MRect(e.Face.Pos.X + r.X, e.Face.Pos.Y + r.Y, e.Face.Pos.X + r.X + Math.Min(r.Width, 90), e.Face.Pos.Y + r.Y + r.Height);
+    }
+
     public MRect? FrameRect(string? id) =>
         id is not null && Model.Frames.ById(id) is { } f ? new MRect(f.Pos.X, f.Pos.Y, f.Pos.X + f.Size.X, f.Pos.Y + f.Size.Y) : null;
 

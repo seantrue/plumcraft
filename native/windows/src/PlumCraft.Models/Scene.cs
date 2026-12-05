@@ -37,7 +37,8 @@ public enum WidgetWord { Number, Toggle, Choice, Multichoice, Text, Multiline, P
 public enum WireWord { Plain, Routed, Net }
 public enum ToneWord { Info, Warn, Error }
 public enum PreviewWord { Rgba8, Peaks }
-public enum FooterWord { Fields, Convert, Editor, Progress, Error, Save, Excerpt, EngineText, AppText }
+// Share: a Share Result node's button (FR9), `label`, `hover`, and `faded` when this shell can't share
+public enum FooterWord { Fields, Convert, Editor, Progress, Error, Save, Share, Excerpt, EngineText, AppText }
 
 // ---------- the whole scene and its deltas ----------
 

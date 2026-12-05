@@ -553,6 +553,16 @@ checksum = "a153dfc4da3e15d6fc84cec874fbdad8857dacb8cdbfbc4d27142e372eb85347"
 path = "LICENSE-APACHE"
 license = "Apache-2.0"
 checksum = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+[plumcraft-app-sample.clarify]
+license = "MIT OR Apache-2.0"
+[[plumcraft-app-sample.clarify.files]]
+path = "LICENSE-MIT"
+license = "MIT"
+checksum = "a153dfc4da3e15d6fc84cec874fbdad8857dacb8cdbfbc4d27142e372eb85347"
+[[plumcraft-app-sample.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 [plumcraft-array.clarify]
 license = "MIT OR Apache-2.0"
 [[plumcraft-array.clarify.files]]

@@ -138,6 +138,8 @@ public sealed class PlumCore : IDisposable
 
     public unsafe PlumCore(byte[] configJson)
     {
+        // an application's own engines first: a core reads the engines as it opens (4.5)
+        AppLibrary.Register();
         self = GCHandle.Alloc(this, GCHandleType.Normal);
         ulong id;
         fixed (byte* p = configJson)
@@ -366,6 +368,24 @@ public sealed class PlumCore : IDisposable
             fixed (ulong* f = faces)
             fixed (float* o = buffer)
                 need = Native.plum_wire_paths(Id, doc, f, (nuint)faces.Length, dx, dy, o, (nuint)buffer.Length);
+            if (need == 0) return 0;
+            if (need <= (nuint)buffer.Length) return (int)need;
+            if (need > int.MaxValue / 2) return 0;
+            buffer = new float[(int)need + (int)need / 4 + 64];
+        }
+        return 0;
+    }
+
+    /// <summary>The wire a bend point's or a right-angled route's drag is bending, with the pointer at (x, y)
+    /// (plum_drag_wire, B155 and B158): two records in plum_wire_paths' form (decode with DecodePaths), its
+    /// path as it would be, then its bend points. The floats written, or 0 when no such drag is under way.</summary>
+    public unsafe int DragWire(ulong doc, float x, float y, float slop, ref float[] buffer)
+    {
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            nuint need;
+            fixed (float* o = buffer)
+                need = Native.plum_drag_wire(Id, doc, x, y, slop, o, (nuint)buffer.Length);
             if (need == 0) return 0;
             if (need <= (nuint)buffer.Length) return (int)need;
             if (need > int.MaxValue / 2) return 0;

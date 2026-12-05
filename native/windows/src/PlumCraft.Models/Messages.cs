@@ -267,7 +267,8 @@ public sealed record Located
 
 public enum GestureWord { Tap, DoubleTap, Context, LongPress, Drag, Marquee }
 public enum PhaseWord { Begin, Move, End, Cancel }
-public enum DragWord { Move, Wire, Marquee, Bend, Frame, Resize, Group, Scrub }
+/// <summary>What a drag is, as the core's begin says. Route (B155): a right-angled route's corner or leg.</summary>
+public enum DragWord { Move, Wire, Marquee, Bend, Frame, Resize, Group, Scrub, Route }
 
 /// <summary>A recognised gesture, in graph units (ui.gesture's params). The shell recognises; the core decides.</summary>
 public sealed record Gesture(GestureWord Kind, Point? At, PhaseWord? Phase = null, Point? To = null, IReadOnlyList<ModifierWord>? Mods = null, double? Slop = null, double? Zoom = null)
@@ -747,6 +748,9 @@ public sealed record PopoutValue
     public TextView? Text { get; init; }
     /// <summary>The whole-view zoom asked for: "fit", "1:1", or null (fit).</summary>
     public string? Fit { get; init; }
+    /// <summary>The last zoom asked of the pop-out (`viewer.zoom`), `{seq, to, at?}`: a shell applies it once, as
+    /// `seq` rises (B159); absent when none was asked.</summary>
+    public JsonElement? ZoomAsk { get; init; }
     /// <summary>The viewer's state, the core's ({table, tree, audio, picture, grid, hex}).</summary>
     public JsonElement? State { get; init; }
     public List<OfferedViewer>? Viewers { get; init; }

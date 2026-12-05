@@ -62,6 +62,13 @@ public sealed partial class CompositionCanvas
                 var ftl = View.ToView(new Vector2((float)(r.X + f.Rect.X), (float)(r.Y + f.Rect.Y)));
                 pins.Add(new CanvasPart($"save.{e.Nid}.{f.Port}", "Save Result…", "button", new WRect(ftl.X, ftl.Y, Math.Min(f.Rect.Width, 96) * View.Zoom, f.Rect.Height * View.Zoom), f.Port!, []));
             }
+            // a Share Result's Share Result… line (FR9), a button on its face
+            foreach (var f in L.Footer.Where(f => f.Kind == "share"))
+            {
+                var ftl = View.ToView(new Vector2((float)(r.X + f.Rect.X), (float)(r.Y + f.Rect.Y)));
+                var item = f.Index >= 0 && f.Index < e.Face.Footer.Count ? e.Face.Footer[f.Index] : null;
+                pins.Add(new CanvasPart($"share.{e.Nid}", f.Lines.FirstOrDefault() ?? "Share Result…", "button", new WRect(ftl.X, ftl.Y, Math.Min(f.Rect.Width, 110) * View.Zoom, f.Rect.Height * View.Zoom), item?.Hover ?? "", []));
+            }
             // a list of named pictures: the face's picture, named by its tag ("caption · n pictures", 8.7)
             if (e.ListTagText is { } tag && L.Preview is { } pr)
             {

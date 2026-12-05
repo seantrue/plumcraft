@@ -11,6 +11,9 @@
 //   open                File › Open (the system's picker)
 //   close               the window's close button (the core's app.quit: unsaved changes ask)
 //   about               Help › About
+//   front               the window brought to the front (the share panel opens only over the foreground window)
+//   saveas:PATH         a script's graph.saveAs to PATH (File › Share… needs a saved graph)
+//   share  share-close  File › Share… as the person chooses it; Esc to the share panel (its dismissal, B184)
 //   fit                 View › Fit (the core's canvas.fit)
 //   zoom:Z[@NODE]       zoom Z about the view's centre, or centred on NODE
 //   run                 Run (the core's run.start, as the toolbar's button)
@@ -18,7 +21,8 @@
 //
 // N5 slice 3 (editing), through the canvas's own entry points (CanvasView.Press, MoveTo, Release: the
 // handlers real pointer input reaches), at a place: NODE (its header), NODE.out.K or NODE.in.K (a pin),
-// NODE.row.K (an input row's widget), or X,Y (a view point), each with an optional +DX,DY:
+// NODE.row.K (an input row's widget), NODE.share (a Share Result's line), NODE.wire.PORT (the middle of the wire into that input), or X,Y (a
+// view point), each with an optional +DX,DY:
 //   press:PLACE  move:PLACE  release:PLACE   a mouse's press, move and release
 //   click:PLACE  dclick:PLACE                 a click, a double click
 //   rclick:PLACE                              a right click (the core's context menu)
@@ -74,6 +78,24 @@ public static class Script
         if (spec.Contains(','))
             return new Vector2(F(spec.Split(',')[0]), F(spec.Split(',')[1])) + extra;
         var parts = spec.Split('.');
+        if (parts.Length == 2 && parts[1] == "share")
+        {
+            // a Share Result's Share Result… line (FR9)
+            var fr = c.FooterRect(Id(parts[0]), "share") ?? throw new InvalidOperationException($"no share line {spec}");
+            return c.View.ToView(new Vector2((float)(fr.X0 + fr.Width / 2), (float)(fr.Y0 + fr.Height / 2))) + extra;
+        }
+        if (parts.Length == 3 && parts[1] == "wire")
+        {
+            // the middle of the wire into input NODE.PORT: its middle cubic's ends, halfway (on a wire routed
+            // right to left, the run between the faces, a leg the core lets a drag take, B155)
+            var into = Id(parts[0]);
+            var wire = w.Model.Wires.Items.FirstOrDefault(x => x.To.Node == into && x.To.Port == parts[2]) ?? throw new InvalidOperationException($"no wire {spec}");
+            var cubics = (wire.Path.Count - 1) / 3;
+            if (cubics < 1) throw new InvalidOperationException($"no path {spec}");
+            var a = wire.Path[3 * (cubics / 2)];
+            var b = wire.Path[3 * (cubics / 2) + 3];
+            return c.View.ToView(new Vector2((float)(a.X + b.X) / 2, (float)(a.Y + b.Y) / 2)) + extra;
+        }
         if (parts.Length == 3)
         {
             var node = Id(parts[0]);
@@ -133,6 +155,21 @@ public static class Script
             case "close":
                 _ = w.CloseAsPersonAsync();
                 break;
+            case "front":
+                w.Activate();
+                CoreHost.Status.Set("front", Interop.Foreground(w.Hwnd));
+                break;
+            case "saveas":
+                await w.Model.RunAsync("graph.saveAs", Jsonv.Object(("path", Jsonv.Of(arg))));
+                break;
+            case "share":
+                // File › Share… as a person chooses it (an ask by a script is the script's, 11.1)
+                _ = w.Dispatch(new MenuItem { Id = "graph.share", Command = "graph.share", Label = "Share…", Enabled = true }, true);
+                break;
+            case "share-close":
+                // the share panel dismissed as a person dismisses it (Esc), which cancels the ask (B184)
+                Interop.PressEscape();
+                break;
             case "about":
                 _ = w.Dispatch(new MenuItem { Id = "app.about", Command = "app.about", Label = "About", Enabled = true }, true);
                 break;
@@ -147,11 +184,11 @@ public static class Script
                 var eq = arg.IndexOf('=');
                 var np = arg[..eq];
                 var pdot = np.LastIndexOf('.');
-                await w.Model.RunAsync("node.set", Jsonv.Object(("node", Jsonv.Of(np[..pdot])), ("port", Jsonv.Of(np[(pdot + 1)..])), ("value", Jsonv.Of(arg[(eq + 1)..]))));
+                await w.Model.RunAsync("node.set", Jsonv.Object(("node", Jsonv.Of(Id(np[..pdot]))), ("port", Jsonv.Of(np[(pdot + 1)..])), ("value", Jsonv.Of(arg[(eq + 1)..]))));
                 break;
             case "watch":
                 var dot = arg.LastIndexOf('.');
-                await w.Model.RunAsync("run.watch", Jsonv.Object(("node", Jsonv.Of(arg[..dot])), ("port", Jsonv.Of(arg[(dot + 1)..]))));
+                await w.Model.RunAsync("run.watch", Jsonv.Object(("node", Jsonv.Of(Id(arg[..dot]))), ("port", Jsonv.Of(arg[(dot + 1)..]))));
                 break;
             case "zoom":
                 var parts = arg.Split('@');

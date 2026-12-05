@@ -432,8 +432,9 @@ public sealed class CanvasView : Grid
             case DragWord.Group:
                 ghostFrom = Canvas.GroupRect(r.Hit?.Group);
                 break;
-            case DragWord.Bend:
-                if (r.Hit is { } h) { ghostFrom = new MRect(h.At.X - 6, h.At.Y - 6, h.At.X + 6, h.At.Y + 6); ghostRound = true; }
+            case DragWord.Bend or DragWord.Route:
+                // a bend point, or a right-angled route's corner or leg (B155): the wire is drawn as the core
+                // says it would be at each move (B158, OnDragMoved); the core makes the route at the end
                 break;
             case DragWord.Scrub:
                 if (r.Drag.Row is { } row && row.Get("face").Str() is { } face && row.Get("index") is { ValueKind: System.Text.Json.JsonValueKind.Number } k)
@@ -538,7 +539,10 @@ public sealed class CanvasView : Grid
                 Canvas.ShowDragTarget(f.Target);
                 TargetFits = f.Target?.Fits;
                 break;
-            case DragWord.Frame or DragWord.Group or DragWord.Bend:
+            case DragWord.Bend or DragWord.Route:
+                Canvas.ShowBentWire(f.Bent);
+                break;
+            case DragWord.Frame or DragWord.Group:
                 if (ghostFrom is { } g) Canvas.ShowGhost(new MRect(g.X0 + f.Dx, g.Y0 + f.Dy, g.X1 + f.Dx, g.Y1 + f.Dy), ghostRound);
                 break;
             case DragWord.Resize:
@@ -557,6 +561,8 @@ public sealed class CanvasView : Grid
     {
         var kept = DragDriver.Ran(r, "edit.move");
         Canvas.EndMove(kept);
+        // a bent wire keeps its new path until the scene brings it (no jump back)
+        Canvas.ShowBentWire(null, kept: DragDriver.Ran(r, "wire.route"));
         Canvas.ClearDrag(keepWire: Drag.HoldingWire);
         TargetFits = null;
         ShowScrub(null);

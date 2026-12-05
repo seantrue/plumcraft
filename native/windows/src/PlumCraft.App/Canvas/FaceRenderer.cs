@@ -286,6 +286,8 @@ public static class FaceRenderer
             {
                 case FooterWord.Error: ink = C.Of(item.Paint); break;
                 case FooterWord.Excerpt: ink = item.Faded == true ? C.TextFaint : C.Text; break;
+                // a Share Result's button (FR9): a link while it can share, dim with its reason (its hover) when not
+                case FooterWord.Share: ink = item.Faded == true ? C.TextFaint : C.Accent; break;
                 case FooterWord.Convert:
                     var ls = item.Lines ?? [];
                     for (int i = 0; i < ls.Count; i++)

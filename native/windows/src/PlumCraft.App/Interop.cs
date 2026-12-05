@@ -49,6 +49,29 @@ public struct DevMode
 
 public static unsafe class Interop
 {
+    [DllImport("user32.dll")]
+    static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+    [DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    /// <summary>Bring a window to the front (a script's `front`). Windows lets only the process with the last
+    /// input take the foreground, so an Alt press and release goes first (input of this process's own).</summary>
+    public static bool Foreground(IntPtr hwnd)
+    {
+        keybd_event(0x12, 0, 0, UIntPtr.Zero);
+        keybd_event(0x12, 0, 2, UIntPtr.Zero);
+        return SetForegroundWindow(hwnd);
+    }
+
+    /// <summary>Esc pressed and released, to whatever has the keyboard (a script's `share-close`: the system's
+    /// share panel, another process's window, takes keys only as a person's).</summary>
+    public static void PressEscape()
+    {
+        keybd_event(0x1B, 0, 0, UIntPtr.Zero);
+        keybd_event(0x1B, 0, 2, UIntPtr.Zero);
+    }
+
     [DllImport("dwmapi.dll")]
     static extern int DwmGetCompositionTimingInfo(IntPtr hwnd, ref DwmTimingInfo info);
 

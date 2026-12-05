@@ -11,8 +11,12 @@ using PlumCraft.Models;
 namespace PlumCraft.Kit;
 
 /// <summary>What a drag shows now, in graph units: its offset (a move, a frame, a group, a bend point, a
-/// size), the marquee's rect, a new wire's target pin (it fits, through a Convert, or not), a scrub's value.</summary>
-public readonly record struct DragFrame(DragWord Kind, double Dx, double Dy, Point Pointer, Rect? Marquee, PlumHit? Target, double? Scrub);
+/// size), the marquee's rect, a new wire's target pin (it fits, through a Convert, or not), a scrub's value,
+/// and a wire bent by a bend point's or a route's drag as the core says it would be (B155, B158).</summary>
+public readonly record struct DragFrame(DragWord Kind, double Dx, double Dy, Point Pointer, Rect? Marquee, PlumHit? Target, double? Scrub, BentWire? Bent = null);
+
+/// <summary>A wire being bent (plum_drag_wire): its nid, its path as it would be, its bend points (graph units).</summary>
+public sealed record BentWire(ulong Nid, List<Point> Path, List<Point> Via);
 
 /// <summary>A drag on the canvas: the host recognises the press and its movement (a mouse, a pen, one
 /// finger on a face) and feeds this driver graph points; `ui.gesture` drag begin decides what the drag is,
@@ -108,7 +112,8 @@ public sealed class DragDriver(CanvasLink link)
             }
             else lastTarget = null;
         }
-        var f = new DragFrame(k, d.Dx, d.Dy, at, marquee, target, d.ScrubValue);
+        var bent = k is DragWord.Bend or DragWord.Route ? Link.DragWire(at, s) : null;
+        var f = new DragFrame(k, d.Dx, d.Dy, at, marquee, target, d.ScrubValue, bent);
         Last = f;
         Moved?.Invoke(f);
         return f;
