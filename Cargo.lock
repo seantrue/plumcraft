@@ -2919,6 +2919,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "plumcraft-app-sample"
+version = "0.8.1"
+dependencies = [
+ "plumcraft-build-stamp",
+ "plumcraft-engine",
+ "plumcraft-ffi",
+ "plumcraft-ports",
+ "serde_json",
+]
+
+[[package]]
 name = "plumcraft-array"
 version = "0.8.1"
 dependencies = [

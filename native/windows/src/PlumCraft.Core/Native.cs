@@ -131,6 +131,11 @@ public static unsafe partial class Native
     [LibraryImport(Lib, EntryPoint = "plum_wire_paths")]
     public static partial nuint plum_wire_paths(ulong core, ulong doc, ulong* faces, nuint n, float dx, float dy, float* outp, nuint cap);
 
+    /// <summary>B155, B158: the wire a bend point's or a route's drag is bending, as plum_wire_paths' records
+    /// (its path as it would be, then its bend points).</summary>
+    [LibraryImport(Lib, EntryPoint = "plum_drag_wire")]
+    public static partial nuint plum_drag_wire(ulong core, ulong doc, float x, float y, float slop, float* outp, nuint cap);
+
     [LibraryImport(Lib, EntryPoint = "plum_geometry_set")]
     public static partial int plum_geometry_set(ulong core, ulong doc, PlumFace* faces, nuint n);
 

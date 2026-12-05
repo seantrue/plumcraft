@@ -180,6 +180,22 @@ public sealed class CanvasLink
         return PlumCore.DecodePaths(pathBuffer, n);
     }
 
+    /// <summary>The wire a bend point's or route's drag is bending, with the pointer at `at` (B158): its path as
+    /// it would be and its bend points, from the core; null for any other drag.</summary>
+    public BentWire? DragWire(Point at, double slop)
+    {
+        var n = Core.DragWire(HotDoc, (float)at.X, (float)at.Y, (float)slop, ref pathBuffer);
+        var recs = PlumCore.DecodePaths(pathBuffer, n);
+        if (recs.Count != 2) return null;
+        static List<Point> Pts(float[] f)
+        {
+            var o = new List<Point>(f.Length / 2);
+            for (int k = 0; k + 1 < f.Length; k += 2) o.Add(new Point(f[k], f[k + 1]));
+            return o;
+        }
+        return new BentWire(recs[0].nid, Pts(recs[0].pts), Pts(recs[1].pts));
+    }
+
     // ---------- keys ----------
 
     /// <summary>An arrow key nudges the selection (selection.nudge), naming the key press so its repeats

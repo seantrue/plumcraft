@@ -162,6 +162,7 @@ public sealed partial class CompositionCanvas
     /// drawn wider; nothing for anything else.</summary>
     public void Hover(PlumHit? h)
     {
+        NoteRingHover(h);
         if (!WireLayers)
         {
             var want = h is { Kind: 3 } hw0 ? hw0.Wire : h is { Kind: 4 } hn && hn.Wire == hoverWire ? hoverWire : null;

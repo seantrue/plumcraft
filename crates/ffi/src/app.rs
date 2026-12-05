@@ -3,8 +3,9 @@
 //! application with an engine of its own builds a static library of its own around this crate,
 //! which links both, calls [`register`] from an entry of its own, and has its shell call that
 //! entry before the first `plum_open`. Its shell is PlumCraft's, built around that library
-//! instead of this one (the Apple kit's `PLUMCRAFT_FFI_XCFRAMEWORK`; the shell's `AppLibrary`
-//! hook calls the entry).
+//! instead of this one (the Apple kit's `PLUMCRAFT_FFI_XCFRAMEWORK`, whose `AppLibrary` hook
+//! calls the entry; the Windows kit's `PlumFfiDir`, which calls the entry [`plum_app_entry!`]
+//! makes, by its name [`ENTRY`]).
 //!
 //! What is registered is what the egui editor's `AppConfig` takes for the same things: the
 //! engines as [`PackEngine`]s (`plumcraft_editor_core::engines::set_packs`), the files they open
@@ -103,6 +104,49 @@ pub fn set_build(stamp: plumcraft_build_stamp::Stamp) {
 /// The application's build stamp, if it set one.
 pub fn build() -> Option<plumcraft_build_stamp::Stamp> {
     BUILD.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+}
+
+/// The name of the entry [`plum_app_entry!`] makes, which the Windows kit looks for in the library
+/// it loads (`PlumCraft.Core.AppLibrary`) and calls before it opens a core. PlumCraft's own
+/// library has none, so nothing is registered.
+pub const ENTRY: &str = "plum_app_register";
+
+/// Run an application's registration as its entry does: `f` registers (and may set the build
+/// stamp); a panic is caught. Nothing (an empty buffer) when it registered, else why not, as
+/// UTF-8 text, freed with `plum_free`.
+pub fn entry(f: impl FnOnce() -> Result<(), String>) -> crate::PlumBuf {
+    let why = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(Ok(())) => return crate::PlumBuf::from_vec(Vec::new()),
+        Ok(Err(e)) if e.is_empty() => "the application's registration failed".to_owned(),
+        Ok(Err(e)) => e,
+        Err(_) => "the application's registration panicked".to_owned(),
+    };
+    crate::PlumBuf::from_vec(why.into_bytes())
+}
+
+/// The application's entry, for a shell that finds it by name (the Windows kit: [`ENTRY`]).
+/// In the application's own library, around this crate:
+///
+/// ```ignore
+/// plumcraft_ffi::plum_app_entry!(|| {
+///     plumcraft_ffi::app::set_build(plumcraft_build_stamp::stamp!());
+///     plumcraft_ffi::app::register(App { packs: vec![...], openers: vec![...] })
+/// });
+/// ```
+///
+/// It exports `plum_app_register(void) -> PlumBuf`: an empty buffer when the application
+/// registered, else why not (UTF-8, freed with `plum_free`). Only an application's library has
+/// it: this crate never invokes the macro, so its own C ABI is unchanged.
+#[macro_export]
+macro_rules! plum_app_entry {
+    ($f:expr) => {
+        /// The application's registration (`plumcraft_ffi::app::ENTRY`), called by its shell
+        /// before the first `plum_open`.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn plum_app_register() -> $crate::PlumBuf {
+            $crate::app::entry($f)
+        }
+    };
 }
 
 /// The ids of the engines the application registered, in order (none before [`register`]).

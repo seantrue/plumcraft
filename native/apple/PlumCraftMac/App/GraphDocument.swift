@@ -87,12 +87,13 @@ final class GraphDocument: NSDocument {
         }
     }
 
-    /// The document type of a graph's file at `url` (the Info.plist's, FR2): `.json` is the
-    /// alternate `public.json`; anything else is a graph of Plummer's own type.
+    /// A bundle's document type (the Info.plist's "Plummer Bundle"): a `.zip` the core unpacks.
     nonisolated static func isBundle(type typeName: String) -> Bool {
         typeName == "public.zip-archive" || typeName == "com.pkware.zip-archive"
     }
 
+    /// The document type of a graph's file at `url` (the Info.plist's, FR2): `.json` is the
+    /// alternate `public.json`; anything else is a graph of Plummer's own type.
     static func type(of url: URL) -> String {
         url.pathExtension.lowercased() == "json" ? "public.json" : GraphFiles.typeIdentifier
     }

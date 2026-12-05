@@ -20,6 +20,34 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-04 — Windows to parity with the Mac, second round; an application on the Windows shell (Claude Opus 5.5)
+
+**What the maintainer asked for:** the rest of note 24 section 27 on Windows, after the first round merged ("Go", twice); "plummer cant open zip" on the Mac; then, after reconnecting the Windows VM's desktop, "Go for G16" (decision 8A: an application built on the Windows shell).
+
+**What the AI did** (measured by `git diff --numstat`, lockfile, acknowledgements and licence copies aside: ~1,055 added, ~75 removed):
+
+- **Windows canvas (~200):** B155's route drag and B158's bend dots through `plum_drag_wire` (`CompositionCanvas.Bends.cs`, `Editing.cs`, `CanvasLink.cs`).
+- **Windows pop-outs (~440, 68 of them tests):** `PlumCraft.Kit/PictureZoom.cs`, the Swift kit's rule in C# (5 tests); the picture viewer's zoom kept by the pop-out through a list's items (B159); `ArrayPicturesViewer` rewritten so an array's channel pictures share one zoom, with Fit, 1:1, Ctrl+wheel, drag, pinch and a tap's probe (note 26 slice 2).
+- **Windows share (~70):** the system share panel for the core's share asks (decision 3A) and the Share Result line (FR9).
+- **An application on the Windows shell (~200, 32 of them tests):** `plumcraft_ffi::plum_app_entry!` and `app::entry` (the application's entry, `plum_app_register`, defined only in the application's crate, so PlumCraft's C ABI is unchanged); `PlumCraft.Core.AppLibrary`, which finds it by name and calls it before `plum_open`; `PlumFfiFile` in the app's project; `Bundled` beside the app as `dirs.bundled`; the sample application `crates/app-sample` with a test of the entry.
+- **The Mac (~13):** a `.zip` document type, the cause of "plummer cant open zip".
+- **The test scripts** (scripted steps added to `Script.cs`: `front`, `saveas:`, `share`, wire and share targets) and the VM checks in `claude-debug/win-parity/` (the scripts uncommitted; the round's notes, `round2-2026-12-04.md`, committed).
+
+**Checked:** on the Windows VM, a script per gap with window captures (listed in the round's notes); kit tests 87 of 87; the entry's Rust test; the workspace 1875 of 1879 on the Mac, the four failures this machine's (two installed craft apps changed, a registered engine whose Python was removed, the known `hidden_params_match_the_baseline`). Not checked: a target picked in the share panel, the tiles' gestures by hand, a refusing entry on Windows, the Mac's `.zip` in the launched app.
+
+**Defects in AI-written code, caught along the way:**
+
+- Bend dots: one shape visual sized from (0,0) clipped every dot at a negative coordinate; the status said 4 dots while 2 were drawn. Caught by zooming a screenshot.
+- Pop-out zoom: `MinZoomFactor` under 0.1 threw (no picture at all); `ChangeView` before layout was clamped to the old size; `DirectManipulationCompleted` took the viewer's own zoom for a person's; the kept zoom lived in a viewer that is made again, so a zoom ask was applied twice (centre 1 on a narrower item). All caught by the VM checks' status facts.
+- Share: an earlier ask's `finally` cleared the status of a later one. Caught by the check.
+- Shared zoom: the status's picture count lagged the loads. Caught by the check.
+- The sample crate broke the licence-list tests (`Cargo.lock` hash, workspace crates in `about.toml`). Caught by the workspace tests; fixed with its licence files, an `about.toml` entry and the regenerated list.
+- Wrong target: the AI's own gap list said G5 and G7 were still open; both had been done in the first round.
+
+**Ruled out:** a white capture of the shared zoom pop-out was the VM's Remote Desktop session being disconnected (it draws nothing), not the viewer; the maintainer reconnected it.
+
+**Division of labour:** the maintainer decided the round and what goes in it, found the `.zip` failure and reconnected the VM; the AI wrote the code, the checks and the records.
+
 ### 2026-12-04 — Windows and Linux towards parity with the Mac, first round (Claude Opus 5.5)
 
 **What the maintainer asked for:** "Update the windows native app and the linux egui port to parity with the Mac OS app"; ten decisions from a checklist page, "1A; 2A; 3A; 4A; 5A; 6A; 7A; 8A; 9A; 10B" (note 24 section 27); then, mid-round, "finish the egui locallty, then finish on yellowfin", and on installing the Linux package over the old one there, "Install it. You have sido." The maintainer also found and filed B197 ("bug:") from an OpenCV engine error in the Windows app.

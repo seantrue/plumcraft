@@ -190,11 +190,16 @@ public static class CoreHost
         // which build this is (B151): the core's About line shows it
         if (BuildStamp() is { } built) json["app"]!["built"] = built;
         json["engines"]!["auto"] = true;
+        // an application's own graphs, shipped beside it (its samples, its styles: 4.5, B185): a folder named
+        // Bundled beside the app, read-only, whose graphs open with no review
+        var bundled = Path.Combine(AppContext.BaseDirectory, "Bundled");
+        if (Directory.Exists(bundled)) json["dirs"]!["bundled"] = bundled;
         // a window per document: New, Open and Quit are the core's, and it says which documents to show
-        // and no share sheet yet: the core disables Share with its reason (platform.share, 4.2)
+        // and Windows' own share panel (decision 3A; platform.share, 4.2): File › Share…, a pop-out's Share…, a
+        // Share Result's line
         if (json["platform"] is not System.Text.Json.Nodes.JsonObject plat) json["platform"] = plat = new System.Text.Json.Nodes.JsonObject();
         plat["document_windows"] = true;
-        plat["share"] = false;
+        plat["share"] = true;
         var display = json["display"]!.AsObject();
         var look = Appearance.Now(dark);
         display["contrast"] = look.Contrast;
@@ -204,6 +209,8 @@ public static class CoreHost
         Mark("config");
         var core = new PlumCore(json);
         Mark("core");
+        // whether the library is an application's, its engines registered before the core opened (4.5)
+        Status.Set("appLibrary", AppLibrary.Present);
         Core = core;
         // the core's own first document closes: each window opens its own (document.open)
         try

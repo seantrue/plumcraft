@@ -66,7 +66,7 @@ public sealed class Asks(DocWindow window, DocumentModel model)
                 AskWord.ClipboardSet => ClipboardSet(a.Params),
                 AskWord.ClipboardGet => await ClipboardGet(),
                 AskWord.OpenExternal => await OpenExternal(a.Params),
-                AskWord.Share => Jsonv.Object(("error", Jsonv.Of($"Sharing isn't available yet in {CoreHost.AppName} for Windows."))),
+                AskWord.Share => await Share(a),
                 AskWord.Screenshot => await Screenshot(a.Params),
                 _ => (JsonElement?)null,
             };
@@ -333,6 +333,57 @@ public sealed class Asks(DocWindow window, DocumentModel model)
         var c = Clipboard.GetContent();
         if (!c.Contains(StandardDataFormats.Text)) return null;
         return Jsonv.Object(("text", Jsonv.Of(await c.GetTextAsync())));
+    }
+
+    /// <summary>The share panel on screen: its ask and file, for the status file (scripts check it).</summary>
+    public (ulong ask, string file, bool popout)? Sharing { get; private set; }
+
+    /// <summary>The share ask (decision 3A, B186, FR9): Windows' own share panel for the file, or every file of a
+    /// Share Result's list (`files`), from the window it was asked in (a pop-out's for `value.share`, else this
+    /// document's). Windows places the panel itself: unlike the Mac's picker it can't be anchored to the button.
+    /// A target picked answers with its name; the panel dismissed cancels the ask (B184).</summary>
+    async Task<JsonElement?> Share(Ask a)
+    {
+        var p = a.Params;
+        var paths = new List<string>();
+        if (p.Get("files") is { ValueKind: JsonValueKind.Array } fs)
+            foreach (var f in fs.EnumerateArray()) if (((JsonElement?)f).Str() is { Length: > 0 } x) paths.Add(x);
+        if (paths.Count == 0 && p.Get("file").Str() is { Length: > 0 } one) paths.Add(one);
+        CoreHost.Log($"share ask {a.Id}: {paths.Count} file(s), {paths.FirstOrDefault() ?? "none"}");
+        if (paths.Count == 0) return Jsonv.Object(("error", Jsonv.Of("nothing to share")));
+        var items = new List<IStorageItem>();
+        foreach (var path in paths) items.Add(await StorageFile.GetFileFromPathAsync(path));
+        var fromPopout = p.Get("popout").U64() is { } id && window.PopoutWindow(id) is not null;
+        var hwnd = p.Get("popout").U64() is { } pid && window.PopoutWindow(pid) is { } pw ? WinRT.Interop.WindowNative.GetWindowHandle(pw) : window.Hwnd;
+        var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dtm = DataTransferManagerInterop.GetForWindow(hwnd);
+        void Requested(DataTransferManager m, DataRequestedEventArgs e)
+        {
+            m.DataRequested -= Requested;
+            var d = e.Request.Data;
+            d.Properties.Title = p.Get("title").Str() ?? Path.GetFileName(paths[0]);
+            d.SetStorageItems(items, true);
+            d.ShareCompleted += (_, c) => done.TrySetResult(c.ShareTarget?.ShareProvider?.Title ?? c.ShareTarget?.AppUserModelId ?? "an app");
+            // the panel dismissed (B184): told only from Windows 10 2004; before it a dismissed panel leaves the ask
+            // open until the core ends it
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041)) d.ShareCanceled += (_, _) => done.TrySetResult(null);
+        }
+        dtm.DataRequested += Requested;
+        Sharing = (a.Id, Path.GetFileName(paths[0]), fromPopout);
+        window.NoteStatus();
+        try
+        {
+            DataTransferManagerInterop.ShowShareUIForWindow(hwnd);
+            var chosen = await done.Task;
+            CoreHost.Log($"share ask {a.Id}: {(chosen is null ? "dismissed" : $"shared with {chosen}")}");
+            return chosen is null ? null : Jsonv.Object(("notice", Jsonv.Of($"Shared with {chosen}")));
+        }
+        finally
+        {
+            dtm.DataRequested -= Requested;
+            // a later share replaces the panel (and dismisses this one): its own stays said
+            if (Sharing?.ask == a.Id) Sharing = null;
+        }
     }
 
     static async Task<JsonElement?> OpenExternal(JsonElement p)
