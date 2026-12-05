@@ -4,6 +4,17 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
+### B198. Windows: Share does nothing
+
+- Reported: 2026-12-04
+- Report: "Share functionality does nothing on windows: file/share, share result, share button on popup do nothing"
+- Context: the Windows app on the test VM, the build of PR #268 (G12), a Plummer opened for the maintainer's checks. Its log shows every press reached `Asks.Share` (asks 3 to 12) and called `ShowShareUIForWindow`; Windows never asked for the data (`DataRequested`), raised no error, and none of the asks ended.
+- Reproduced by a script (`claude-debug/win-parity/share-popout-check.ps1`: a pop-out's Share…, then File › Share…), with the app's windows behind another and also with the pop-out brought to the front: no data asked for, no panel. The share panel does nothing, silently, for a window that isn't in front; that alone doesn't explain the maintainer's presses, made by clicking in the window.
+- Not reproduced on 2026-12-05: a fresh Plummer, the maintainer's File › Share… and a pop-out's Share…, each in front, data asked for within a second, the panel closed by its X ("dismissed": the ask cancelled, B184). Explorer's Share worked in the same session.
+- Cause: not established. Likely Windows' share state for the app left wedged by a share panel the scripted G12 check left open (a script could not close it) or by the first unanswered share; it did not survive to the next day. The old Plummer also had files of its folder deleted by the harness's `git clean` (a defect of the harness, since fixed), which may have played a part.
+- Done (branch `fix/windows-share`): `Share` logs each step (the window, the foreground before and after, data requested, shown, the outcome) and asks Windows to bring the window it shares from to the front first (no input of its own). A scripted check must not leave a share panel open.
+- Issue: none
+
 ### B197. An engine too old to state its hash algorithm is refused with advice about the hash setting, not "update the engine"
 
 - Reported: 2026-12-04

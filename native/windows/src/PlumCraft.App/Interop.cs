@@ -55,6 +55,16 @@ public static unsafe class Interop
     [DllImport("user32.dll")]
     static extern bool SetForegroundWindow(IntPtr hwnd);
 
+    [DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
+
+    /// <summary>Ask Windows to put `hwnd` in front, with no input of its own (granted when this process has the
+    /// last input, as after a person's click in it).</summary>
+    public static bool TryForeground(IntPtr hwnd) => SetForegroundWindow(hwnd);
+
+    /// <summary>The window in the foreground now (any process's).</summary>
+    public static IntPtr ForegroundWindow() => GetForegroundWindow();
+
     /// <summary>Bring a window to the front (a script's `front`). Windows lets only the process with the last
     /// input take the foreground, so an Alt press and release goes first (input of this process's own).</summary>
     public static bool Foreground(IntPtr hwnd)
