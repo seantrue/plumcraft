@@ -20,6 +20,13 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-06 — Status corrected, stale issues closed, four bugs deferred, B187 explained (Claude Opus 5.5)
+
+**What the maintainer asked for:** "close stale issues, correct status", then "Defer B85,92,55,170. Explain B187." **What the AI did:** closed issues #89, #102, #103 (B27 to B29), #236 (B180) and #239 (FR9), each with a comment naming its fix; in `docs/STATUS.md`, 52 lines that called merged work "uncommitted", "not pushed" or "not published" now name the PR that merged it, each branch matched against GitHub's merged PRs (0.8.1's line checked against crates.io and PyPI); marked B85, B92, B55 and B170 deferred; and wrote B187's cause from commonkit 0.3.0's source (one hash algorithm per process, from the tree at `COMMONKIT_STORE_ROOT`, which the maintainer's shell sets to the real store; read, never written). Docs only.
+
+**Defect in AI-written work:** an earlier survey listed B124 among the "real defects" though its entry already had the cause found and fixed at source; reading the entries afterwards corrected it.
+
+
 ### 2026-12-06 — B198 closed, not reproduced (Claude Opus 5.5)
 
 **What the maintainer asked for:** "Close b198". **What the AI did:** moved B198 to "Closed, not reproduced" in `docs/BUGS.md` (the section for bugs that stopped without a found cause, rather than "Fixed"), recording that the logging and the foreground request merged in PR #270 and that a target picked in the share panel was never checked; STATUS's share line says so. Docs only, ~3 LOC changed.
