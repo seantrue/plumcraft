@@ -107,8 +107,14 @@ fn hello_refuses_any_other_algorithm_list() {
     let other = if Algo::current() == Algo::Md5 { "b3" } else { "md5" };
     let refused = |algos: &[&str]| DataInfo { algos: algos.iter().map(|a| (*a).to_owned()).collect(), ..Default::default() }.refusal();
     assert_eq!(refused(&[ours]), None);
-    for bad in [&["b3", "md5"][..], &["md5", "b3"], &[other], &[]] {
-        let why = refused(bad).unwrap_or_else(|| panic!("{bad:?} accepted"));
-        assert!(why.contains(&format!("editor {ours}")) && why.contains("COMMONKIT_HASH"), "{why}");
+    // set differently: the setting is the cure
+    let why = refused(&[other]).expect("another algorithm accepted");
+    assert!(why.contains(&format!("editor {ours}")) && why.contains("COMMONKIT_HASH"), "{why}");
+    // B197: an engine from before 0.7.0 (none listed, or both) is told to update, not to change
+    // a setting that can't help it
+    for old in [&["b3", "md5"][..], &["md5", "b3"], &[]] {
+        let why = refused(old).unwrap_or_else(|| panic!("{old:?} accepted"));
+        assert!(why.contains("Update the engine") && why.contains(ours), "{why}");
+        assert!(!why.contains("COMMONKIT_HASH"), "{why}");
     }
 }

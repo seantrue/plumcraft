@@ -421,16 +421,23 @@ impl Drop for ProcessHost {
 fn supervise(inner: &Arc<Inner>, listener: &Listener, socket: &Endpoint) {
     let mut crashes: VecDeque<Instant> = VecDeque::new();
     while !inner.stop.load(Ordering::SeqCst) {
-        let (why, exited) = match connect_once(inner, listener, socket) {
+        let (why, ended) = match connect_once(inner, listener, socket) {
             Ok(ended) => ended,
-            Err(e) => (format!("could not start the engine: {e}"), true),
+            Err(e) => (format!("could not start the engine: {e}"), Ended::Exited),
         };
         if inner.stop.load(Ordering::SeqCst) {
             break;
         }
+        if ended == Ended::Refused {
+            // B197: refused on its hello (another hash algorithm, or none stated); the next
+            // start says the same, so it is not a crash to retry.
+            inner.give_up(&why);
+            inner.fail_everything(&why);
+            break;
+        }
         // B72: an engine that exited (or couldn't be started) before it ever connected will do
         // the same again. Say so now, with its own last words, rather than restart it.
-        if exited && !inner.connected_once.load(Ordering::SeqCst) {
+        if ended == Ended::Exited && !inner.connected_once.load(Ordering::SeqCst) {
             let why = match known_cause(&inner.stderr_tail()) {
                 Some(cause) => format!("{why}: {cause}"),
                 None => why,
@@ -474,7 +481,16 @@ fn known_cause(stderr: &str) -> Option<&'static str> {
 
 /// Spawn, accept, read until the connection ends. Returns why it ended, and whether the engine
 /// ended it by exiting before it was connected (not killed here for being too slow).
-fn connect_once(inner: &Arc<Inner>, listener: &Listener, socket: &Endpoint) -> std::io::Result<(String, bool)> {
+/// How a connection ended: the process exited, the connection dropped (or never came) with it
+/// still running, or its hello was refused, which another start can't change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ended {
+    Exited,
+    Dropped,
+    Refused,
+}
+
+fn connect_once(inner: &Arc<Inner>, listener: &Listener, socket: &Endpoint) -> std::io::Result<(String, Ended)> {
     let m = &inner.manifest;
     let (program, args) = m.command.split_first().ok_or_else(|| std::io::Error::other("the manifest has no command"))?;
     let mut cmd = Command::new(program);
@@ -511,11 +527,11 @@ fn connect_once(inner: &Arc<Inner>, listener: &Listener, socket: &Endpoint) -> s
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 if let Some(status) = exited() {
                     last_words();
-                    return Ok((format!("the engine exited before connecting ({})", describe(status)), true));
+                    return Ok((format!("the engine exited before connecting ({})", describe(status)), Ended::Exited));
                 }
                 if Instant::now() > deadline || inner.stop.load(Ordering::SeqCst) {
                     kill(inner);
-                    return Ok(("the engine didn't connect within 10 s".into(), false));
+                    return Ok(("the engine didn't connect within 10 s".into(), Ended::Dropped));
                 }
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -547,7 +563,7 @@ fn connect_once(inner: &Arc<Inner>, listener: &Listener, socket: &Endpoint) -> s
             if let Some(why) = data.refusal() {
                 kill(inner);
                 let _ = reader.join();
-                return Ok((why, false));
+                return Ok((why, Ended::Refused));
             }
             // The proof, both directions (spec 5.4), then tell the engine.
             let proof = h.get("proof").cloned().and_then(|p| serde_json::from_value::<Proof>(p).ok()).unwrap_or_default();
@@ -570,9 +586,9 @@ fn connect_once(inner: &Arc<Inner>, listener: &Listener, socket: &Endpoint) -> s
             let _ = reader.join();
             if let Some(status) = gone {
                 last_words();
-                return Ok((format!("the engine exited before it answered hello ({})", describe(status)), true));
+                return Ok((format!("the engine exited before it answered hello ({})", describe(status)), Ended::Exited));
             }
-            return Ok((format!("hello failed: {}", e.message), false));
+            return Ok((format!("hello failed: {}", e.message), Ended::Dropped));
         }
     }
     let _ = reader.join();
@@ -602,7 +618,7 @@ fn connect_once(inner: &Arc<Inner>, listener: &Listener, socket: &Endpoint) -> s
             Some(s) => format!("the engine stopped ({}); restarting", describe(s)),
             None => "the engine closed its connection; restarting".into(),
         },
-        false,
+        Ended::Dropped,
     ))
 }
 
