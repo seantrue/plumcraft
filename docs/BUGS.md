@@ -308,6 +308,7 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Proposed: no current-directory fallback where the current directory is `/` (keep the path as chosen), or the shell names a base folder (the app's Documents) in the core's config
 - Fixed: 2026-12-06, branch `fix/b137-root-base-folder`: a root folder (`/`, a drive's root) is never a base, whether it is the current directory (`paths::base_folder`) or passed in (`paths::relative_to`), so a chosen path keeps its leading `/`. Test `paths::tests::a_root_folder_is_no_base` (fails without the fix: the base was `/`). Not run on the iPad simulator; the cause is the core's, shared by every shell.
 - Issue: none
+
 ### B197. An engine too old to state its hash algorithm is refused with advice about the hash setting, not "update the engine"
 
 - Reported: 2026-12-04
