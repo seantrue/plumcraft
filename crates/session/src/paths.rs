@@ -100,10 +100,22 @@ pub fn anchor_workflow(workflow: &serde_json::Value, catalog: &SchemaReply, work
 }
 
 pub fn base_folder(workflow: Option<&Path>) -> Option<PathBuf> {
+    base_folder_in(workflow, std::env::current_dir().ok())
+}
+
+/// [`base_folder`] with the current directory given. A root folder (`/`, `C:\`) is no base
+/// (B137): an iOS app's current directory is `/`, so every absolute path chosen for an
+/// unsaved graph lay "inside" it and was stored without its leading `/`.
+fn base_folder_in(workflow: Option<&Path>, current: Option<PathBuf>) -> Option<PathBuf> {
     match workflow.and_then(Path::parent) {
         Some(dir) if !dir.as_os_str().is_empty() => Some(dir.to_path_buf()),
-        _ => std::env::current_dir().ok(),
+        _ => current.filter(|d| !is_root(d)),
     }
+}
+
+/// A folder with nothing above it: `/`, or a drive's root on Windows.
+fn is_root(dir: &Path) -> bool {
+    dir.parent().is_none()
 }
 
 /// A path a dialog returned, as the path input stores it: relative to `base` when it lies
@@ -124,6 +136,10 @@ pub fn chosen_path(chosen: &Path, base: Option<&Path>, save: bool) -> String {
 
 /// `path` relative to `base` when it lies inside it (for storing in a workflow), else as it is.
 pub fn relative_to(path: &Path, base: &Path) -> String {
+    // everything lies inside a root folder: relative to it is no way to store a path (B137)
+    if is_root(base) {
+        return stored(path);
+    }
     stored(path.strip_prefix(base).unwrap_or(path))
 }
 
@@ -202,6 +218,21 @@ mod tests {
         assert_eq!(chosen_path(Path::new("/work/flows/prints:a.wav"), Some(base), true), "prints/a.wav");
         assert_eq!(chosen_path(Path::new("/work/flows/a:b.txt"), Some(base), false), "a:b.txt");
         assert_eq!(relative_to(Path::new("/elsewhere/a.txt"), base), "/elsewhere/a.txt");
+    }
+
+    /// B137: on iOS the current directory is `/`; a path chosen for a graph the core holds no
+    /// file for kept its leading `/` only by luck of the base. A root is never a base.
+    #[test]
+    fn a_root_folder_is_no_base() {
+        let chosen = Path::new("/plumcraft-b137-nowhere/chosen.txt");
+        assert_eq!(base_folder_in(None, Some(PathBuf::from("/"))), None);
+        assert_eq!(base_folder_in(Some(Path::new("a.plum")), Some(PathBuf::from("/"))), None);
+        assert_eq!(chosen_path(chosen, base_folder_in(None, Some(PathBuf::from("/"))).as_deref(), false), "/plumcraft-b137-nowhere/chosen.txt");
+        // given as a base anyway, a root keeps the path whole
+        assert_eq!(chosen_path(chosen, Some(Path::new("/")), false), "/plumcraft-b137-nowhere/chosen.txt");
+        // an ordinary current directory still is one
+        assert_eq!(base_folder_in(None, Some(PathBuf::from("/work"))), Some(PathBuf::from("/work")));
+        assert_eq!(base_folder_in(Some(Path::new("/work/flows/a.plum")), Some(PathBuf::from("/"))), Some(PathBuf::from("/work/flows")));
     }
 
     #[test]
