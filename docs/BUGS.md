@@ -26,15 +26,6 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Fix: in the application's repository (its picture remade with `native/apple/Icons/full-bleed.swift`), committed on a branch there 2026-11-28, checked in the simulator, not yet on the device. Stays open until the maintainer has seen it on the iPad.
 - Issue: none
 
-### B178. CI: the gate job sometimes fails in its cache clean-up after every check has passed
-
-- Reported: 2026-11-25, seen by the controlling session three times in one day (the first run of #225, `main`'s merge commit of #225, the first run of #228); not reported by the maintainer.
-- Report: the `gate` job fails in "Post Run astral-sh/setup-uv@v6" with "Timeout (300s) when waiting for lock on" the setup-uv cache folder; every step before it, the tests among them, has passed. A re-run of the job passed each time it was tried.
-- Effect: `main` is protected on this job, so a merge waits for a re-run; `main`'s own run after a merge can show red with nothing wrong.
-- Cause (2026-12-06, from the log of `main`'s failed run of 2026-11-28): when the job ended a `uv` process and its `python` child were still running ("Terminate orphan process: pid (51389) (uv)", "(python)"): a Python engine a test started through uv outlived the tests and held uv's cache lock, which setup-uv's clean-up (`uv cache prune`) waited 300 s for. nextest reported no leak. Which test left it is not known.
-- Done (branch `fix/b178-ci-leftover-engines`): the gate job's last step, run whatever came before, lists any `uv` or `python` processes still running (pid, parent, age, command line) as a warning and ends them, so the clean-up finds the lock free and the next run that leaves one names it. Stays open until a run shows which test leaves the engine, and that test is fixed.
-- Issue: none
-
 ### B170. Mac: the offscreen picture of a window hosting an AppKit view draws the SwiftUI controls as a black band when the screen is locked
 
 - Reported: 2026-11-23, by an agent, as a related note under B148; split out 2026-11-25 when B148 was closed.
@@ -293,6 +284,18 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Issue: none
 
 ## Fixed
+
+### B178. CI: the gate job sometimes fails in its cache clean-up after every check has passed
+
+- Reported: 2026-11-25, seen by the controlling session three times in one day (the first run of #225, `main`'s merge commit of #225, the first run of #228); not reported by the maintainer.
+- Report: the `gate` job fails in "Post Run astral-sh/setup-uv@v6" with "Timeout (300s) when waiting for lock on" the setup-uv cache folder; every step before it, the tests among them, has passed. A re-run of the job passed each time it was tried.
+- Effect: `main` is protected on this job, so a merge waits for a re-run; `main`'s own run after a merge can show red with nothing wrong.
+- Cause (2026-12-06, from the log of `main`'s failed run of 2026-11-28): when the job ended a `uv` process and its `python` child were still running ("Terminate orphan process: pid (51389) (uv)", "(python)"): a Python engine a test started through uv outlived the tests and held uv's cache lock, which setup-uv's clean-up (`uv cache prune`) waited 300 s for. nextest reported no leak. Which test left it is not known.
+- Done (branch `fix/b178-ci-leftover-engines`): the gate job's last step, run whatever came before, lists any `uv` or `python` processes still running (pid, parent, age, command line) as a warning and ends them, so the clean-up finds the lock free and the next run that leaves one names it. Stays open until a run shows which test leaves the engine, and that test is fixed.
+- Found (2026-12-06): the CI step's first run named the engine: `uv run … python -m plumcraft_text --lifeline --listen 127.0.0.1:0 --port-file /tmp/plumcraft-http-42167-1/port`, a Python text engine the text crate's conformance tests start over HTTP, its parent gone (PPID 1). The maintainer's Mac had 12 more from earlier test runs, the oldest almost four days old.
+- Cause (2026-12-06, confirmed): the `--lifeline` thread, which exits the engine when its stdin closes, printed a farewell to stderr first. The UI holds both pipes, so when it goes they close together, and the farewell fails: `BrokenPipeError` in Python, a panic in Rust's `eprintln!` (Rust ignores SIGPIPE). Either ended the thread before its exit, and the engine served on with no UI. Seen on a leaked engine: nothing held its stdin's write end, only writers held its stderr, and no thread was reading stdin. Reproduced by closing both pipes of a started engine: it kept running. The lifeline itself works through `uv run` (stdin closed alone, both processes exited in 0.1 s). Which tests leave a host undropped, so that only the lifeline can end the engine, was not looked for: it doesn't matter once the lifeline holds.
+- Fixed: 2026-12-06, branch `fix/b178-lifeline`: in both SDKs the farewell may fail and the exit follows regardless (`crates/engine/src/http.rs`: `let _ = writeln!`; `python/src/plumcraft_engine/serve.py`: `try`/`finally: os._exit(0)`). Tests: `crates/text/tests/lifeline.rs` and `python/tests/test_lifeline.py`, each an engine whose stdin and stderr close together (failed without the fix: "the engine kept running after its UI went") and one whose stdin alone closes (it says why, then exits). The CI step that ends leftover engines stays, as a guard that names any other.
+- Issue: none
 
 ### B195. The mask editor waits for the whole run before it has a picture
 

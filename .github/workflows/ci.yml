@@ -111,8 +111,9 @@ jobs:
 
       # B178: a Python engine a test started through uv was still running when the job ended
       # ("Terminate orphan process: (uv)", "(python)"), holding uv's cache lock, so setup-uv's
-      # clean-up waited 300 s for it and failed the job after every check had passed. List
-      # what was left (the test that left it is not known yet) and end it before the clean-up.
+      # clean-up waited 300 s for it and failed the job after every check had passed. The cause,
+      # an engine's lifeline that died on its farewell to a closed stderr, is fixed; this stays
+      # as a guard: it names anything left and ends it before the clean-up.
       - name: end leftover engines
         if: ${{ always() }}
         run: |

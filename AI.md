@@ -20,6 +20,15 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-06 — B178: the leaked engines' cause found and fixed (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Fix the B178 leak and record it". **What the AI did:** from the CI step added the same day, which named the leftover process, traced it to the Python text engine the text crate's tests start over HTTP; found 12 more on the maintainer's Mac; showed the lifeline works through `uv run` with stdin alone closed; then, on a leaked engine, that nothing held its stdin's write end and no thread read it, and that its stderr pipe had no reader. The lifeline's farewell on that dead stderr raised (Python) or panicked (Rust) before the exit. Fixed in both SDKs (~10 LOC) with a test each (~120 LOC: `crates/text/tests/lifeline.rs`, `python/tests/test_lifeline.py`), each seen to fail on the old code ("the engine kept running after its UI went"). Tier 0: 1,845 Rust tests and 378 Python tests passed.
+
+**Defect in AI-written work, caught before commit:** the first Rust test shared one scratch folder and port file between two tests run in parallel, and one failed on the other's files; each has its own folder now.
+
+**Not done:** the 12 engines still running on the Mac were left alone; which tests leave a host undropped (so that only the lifeline ends the engine) was not looked for.
+
+
 ### 2026-12-06 — B195: a value editor's data as its node finishes, and fetched when missing (Claude Opus 5.5)
 
 **What the maintainer asked for:** the answer to B195's open question, "B195: both": send a node's editor data in a status event as the node finishes, and run the node on its own when its editor opens with none.

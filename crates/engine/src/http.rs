@@ -15,7 +15,7 @@
 //! Not yet: SSE (`GET /v1/events`), resumable uploads, `get_many`, derivatives, TLS (use an SSH
 //! tunnel or a TLS proxy).
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -55,7 +55,10 @@ pub fn lifeline(args: &[String]) {
         let mut sink = [0u8; 256];
         let mut stdin = std::io::stdin();
         while matches!(stdin.read(&mut sink), Ok(n) if n > 0) {}
-        eprintln!("plumcraft engine: the UI that started this engine has gone; exiting");
+        // B178: stderr is most often a pipe to the same UI, gone too, so the farewell can fail;
+        // `eprintln!` would panic on it and end this thread before the exit, leaving the engine
+        // running for good. The exit doesn't depend on the message.
+        let _ = writeln!(std::io::stderr(), "plumcraft engine: the UI that started this engine has gone; exiting");
         std::process::exit(0);
     });
 }
