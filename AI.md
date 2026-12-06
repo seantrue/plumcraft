@@ -20,6 +20,11 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-06 — B55's entry repaired (Claude Opus 5.5)
+
+**Defect in AI-written work, found by the AI while summarizing the deferred bugs for the maintainer:** the script that marked B85, B92, B55 and B170 deferred (#272) placed each new line before the entry's `- Issue:` line; B55 has none, so the search returned -1 and the line went in one character early, moving the full stop of the entry's last sentence to the end of the new line ("first.."). Repaired by hand (`docs/BUGS.md`, 2 lines); the other three entries have an Issue line and were checked unharmed.
+
+
 ### 2026-12-06 — B124 cleaned up (Claude Opus 5.5)
 
 **What the maintainer asked for:** "Clean up B124", then "Run the b124 clean up". **What the AI did:** looked at both targets first (the old trial app, `com.plumcraft.mac`, 39 MB; the stray `~/Library/Application Support/PlumCraft/prefs.json`, the 57-byte default unchanged since 2026-11-22), then unregistered the app from Launch Services, deleted it, and removed the stray folder; moved B124 to Fixed in `docs/BUGS.md`. The first attempt, before the second request, was refused by the session's permission check and the commands were handed to the maintainer instead. Docs only in the repository.
