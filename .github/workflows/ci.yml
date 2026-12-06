@@ -109,6 +109,22 @@ jobs:
         if: ${{ !cancelled() }}
         run: scripts/check-core-toolkit-free.sh
 
+      # B178: a Python engine a test started through uv was still running when the job ended
+      # ("Terminate orphan process: (uv)", "(python)"), holding uv's cache lock, so setup-uv's
+      # clean-up waited 300 s for it and failed the job after every check had passed. List
+      # what was left (the test that left it is not known yet) and end it before the clean-up.
+      - name: end leftover engines
+        if: ${{ always() }}
+        run: |
+          left=$(pgrep -x uv; pgrep -x python; pgrep -x python3) || true
+          if [ -n "$left" ]; then
+            echo "::warning::uv or Python processes still running after the tests (B178)"
+            ps -o pid,ppid,etime,args -p "$(echo $left | tr ' ' ',')" || true
+            kill $left 2>/dev/null || true
+            sleep 2
+            kill -9 $left 2>/dev/null || true
+          fi
+
   # The Python SDK's tests and lint: they don't use the Rust build, so they run beside it.
   python:
     name: python
