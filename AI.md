@@ -20,6 +20,11 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-06 — B198 closed, not reproduced (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Close b198". **What the AI did:** moved B198 to "Closed, not reproduced" in `docs/BUGS.md` (the section for bugs that stopped without a found cause, rather than "Fixed"), recording that the logging and the foreground request merged in PR #270 and that a target picked in the share panel was never checked; STATUS's share line says so. Docs only, ~3 LOC changed.
+
+
 ### 2026-12-05 — Windows share: B198 diagnosed, not explained (Claude Opus 5.5)
 
 **What the maintainer asked for:** they found that "Share functionality does nothing on windows: file/share, share result, share button on popup do nothing", then checked Explorer's Share ("Share works for a file from explorer"), asked for the app again for their test, and reported "Share is now working".
