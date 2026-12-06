@@ -20,6 +20,10 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-06 — B178: CI's clean-up timeout, its cause found and worked around (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Fix real defects". **What the AI did:** read the logs of the failed runs (three in clean-up since 2026-11-25), found the orphaned `uv` and `python` processes ended by the runner after the failed clean-up, and added a last gate step (`.github/workflows/ci.yml`, ~16 lines) that lists and ends them first. The shared setup action in yapocis-rs, where setup-uv runs, was left alone. **Not done:** the test that leaves the engine running is not found (nextest flagged no leak), so the defect itself is not fixed; the step is checked only for YAML and shell syntax until CI runs it.
+
 ### 2026-12-06 — B137: a root folder is no base for chosen paths (Claude Opus 5.5)
 
 **What the maintainer asked for:** "Fix real defects", after a survey of the open bugs. **What the AI did** (~33 LOC in `crates/session/src/paths.rs`, most of it the test): `base_folder` no longer falls back to a current directory that is a root, and `relative_to` keeps a path whole against a root base, so a path chosen for an unsaved graph on iOS (current directory `/`) is stored absolute. The test was run against the old code first and failed there (`Some("/")` as the base). Tier 0: 1,065 passed, 16 skipped. **Not verified:** the iPad simulator or a device; the case the conformance suite found (B133's) was not rerun.
