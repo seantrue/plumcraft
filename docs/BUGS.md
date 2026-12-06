@@ -4,14 +4,6 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
-### B197. An engine too old to state its hash algorithm is refused with advice about the hash setting, not "update the engine"
-
-- Reported: 2026-12-04
-- Report: "bug:" (the maintainer, filing the message problem found while opening the OpenCV engine in the Windows app: "Opening CV engine gave: OpenCV: engine: OpenCV · Process (mode 2): 5 crashes in a minute; stopped. Last: engine unstated, editor b3: set HASH in the tree's .policy.json or COMMONKIT_HASH")
-- Context: Plummer for Windows (branch `feat/parity-small-gaps` build, on the Windows VM), Engine → OpenCV. The VM's `uv` tool install of `seantrue/plumcraft-opencv-engine` was old: `opencv_engine` 0.1.0 on `plumcraft_engine` 0.1.1, whose hello has no `algos`; the engine's `main` needs `plumcraft-engine>=0.3.1,<0.4`, which sends `{"algos": [current]}`. The shell had set `COMMONKIT_HASH=b3` (`ShellConfig.Prepare`), so the advice in the message could not help. Reinstalling the tool (`uv tool install --force --reinstall`) gave 0.1.1 on `plumcraft-engine` 0.3.1.
-- Where: `DataInfo::refusal`, `crates/proto/src/session.rs:172`: an empty `algos` gets the same advice as a mismatch ("engine unstated, editor b3: set HASH …"). Seen in the same message: the refusal was retried as a crash until the limit (5 in a minute) stopped the engine, though a retry can't change the engine's answer.
-- Issue: #266
-
 ### B195. The mask editor waits for the whole run before it has a picture
 
 - Reported: 2026-12-02, in an application built on the Mac shell: "Why do I have to run the graph even when it was already run?", with a screenshot of the Mask window saying "Run the graph to paint on its picture." over a graph showing results.
@@ -310,6 +302,15 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Issue: none
 
 ## Fixed
+
+### B197. An engine too old to state its hash algorithm is refused with advice about the hash setting, not "update the engine"
+
+- Reported: 2026-12-04
+- Report: "bug:" (the maintainer, filing the message problem found while opening the OpenCV engine in the Windows app: "Opening CV engine gave: OpenCV: engine: OpenCV · Process (mode 2): 5 crashes in a minute; stopped. Last: engine unstated, editor b3: set HASH in the tree's .policy.json or COMMONKIT_HASH")
+- Context: Plummer for Windows (branch `feat/parity-small-gaps` build, on the Windows VM), Engine → OpenCV. The VM's `uv` tool install of `seantrue/plumcraft-opencv-engine` was old: `opencv_engine` 0.1.0 on `plumcraft_engine` 0.1.1, whose hello has no `algos`; the engine's `main` needs `plumcraft-engine>=0.3.1,<0.4`, which sends `{"algos": [current]}`. The shell had set `COMMONKIT_HASH=b3` (`ShellConfig.Prepare`), so the advice in the message could not help. Reinstalling the tool (`uv tool install --force --reinstall`) gave 0.1.1 on `plumcraft-engine` 0.3.1.
+- Where: `DataInfo::refusal`, `crates/proto/src/session.rs:172`: an empty `algos` gets the same advice as a mismatch ("engine unstated, editor b3: set HASH …"). Seen in the same message: the refusal was retried as a crash until the limit (5 in a minute) stopped the engine, though a retry can't change the engine's answer.
+- Fixed: 2026-12-06, branch `fix/266-old-engine-refusal`: the refusal's advice follows the cause (`DataInfo::refusal`): an engine listing no algorithm or both is built on an SDK from before 0.7.0 and is told to update ("Update the engine (for a Python engine, reinstall it so it gets plumcraft-engine 0.3.1 or later)"); one listing another single algorithm still gets the hash setting. The process host gives a refused engine up at once (`Ended::Refused`) instead of restarting it until "5 crashes in a minute". Tests: `hello_refuses_any_other_algorithm_list` (the advice by cause) and the text engine's `mode2_an_engine_refused_on_its_hello_is_not_restarted` (a real engine set to the other algorithm, started once; it failed without the fix with the reported "5 crashes in a minute; stopped. Last: engine md5, editor b3 …"). Not run on Windows or with an old OpenCV engine.
+- Issue: #266
 
 ### B176. Windows: a running node's face is never seen in "progress"; two conformance cases fail
 

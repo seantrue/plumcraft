@@ -20,6 +20,13 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-06 — B197: an old engine's refusal says "update", and isn't retried (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Fix real defects", after a survey of the open bugs; B197 was their report of the OpenCV engine on Windows ("5 crashes in a minute; stopped. Last: engine unstated, editor b3: set HASH …"). **What the AI did** (~80 LOC): `DataInfo::refusal` (`crates/proto/src/session.rs`) gives an engine that states no algorithm, or both, advice to update it, and keeps the hash-setting advice for one set to the other algorithm; the process host (`crates/host/src/process.rs`) marks how a connection ended (`Ended::Exited`, `Dropped`, `Refused`) and gives a refused engine up at once. Tests: the advice by cause (`crates/engine/tests/b3_handles.rs`) and a real text engine started with the other algorithm, counted to one start (`crates/text/tests/conformance.rs`); that test was run against the old host first and failed with the maintainer's message. Tier 0: 1,835 passed, 17 skipped. **Not verified:** Windows; an actual pre-0.7.0 engine (the test uses a mismatched current one, which takes the same path in the host).
+
+**Defect in AI-written work, caught before commit:** a `sed` edit of the host's last return did not apply on macOS's `sed`, and the build failed on it; redone in Python.
+
+
 ### 2026-12-06 — B198 closed, not reproduced (Claude Opus 5.5)
 
 **What the maintainer asked for:** "Close b198". **What the AI did:** moved B198 to "Closed, not reproduced" in `docs/BUGS.md` (the section for bugs that stopped without a found cause, rather than "Fixed"), recording that the logging and the foreground request merged in PR #270 and that a target picked in the share panel was never checked; STATUS's share line says so. Docs only, ~3 LOC changed.
