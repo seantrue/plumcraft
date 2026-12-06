@@ -4,22 +4,6 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
-### B197. An engine too old to state its hash algorithm is refused with advice about the hash setting, not "update the engine"
-
-- Reported: 2026-12-04
-- Report: "bug:" (the maintainer, filing the message problem found while opening the OpenCV engine in the Windows app: "Opening CV engine gave: OpenCV: engine: OpenCV · Process (mode 2): 5 crashes in a minute; stopped. Last: engine unstated, editor b3: set HASH in the tree's .policy.json or COMMONKIT_HASH")
-- Context: Plummer for Windows (branch `feat/parity-small-gaps` build, on the Windows VM), Engine → OpenCV. The VM's `uv` tool install of `seantrue/plumcraft-opencv-engine` was old: `opencv_engine` 0.1.0 on `plumcraft_engine` 0.1.1, whose hello has no `algos`; the engine's `main` needs `plumcraft-engine>=0.3.1,<0.4`, which sends `{"algos": [current]}`. The shell had set `COMMONKIT_HASH=b3` (`ShellConfig.Prepare`), so the advice in the message could not help. Reinstalling the tool (`uv tool install --force --reinstall`) gave 0.1.1 on `plumcraft-engine` 0.3.1.
-- Where: `DataInfo::refusal`, `crates/proto/src/session.rs:172`: an empty `algos` gets the same advice as a mismatch ("engine unstated, editor b3: set HASH …"). Seen in the same message: the refusal was retried as a crash until the limit (5 in a minute) stopped the engine, though a retry can't change the engine's answer.
-- Issue: #266
-
-### B195. The mask editor waits for the whole run before it has a picture
-
-- Reported: 2026-12-02, in an application built on the Mac shell: "Why do I have to run the graph even when it was already run?", with a screenshot of the Mask window saying "Run the graph to paint on its picture." over a graph showing results.
-- Context: the editor's picture and start come in the node's `NodeReport.editor`, which the session takes from the run's final reply only (`crates/session/src/run.rs`, the reply loop) and keeps in memory, not with the graph. So a newly opened document has no picture until a run, however cached; and during a run the picture waits for the whole run, though the node finished long before.
-- Found (2026-12-02, debug prints in the session and engine, since removed): a graph where Paint Mask fed a slow stroke-watercolour simulation; Paint Mask was done in milliseconds and its editor data built, but the session had none until the run's final reply, which the slow node kept back for minutes. The editor said "Run the graph…" the whole time.
-- Open question: send the editor data as the node finishes (a status event), and run the node on its own when its editor opens with none (cached, milliseconds)?
-- Issue: none
-
 ### B187. Tests read commonkit's policy file from the real store's folder
 
 - Reported: 2026-11-28 (an agent, running the C ABI tests for B185)
