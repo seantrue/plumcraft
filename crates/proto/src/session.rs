@@ -170,13 +170,22 @@ impl DataInfo {
     /// Why an engine whose hello says these `algos` is refused (D8, spec 4.3), or `None`: it
     /// must list exactly this process's algorithm. An engine listing both, another, or none
     /// (one from before 0.7.0) would hand out or read handles of the other algorithm.
+    ///
+    /// The advice follows the cause (B197): an engine that lists none or both is built on an SDK
+    /// from before 0.7.0 and no hash setting can help it, so it is told to update; one that
+    /// lists another single algorithm is set differently, so the setting is named.
     pub fn refusal(&self) -> Option<String> {
         let ours = crate::handle::Algo::current().as_str();
-        if self.algos.len() == 1 && self.algos.first().is_some_and(|a| a == ours) {
-            return None;
+        match self.algos.as_slice() {
+            [one] if one == ours => None,
+            [] | [_, _, ..] => {
+                let said = if self.algos.is_empty() { "doesn't say which hash it uses".to_owned() } else { format!("offers {}", self.algos.join(" and ")) };
+                Some(format!(
+                    "the engine {said}, so it is built on an SDK from before PlumCraft 0.7.0; this editor uses {ours} only. Update the engine (for a Python engine, reinstall it so it gets plumcraft-engine 0.3.1 or later)"
+                ))
+            }
+            [theirs] => Some(format!("engine {theirs}, editor {ours}: set HASH in the tree's .policy.json or COMMONKIT_HASH")),
         }
-        let theirs = if self.algos.is_empty() { "unstated".to_owned() } else { self.algos.join(",") };
-        Some(format!("engine {theirs}, editor {ours}: set HASH in the tree's .policy.json or COMMONKIT_HASH"))
     }
 }
 

@@ -910,6 +910,33 @@ fn mode2_an_engine_that_cannot_start_is_down_not_hung() {
     assert!(h.call("schema", json!({})).is_err(), "calls fail at once while the engine is down");
 }
 
+/// B197: an engine refused on its hello (here one set to the other hash algorithm, which lists
+/// only that one) says the same on every start, so it is given up at once with the refusal as
+/// the reason, not restarted until "5 crashes in a minute".
+#[cfg(unix)]
+#[test]
+fn mode2_an_engine_refused_on_its_hello_is_not_restarted() {
+    use plumcraft_proto::handle::Algo;
+    let starts = plumcraft_scratch::dir("b197-starts").join("starts");
+    let other = if Algo::current() == Algo::Md5 { "b3" } else { "md5" };
+    let mut env = engine_env();
+    env.push(("COMMONKIT_HASH".into(), other.into()));
+    let m = Manifest {
+        command: vec!["/bin/sh".into(), "-c".into(), format!("echo start >> '{}'; exec '{}'", starts.display(), env!("CARGO_BIN_EXE_plumcraft-text-engine"))],
+        env,
+        ..rust_manifest()
+    };
+    let h = ProcessHost::start(m).unwrap();
+    let why = h.wait_started(Duration::from_secs(60)).unwrap_err();
+    assert!(why.contains(&format!("engine {other}")) && why.contains("COMMONKIT_HASH"), "{why}");
+    assert!(!why.contains("crashes"), "restarted as if it had crashed: {why}");
+    // started once, never again (a restart would come after 100 ms)
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(std::fs::read_to_string(&starts).unwrap_or_default().lines().count(), 1, "it was started again");
+    let EngineState::EngineDown { reason, .. } = h.state() else { panic!("{:?}", h.state()) };
+    assert_eq!(reason, why);
+}
+
 /// One algorithm per process (#91, #92, spec 4.3): over a socket, both engines say exactly the
 /// current algorithm in hello, make its handles whatever a run asks, and the UI's side reads them
 /// back checked; a blob from the UI's store binds as an input. Rust and Python alike, so the two
