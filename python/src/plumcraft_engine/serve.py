@@ -202,10 +202,17 @@ def _lifeline() -> None:
     when the UI does, however the UI ends."""
 
     def watch() -> None:
-        while sys.stdin.buffer.read(256):
+        try:
+            while sys.stdin.buffer.read(256):
+                pass
+            # B178: stderr is most often a pipe to the same UI, gone too, so the farewell can
+            # fail (BrokenPipeError); that ended this thread before the exit and left the engine
+            # running for good. The exit doesn't depend on the message.
+            print("plumcraft engine: the UI that started this engine has gone; exiting", file=sys.stderr, flush=True)
+        except Exception:  # noqa: BLE001 - nothing may stand between the UI going and the exit
             pass
-        print("plumcraft engine: the UI that started this engine has gone; exiting", file=sys.stderr)
-        os._exit(0)
+        finally:
+            os._exit(0)
 
     threading.Thread(target=watch, name="plumcraft-lifeline", daemon=True).start()
 
