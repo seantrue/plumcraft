@@ -20,6 +20,11 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-06 — B137: a root folder is no base for chosen paths (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Fix real defects", after a survey of the open bugs. **What the AI did** (~33 LOC in `crates/session/src/paths.rs`, most of it the test): `base_folder` no longer falls back to a current directory that is a root, and `relative_to` keeps a path whole against a root base, so a path chosen for an unsaved graph on iOS (current directory `/`) is stored absolute. The test was run against the old code first and failed there (`Some("/")` as the base). Tier 0: 1,065 passed, 16 skipped. **Not verified:** the iPad simulator or a device; the case the conformance suite found (B133's) was not rerun.
+
+
 ### 2026-12-06 — B198 closed, not reproduced (Claude Opus 5.5)
 
 **What the maintainer asked for:** "Close b198". **What the AI did:** moved B198 to "Closed, not reproduced" in `docs/BUGS.md` (the section for bugs that stopped without a found cause, rather than "Fixed"), recording that the logging and the foreground request merged in PR #270 and that a target picked in the share panel was never checked; STATUS's share line says so. Docs only, ~3 LOC changed.
