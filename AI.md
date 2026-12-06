@@ -23,11 +23,13 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 ### 2026-12-06 — B137: a root folder is no base for chosen paths (Claude Opus 5.5)
 
 **What the maintainer asked for:** "Fix real defects", after a survey of the open bugs. **What the AI did** (~33 LOC in `crates/session/src/paths.rs`, most of it the test): `base_folder` no longer falls back to a current directory that is a root, and `relative_to` keeps a path whole against a root base, so a path chosen for an unsaved graph on iOS (current directory `/`) is stored absolute. The test was run against the old code first and failed there (`Some("/")` as the base). Tier 0: 1,065 passed, 16 skipped. **Not verified:** the iPad simulator or a device; the case the conformance suite found (B133's) was not rerun.
+
 ### 2026-12-06 — B197: an old engine's refusal says "update", and isn't retried (Claude Opus 5.5)
 
 **What the maintainer asked for:** "Fix real defects", after a survey of the open bugs; B197 was their report of the OpenCV engine on Windows ("5 crashes in a minute; stopped. Last: engine unstated, editor b3: set HASH …"). **What the AI did** (~80 LOC): `DataInfo::refusal` (`crates/proto/src/session.rs`) gives an engine that states no algorithm, or both, advice to update it, and keeps the hash-setting advice for one set to the other algorithm; the process host (`crates/host/src/process.rs`) marks how a connection ended (`Ended::Exited`, `Dropped`, `Refused`) and gives a refused engine up at once. Tests: the advice by cause (`crates/engine/tests/b3_handles.rs`) and a real text engine started with the other algorithm, counted to one start (`crates/text/tests/conformance.rs`); that test was run against the old host first and failed with the maintainer's message. Tier 0: 1,835 passed, 17 skipped. **Not verified:** Windows; an actual pre-0.7.0 engine (the test uses a mismatched current one, which takes the same path in the host).
 
 **Defect in AI-written work, caught before commit:** a `sed` edit of the host's last return did not apply on macOS's `sed`, and the build failed on it; redone in Python.
+
 ### 2026-12-06 — Status corrected, stale issues closed, four bugs deferred, B187 explained (Claude Opus 5.5)
 
 **What the maintainer asked for:** "close stale issues, correct status", then "Defer B85,92,55,170. Explain B187." **What the AI did:** closed issues #89, #102, #103 (B27 to B29), #236 (B180) and #239 (FR9), each with a comment naming its fix; in `docs/STATUS.md`, 52 lines that called merged work "uncommitted", "not pushed" or "not published" now name the PR that merged it, each branch matched against GitHub's merged PRs (0.8.1's line checked against crates.io and PyPI); marked B85, B92, B55 and B170 deferred; and wrote B187's cause from commonkit 0.3.0's source (one hash algorithm per process, from the tree at `COMMONKIT_STORE_ROOT`, which the maintainer's shell sets to the real store; read, never written). Docs only.
@@ -316,6 +318,7 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 **Defects and corrections.** The check first lived in `plumcraft-conform`, which needed new dev-dependencies and so a lockfile change and remade acknowledgements in a crate other agents are changing; it moved to the engine SDK before anything was committed. The check's own unit test was wrong at first (a bare "dB" tooltip on a port named `db` is caught as repeating the name, not as too short), found by running it. The tooltips were not seen in an app: this is catalogue text, checked by tests only.
 
 **Verification.** Tier 1 on the Mac: 1,780 run, 1,777 passed, the three known failures (`pack_wordcraft`, `params_coverage hidden_params_match_the_baseline`, `engine_kittest::reload_offers_a_manifest_installed_while_running`); Python 375 tests, 373 passed, 2 skipped; fmt, clippy on the touched crates and ruff clean. Not run: the Linux gate.
+
 ### 2026-11-28 — A Windows installer for the native shell (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer said.** Asked earlier what the Windows installer should be: "You have already built installers on Windows. Follow that process." The controller read "that process" too literally and first built the egui editor's installer (`packaging/windows.sh` and `plumcraft.iss`); the maintainer corrected it: "Windows is support to run the c# editor". Then, while this was being built: "Note: Only build egui for the Linux version. Windows is C# only."
@@ -341,6 +344,7 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 **Then the egui packaging went (a second commit).** Asked whether to remove the egui Windows and Mac packaging scripts, the maintainer answered "2 yes". Removed: `packaging/windows.sh`, `plumcraft.iss`, `macos.sh`, and what only they used, `Info.plist.in` and `assets/app-icon/PlumCraft.icns` (~300 lines and a binary). `release.sh` (~20 lines changed) builds no egui image on a Mac and says the Mac's release is `native/apple/release.sh` (it refuses to run there without `--linux-host` or `--windows-host`); `--linux-host` is unchanged; `--windows-host`/`--windows-jump` keep their send-a-tree, build, fetch shape and now run `windows-plummer.sh` (with the user's PATH read from the registry, as a per-user .NET SDK needs) and fetch the two Plummer files. `common.sh` lost its Windows `.exe` handling; `packaging/README.md`, `docs/guide.md`, the root README, `plums/CREDITS.md` and the changelog say the egui editor is built for Linux only. Checked with `bash -n` and shellcheck (the same six info notes as before, none new); `release.sh` was not run for a release: one invocation by the agent stopped at its first guard (a dirty tree) before doing anything. Not checked: the Windows half of `release.sh` end to end.
 
 **Open for the maintainer.** The Windows App SDK's terms ask that distributors and end users agree to terms protecting it; the installer shows no licence page. The folder carries the Windows App SDK's AI and ML parts (about 45 MB: ONNX Runtime, DirectML) that the app does not use, through the `Microsoft.WindowsAppSDK` metapackage.
+
 ### 2026-11-28 — FR9: a node that shares a value (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer said.** The request: "feat: add a node for \"Share file\"". To four questions (when it shares, what it takes, where it lives, what it does with no share sheet): "1 yes, 2 any value, core node, warning on \"share result\" for unsupported". On the format: "FR9 - same format as \"Save ...\" node." The go-ahead: "build 9".
@@ -624,22 +628,26 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Verification.** The agent's runs on the Mac: the whole workspace after slice 2 (1,720 of 1,721) and after slice 4 (1,722 of 1,725: the known baseline failure and two stale generated files, which it regenerated and then re-ran only the editor core, 222 passed); Python 253; the vectors on both SDKs. The full suite ran on the Linux test host. Nothing was launched: no shell shows a nested list yet.
 
 **Defects.** The agent left the whole-workspace run unrepeated after regenerating the two files. A consequence the controller noticed only when publishing: with these slices merged and slice 6 not, an application whose engine lacks the capability is refused every run that crosses to the public engines, so the pull request says to hold it.
+
 ### 2026-11-25 — Charts: time axes, zoom, a selection shared by a table and its chart, readouts (B154) (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 **What the maintainer said.** Track 3 overnight, on reasonable assumptions. The selection belonging to the value is their decision 7A in note 26.
 **What the AI did.** A date and time parser in the protocol crate and calendar ticks; shares of a stack; a pop-out's range with lines reduced again inside it; a selection kept per node and port, set by a brush or by rows, drawn by the chart and marked by the table; a second window of one port; a readout written by the core; a probe on Compare's difference. Gestures on the Apple shells, drawing in egui, and the same on Windows. It stopped before hover and face previews: the plan in note 26 could not work, since a face shows the engine's thumbnail and the core holds only watched values, and it put three options to the controller, who left the choice to the maintainer.
 **Verification.** The agent's runs: Mac conformance 84 of 84 and the C ABI and egui suites; iPad and iPhone UI tests (a drag brush and Clear, the chart choices, the difference probe); the Swift kit's 126; 1,266 tests in the crates touched; Windows built on the test VM, not launched. The controller looked at three Mac pictures: the brushed line chart (a band from about 20 April to 9 May, 21 points marked, "21 selected"), the table window of the same value reading "21 of 366 rows selected", and that table showing only the 21 rows, dated 22 April onward. The full suite ran on the Linux test host.
 **Defects.** A selection made in another window did not redraw an Apple viewer, since it changes neither the value nor that viewer's state; every Apple viewer now keys on the observed stamp. The first iPhone run failed on the agent's own assertion of an exact pixel. Seen by the controller in the pictures and not fixed: selected rows are tinted cell by cell with gaps; the picture meant to show marked rows shows the top of the table, where none is selected; the Selected Only button looks the same on and off.
 **Follow-up, the same night.** The controller sent those three back. The agent made the Mac's selected rows the table's own row selection (whole rows; grey in an inactive window), gave Selected Only its own on and off looks, and had the core report the first selected row (`firstSelected`, `selectionSeq`) so a table scrolls to a selection that arrives unless the person has scrolled it. Mac conformance 84 of 84. The controller looked at two of the new Mac pictures: after a brush in the chart's window the table sits at late June with whole rows marked, and Selected Only shows an orange capsule with a check when on and an outline when off. Seen there and not fixed: after the scroll, the row above shows through the column header. Not checked: that a person's own scroll stops the follow on the Mac; egui's table shows no selection.
+
 ### 2026-11-25 — The 1-D series and the six chart kinds, chosen by command and kept in the graph (B154) (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 **What the maintainer said.** Track 3 overnight, on reasonable assumptions; the six kinds are the ones they named when note 26 was decided.
 **What the AI did.** A line chart for 1-D arrays with a reduction that keeps each pixel column's first, lowest, highest and last value. A `viewer.chart` command with its choices checked against the value's columns and kept in the graph's meta; column, histogram, line and treemap layouts in the core; menus for the choices on the Apple shells; the same list painted by egui and a Win2D painter on Windows. It closed gaps it had listed: egui's CSV and SVG-text views, long SVG text, Windows painters for earlier slices. It was cut off once by a usage limit and resumed from its log.
 **Verification.** The agent's runs: Mac conformance 83 of 83 and the C ABI and egui suites, none skipped; the iPad's read half 44 of 44; an iPad UI test that picks a kind from the menu and follows an undo; the Swift kit's 126; 1,258 tests in the crates touched; Python with one known environment failure; Windows built on the test VM, not launched. The controller looked at two of the Mac pictures: the treemap (twelve labelled tiles in four colour groups, each naming its region and amount) and the stacked column (three products stacked over four regions, with a legend and axis titles). The full suite ran on the Linux test host.
 **Defects.** Three found by the Mac launch and fixed: a changed chart choice was not redrawn, since the pop-out's stamp ignored the spec; the Apple chart did not redraw after an undo, keyed on a stamp SwiftUI does not observe; a line through several rows per x zigzagged. The agent's build folder grew to 45 GB and took the disk to 7 GB, at which two conformance cases failed with the store declining a value, until it cleaned up.
+
 ### 2026-11-24 — Compare's difference, CSV and SVG text as views, and the core's chart (B154) (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 **What the maintainer said.** As the entry below: track 3 overnight, "including view of tables (not just plots), and view of interchange formats (text/csv, text/svg)", on reasonable assumptions.
 **What the AI did.** Four stacked slices. Compare's difference computed in the core from both values' own numbers and served as pictures. The text engine's CSV reader moved into the protocol crate, with limits, and a `text/csv` value offered as a table; SVG text offered as a picture. Column widths by dragging on the iPad; selectable cells on Windows. A chart crate-within-the-core that lays a table's plot out as a display list at the size asked, with ticks and an accessibility outline, painted by a Swift view and by egui in place of egui_plot.
 **Verification.** The agent's runs: Mac conformance 81 of 81 with none skipped; the iPad's read half 42 of 42; iPad UI tests for the difference, the column drag and the histogram; the Swift kit's 125; the whole workspace 1,714 of 1,717 (the known baseline failure, and two tests that need an environment variable and pass with it); the Windows change built on the test VM with no warnings and not launched. It looked at pictures of each view; the controller looked at one, the histogram plot on the Mac, which shows bars from zero, ticks and axis titles. The full suite ran on the Linux test host.
 **Defects.** At launch the Mac drew "no picture" for SVG text, since an inline text has no full value; fixed by giving it a handle. A launch script reused a variable and left a scripted copy running, which the agent stopped by its PID. Three test cases were first written wrong (an expected mean, a matcher, a pop-out already closed). The iPhone run of the difference test never completed. A changed expectation the maintainer has not seen: a histogram's output now opens as a plot before a table.
+
 ### 2026-11-24 — Array views slice 2, a review of what each shell can show, and the iPhone's viewer bar (B154, B161) (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 **What the maintainer said.** "Overnight: … one agent to pursue track 3, including view of tables (not just plots), and view of interchange formats (text/csv, text/svg). Review the plumcraft capabilities." and "Make reasonable assumptions about what I choose if I am not available for a decision".
 **What the AI did.** The agent reviewed every viewer and capability in egui against the Mac, iPad and Windows from the code and the named tests (note 26 section 11), revised the slices to put tables and interchange formats among the regressions (section 12), and listed eight assumptions it made in the maintainer's absence. It then built slice 2 on the core and the Apple shells (shared zoom across an array's pictures, colour by value, number format, table colour) and fixed its own B161.
@@ -869,6 +877,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Defect found and fixed.** On the iPad a graph with no file stored mask paths relative to the working directory, which is `/` there; the reachability scan had the same fallback and would have read that directory's JSON files. Both now use only a real document's folder. This is the fault B137 records for path inputs; B137 itself is not fixed by this.
 
 **Verified (agent).** nextest 1,674 of 1,675 (the known baseline failure), then the seven touched crates again, 957 of 957; Mac conformance 70 of 70; iPad simulator 69 of 69 with one skipped by design; the Swift vectors. **Not built:** the editor view and its UI test, the iPad's folder bookmark. Nobody has painted a mask by hand or by a UI test; only commands have.
+
 ### 2026-11-23 — Photos for Browse: decided, and launched on the iPad simulator (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer decided.** 11A: Photos is the shell's business only; the core asks for a file and never knows the source. 12A: the test engine gets a node whose path takes pictures only. The earlier entry recorded this as built but not launched.
@@ -978,6 +987,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Found, open.** B139: the audio pop-out's bar runs past both edges of a 375-point iPad window. B140: a table pop-out on the phone in landscape spreads names and values across the whole width, the same fault inside a viewer, left as a decision.
 
 **Verified (agent, simulators).** iPad 59 of 59 cases; on the phone every UI test but B138's passed. **Not seen:** Compare and Attach on the phone in landscape; the save question and Recipe there; any device.
+
 ### 2026-11-23 — A way out of Add Node on the iPhone (B134) (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer reported.** "no obvious way to escape add node menu on iphone". The controller suggested a swipe down or a tap outside; they answered "No exit. Fix b134". The phone layout had never been run by a test or looked at.
@@ -987,6 +997,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Found, open.** B138: on the iPhone in portrait one UI test opens a dropped wire's palette instead of entering the group.
 
 **Verified (agent, simulators).** iPad 59 of 59 cases and 8 UI tests passed; on the phone 7 UI tests passed and 1 failed (B138). **Not verified:** any device.
+
 ### 2026-11-23 — Browse for a path input, the core's, on the Mac, iPad and iPhone (B133) (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer reported.** From their first hand use of the app on their own iPad: "Widget for path doesnt provide a system dialog for file browsing. Guessing paths on the iPad is not good UX". Then: "Yes, fix b133 on all systems." The controller had recommended copying the picked file on the iPad and took the "Yes" as covering that; they did not answer it separately, so it stays an open decision in the entry. Also recorded from the same session, not built: feature FR1 (`docs/FEATURES.md`, new), with their design answers.
@@ -1048,6 +1059,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Defects in the agent's own work.** Without the idle wait several taps were lost until the helpers waited and retried; one wait of 120 s stalled a run for ten minutes and was cut to 30 s.
 
 **Verified (agent, simulator and Mac).** The eight iPad UI tests in 227 s; the Mac gate twice, once under load, 66 of 66 cases and 58 person-check steps each; iPad conformance 59 of 59; nextest 1,645 of 1,647 (the known baseline failure and B131 once); Python 249. Floor: Mac 52 met, iPad 47 met. **Not verified:** anything on the device, including the faster run.
+
 ### 2026-11-22 — Windows: labelled prompt buttons; the person check sees Recipe and the save question (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer did.** Rebooted the Mac after the Windows test VM lost its network and its emulator process hung while exiting, and asked for less wasted clock time in testing: "Time is precious."
@@ -1089,6 +1101,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Wrong on the way.** The agent first worked around B98 in the runner; the controller had the workaround dropped so the case passes because the bug is fixed. The Recipe change for Windows was built and run but not looked at on screen.
 
 **Verified (agent, on the Windows test VM).** The C# runner 64 of 64 cases on ARM64 and x64; the Swift runner from the Mac 60 of 60; the person check 18 of 18, three runs in a row; `dotnet test` 53 of 53. Windows floor: 53 met, 4 partly, 5 not met, 24 claimed on reading alone. **Not verified:** B99, one palette case that failed once in ten runs, cause not found; no timings, the VM's display is software rendering.
+
 ### 2026-11-22 — The Recipe button only where there is a recipe; who wrote the stray preferences file (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the agent did.** The Mac and iPad viewer bar shows Recipe only when the core says the value has one, and the Mac person check expects no button for a built-in engine's value. The agent then found what wrote a default preferences file into the maintainer's Library (B124): not a test, but an old trial build of the Mac app left in a scratch folder, which the system started as a document's app; the system log shows that process at the second the file appeared. Two test suites and two simulator runs were first cleared by running each under a scratch home.
@@ -1108,6 +1121,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Defects in the agent's own work, caught by the gate:** a clippy failure, a build break from a dev-only dependency, a line-length error, and a stale catalogue expectation. The controller renumbered the agent's bug entry, which clashed with one merged the same hour.
 
 **Verified (agent, Mac).** nextest 1,640 of 1,641 (the known baseline failure); Python 247. **Not verified:** any launched app.
+
 ### 2026-11-22 — Save Result reaches the Mac through the core; a person check that no longer depends on machine speed (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer's rule decided.** A second agent, reading the Windows shell, found that the face footer's Save Result… line was drawn but did nothing in any native shell, and patched it in the Windows shell. The maintainer's standing rule is that a shell-side user action is a defect, so the controller had it made the core's.
@@ -1127,6 +1141,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Defects in the agent's own work, caught by tests:** a Python method shadowed by a class attribute of the same name; eight egui save tests broken by the new options form until they went through it; an early version that used an engine's file names as paths, replaced by numbering from the name the person chose; four tests that asserted the text engine could not save.
 
 **Verified (agent, Mac).** nextest 1,634 of 1,635 (the known baseline failure); Python 242; a conformance case that saves a result node's value in two formats and reads the bytes back, on the core's document, the C ABI and egui. **Not verified:** any launched app (F19 stays not met by the launch rule); a save across two engines; the returned-files route end to end.
+
 ### 2026-11-22 — The iPad in a small window: two app faults, and tests that assumed the whole screen (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer did.** Ran the iPad with the controller twice (1 of 6 tests passed, then 3 of 6), and, asked how the iPad was set up after the controller saw a 375 by 655 canvas in the logs, answered: "It's on Windowed apps".
@@ -1146,6 +1161,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **A wrong claim by the agent, corrected by it:** its earlier "the keyboard is up after launch" came from pictures taken with a menu open. B118 explains none of the device failures B111 to B114; the device log shows the app stopped reporting idle a fraction of a second after a digit reached a number field.
 
 **Verified (agent, Mac, screen unlocked).** The Mac gate once (63 of 63 cases, the person check 50 steps); iPad simulator conformance 59 of 59 with 4 skipped; its UI tests 7 of 7. **Not verified:** the device.
+
 ### 2026-11-22 — Paths shown to a person lose Windows' long-path prefix (B95) (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer decided:** "1,2 yes, 3 leave it": fix B95, rewrite the two stale Windows scene step files, and leave the pick-list label under its field on Windows.
@@ -1165,6 +1181,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Defects found in earlier AI-written SDK code, by the new test engine:** the Rust SDK's executor passed no choice sub-port value to a node (B115), and the Python SDK passed neither that nor a variadic slot (B116). Both fixed with tests. **In the agent's own work:** a conformance case that failed on the iPad because the store kept a slow node's result from an earlier launch; person-check steps that failed on timing with the Mac's screen locked (B117).
 
 **Verified (agent, Mac).** nextest 1,609 of 1,610 (the known baseline failure); Python 235; swift test 97; the Mac gate three times with the screen unlocked (63 of 63 cases, the person check 50 steps passed, 1 not seen); iPad simulator conformance 59 of 59 with 4 skipped, and its UI tests 6 of 6. **Not verified:** the iPad device failures (B111 to B114), which still do not reproduce on the simulator; Windows.
+
 ### 2026-11-22 — N5 gate, second part: a command-line graph's title; the Windows floor at 44 (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer decided:** "1 yes, 2 note for future, yes": the Windows test VM stays without GPU acceleration, the wire tiles' moiré at low zoom is noted for later (B96), B93 is fixed now and B92 waits until it reproduces.
@@ -1218,6 +1235,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Harm done to the maintainer's own files by the agent's runs:** a stray `Untitled.json` saved into a folder in their home, and one value in the app's defaults changed to a scratch path. Reported, not undone. The check no longer drives the Save and Open panels or Open Recent for this reason (B81, B84).
 
 **Verified (agent).** nextest 1,580 of 1,581 (the known baseline failure); Python 225; `swift test` 94; Mac conformance 57 of 57, three runs; iPad simulator 56 of 56 with one skipped. **Not verified:** the iPad's drawing of the new pieces; the iPad has no person check; recipe text has never been seen.
+
 ### 2026-11-21 — A copied engine manifest says so; the Python SDK's clock (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer decided:** "1,2,3 yes" to keeping B72's no-restart rule, warning about a manifest whose folder holds no project, and giving the Python SDK the Rust SDK's injectable clock.
@@ -1243,6 +1261,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **The agent's slips:** one pytest run outside the scratch environment (rerun inside: 225 passed); a scratch backup file deleted against the rule.
 
 **Verified.** Mac nextest 1,581 of 1,582 (the known baseline failure), before one last small change that was then covered by 325 crate tests; Python 225.
+
 ### 2026-11-21 — N5 slice 4: the Windows app's panels and viewers, with part of its gate not taken (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the agent built.** Every window and viewer the Apple shells have, drawn natively in WinUI 3 from the core's models: a docked parameters inspector, Messages, Cache Report, graph Parameters, value editors, Compare, Settings, and pop-out viewers for pictures, SVG, arrays, text, tables (virtualized, paged and sorted by the core), JSON, bytes and sound. The core gained `media.get` on the C ABI control port and `geometry.dragMove`; the C# and Swift runners now run every step against an app that measures its own faces (738 of 738, where 18 were skipped).
@@ -1252,6 +1271,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Not verified, and why.** The VM's console session wedged once (B55: a launch handed to Windows Terminal, as far as could be narrowed; scripted launches now run headless) and after a restart the VM stopped answering altogether. So: no panel timings, no 100,000-row scroll, three screenshots not retaken, and **no launch of the app as a person would**, the check the Mac app failed today. Sound has never been heard; Drag Out never dropped into Explorer. One app exit during testing is unexplained (B54).
 
 **Defects in the agent's own work, caught by its tests or pictures:** light cards and title bars in dark mode; a blank picture viewer; a misaligned table header; an outline showing type names; a marquee using a stale point; a runner settle that could pass on a stale measurement.
+
 ### 2026-11-21 — The wire tiles confirmed on the iPad; the maintainer's 29 decisions recorded (Claude Fable 5.2)
 
 **What the maintainer said:** "Go for 146" (merge the wire tiles before the device trace), then "Go for trace".
@@ -1279,6 +1299,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **B60.** One iPad UI test failed on the device (Show on Face not found after typing in the parameters popover). It did not reproduce in a simulator with the software keyboard; no app defect was found; the test now waits for the control and attaches evidence if it is missing. Open until the device says.
 
 **Verified.** `swift test` 87; Mac conformance 53 of 53; Release builds of both apps. **Not verified:** anything on the iPad. The hitches are fixed when a device trace says so.
+
 ### 2026-11-21 — B73: the Mac app's forms had their labels in the wrong place (Claude Fable 5.2)
 
 **What the maintainer reported:** "The attach dialog is meh", with a picture showing one label clipped and the other above the wrong field.
@@ -1288,6 +1309,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Fix (controller, ~20 lines in `Asks.swift`).** A grid: each label beside its field, right-aligned on the baseline, sized to fit.
 
 **Verified.** The same grid drawn in a system alert to a picture; Mac conformance 53 of 53. **Not verified:** in the app's own sheet, which only a person has seen.
+
 ### 2026-11-21 — B71: the native apps could not install an engine or offer installed ones (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer reported**, in the Mac app: "Install engine is greyed out, no engines available. WTF?" Then, on learning why no test had noticed: "How are the text and array engines getting attached for testing?" They are not attached: every test of a native app ran the two engines compiled into it.
@@ -1311,6 +1333,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Verified (agent):** nextest 1,569 of 1,570 (the known baseline failure); Python 224; `swift test` 88; Mac conformance 53 of 53 with the Library unchanged; four refusal launches exit 3 naming the location. The private-strings check: no match.
 
 **Still in history.** Past commits keep the names; the maintainer chose not to rewrite history.
+
 ### 2026-11-21 — B49: the persist test's too-big case pinned to a virtual clock (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer asked.** "Fix B49": the Python test of what isn't persisted failed on the Linux test host while it was busy, with a too-big result coming back cached.
@@ -1320,6 +1343,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Fix (agent; `python/tests/test_persist.py`, ~45 LOC).** The not-persisted test runs on a virtual clock patched into the executor's `time`, so a node's work is exactly what it sleeps; a new test pins the work either side of the limit (60 ms not persisted, 97 ms persisted). No SDK code changed. B37, the Rust twin, got a note, not a fix.
 
 **Verified, on the Linux test host.** With an injected 40 ms stall on large `np.full`, the old file failed 3 of 3 with the host quiet and the new one passed 3 of 3. Under a self-made load (CPU spinners and memory churners), old 6 of 10 failed, new 30 of 30 passed, full Python suite 225 of 225; quiet, new 30 of 30 and the suite 225 of 225. `ruff check` clean. No Rust was built or run.
+
 ### 2026-11-21 — B70: the Mac app could not make a new graph (Claude Fable 5.2)
 
 **What the maintainer reported**, on first opening the Mac build: "I can't create a new graph? Only open an old one?" Offered an untitled graph at launch or a button on the Open panel, they chose "1".
@@ -1653,6 +1677,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **What the agent did (26 lines added and 4 removed in `crates/session/src/doc_cmds.rs`'s tests; 5 and 1 in `doc_edits.rs`'s module comment).** The test saves through a helper that writes again, a millisecond later, until the copy's stamp moves (for at most 5 s). The module comment states the timestamp limit. After: 0 of 100 alone and 0 of 200 loaded.
 
 **Not done.** A copy on a file system whose clock ticks more slowly than the 500 ms poll (FAT) could still hide a same-size save; the agent left that as a documented limit. Not run on the Mac.
+
 ### 2026-11-20 — B33: the hostile-files test timed a bounded SVG draw (Claude Opus 5.5)
 
 **Asked for.** The maintainer said "start tasks for addressing bugs". This is B33, one of three tests that failed only under the Linux test host's full parallel run.
@@ -1662,6 +1687,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **What the agent did (16 lines added and 4 removed in `crates/media/tests/hostile.rs`; no product code).** The picture decoders are still timed. SVG rasters are now checked against the clamp: each side at most 4096, at most `MAX_RENDER_PIXELS`, and a buffer of exactly w × h × 4. After: 0 of 200 under the same load.
 
 **Limits.** The agent tried a mutation that loosened the clamp in `svg::render_size`, and the test still passed. `plumcraft_svg::render` refuses anything over 16 Mi pixels on its own, so the new check is a second line behind that one. A loosened clamp is caught only if both limits change. Not run on the Mac.
+
 ### 2026-11-20 — B32: `values_never_wait_for_an_engine` timed the editor's work, not a wait (Claude Opus 5.5)
 
 **Asked for.** The maintainer said "start tasks for addressing bugs"; this is B32, one of three tests that failed only under the Linux test host's full parallel run.
@@ -1671,6 +1697,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **What the agent did (148 lines added and 37 removed in `crates/ui/tests/engine_thread.rs`; no product code).** A gate in the test's slow connection holds each `resolve` until the editor has drawn three frames with it held; the test fails if the gate gives up on one. Frame times are printed, no longer asserted. A deliberate fault (the Watched panel spinning on its pending value) made it fail with "a frame waited for a held resolve". After: 0 of 200 under the same load.
 
 **Not done.** The in-place spectrogram still stalls the editor's thread by tens of milliseconds; moving it to a worker is left to a separate change. Not run on the Mac.
+
 ### 2026-11-20 — N3 slice 1: moves as undo steps, a wire dropped on empty canvas, the suite in two halves (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **Asked for.** The maintainer's answers at N2's exit, "N2 exit: 1A; 2A; 3A; 4A; 5A; 6A; 7A; 8A; 9A; 10A": N3 goes ahead; a move drag becomes one undo step (3A); a new wire dropped on empty canvas opens the filtered palette (8A). The controller cut N3 into five slices and made this one the core's groundwork.
@@ -1686,6 +1713,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Not verified.** No native shell has called any of it; nothing ran on an iOS device or simulator. The agent made a dozen choices the maintainer has not reviewed (listed in `claude-debug/native-n3-slice1.md`), among them the one-second joining rule and egui binding the arrow keys.
 
 **The controller (Fable).** Recorded the maintainer's ten answers in note 24; committed the iPad spike's gestures on `spike/ios` under 10A; added the `Cargo.lock` line slice 4's commit had left out.
+
 ### 2026-11-20 — B31: the media wake test read too early, and a wake `blocking` lost (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **Asked for.** The maintainer's "start tasks for addressing bugs"; the controller gave this agent B31, with the question of whether the media service delivers a result before it wakes the shell.
@@ -1699,6 +1727,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Defects in this work.** The test for the worker skipping a settled request first asked for bytes, which a worker shares rather than reads again, so it passed with the skip removed. It now asks for a rendition and fails without the skip (3 reads, want 2). This came to light when the controller asked about a second intermittent test in the same file.
 
 **Not verified.** No shell (Swift, Kotlin, egui) was run against the change; nothing measured how often a shell actually hit the lost wake (a shell that draws in frames asks again every frame and would not notice). Not run on the Mac.
+
 ### 2026-11-20 — B30: video frames pass through on ffmpeg before 5.1 (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **Asked for.** The maintainer said "start tasks for addressing bugs"; this task was B30 (#113), on the Linux test host.
@@ -1754,6 +1783,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **Checked.** With `CARGO_TERM_COLOR=always` the old script fails on the Mac with CI's exact message and the new one passes.
 
 **What the AI had wrong.** It filed this as a Linux failure and looked at the Rust version and the target's dependency set. It was neither: the gate passes on the Linux test host under both Rust versions. One CI run that printed the tree showed the escape codes at once; that print should have been the first step, a day earlier.
+
 ### 2026-11-19 — N2 slice 1: the selection and the canvas's actions as commands (Claude Opus 5.5 agent; Claude Fable 5.2 controlling)
 
 **What the maintainer asked for.** "go for N2"; "same arrangement for N2".
@@ -1769,6 +1799,7 @@ The maintainer: "Make .plum the default file extension for all graphs". FR2 had 
 **What the maintainer asked for.** "Drop all MD5 tests from the active tests."
 
 **What the AI did** (+15 −18 in `.github/workflows/ci.yml`). The Rust and Python test steps ran once under md5 and once under b3; they now run once, under b3, the default algorithm. No test was removed: tests that name md5 handles as fixtures still run, under b3. The AI read "active tests" as CI's runs; that reading is the AI's.
+
 ### 2026-11-19 — B29: the engine state went down after the failures it explains (Claude Fable 5.2)
 
 **What the maintainer asked for.** "fix B28,29".
@@ -2272,6 +2303,7 @@ The fixtures `tests/fixtures/generate/simplex.json` and `tests/fixtures/math/ref
 - **Left hidden:** Stroke's `widthPoints` and `gradientMode`, which VectorCraft says `stroke.set` ignores. They are now in the coverage baseline (`params_coverage.json`).
 
 **Defects in AI-written checks:** the first Recolor check used an empty map, so Global Adjust had nothing to change. That is VectorCraft's documented behaviour, not a pack fault, and the check was redone with a map row. The first PhotoCraft graph named port names the pack doesn't have; `check` caught it.
+
 ### 2026-11-06 — B16 (#54): JSON ↔ Table, and CSV separators (Claude Opus 5.5)
 
 **What the maintainer asked:** "anything tabular should be convertible to a TABLE (csv, grid objects, etc)" (B16), then "Do B16".
@@ -2313,6 +2345,7 @@ The fixtures `tests/fixtures/generate/simplex.json` and `tests/fixtures/math/ref
 - **Tests:** the hostile test changed to refuse `ANY` only as a `to`, and a new test covers the last resort.
 - **Checked:** the headless editor ran Word count → Convert → Bytes as Array and gave `[51]`.
 - **Docs:** interface.md and `20-convert.md` 6.7.
+
 ### 2026-11-06 — B14 (#49): a port's value on hover, and click to watch (Claude Opus 5.5)
 
 **What the maintainer asked:** "ports should hover reveal the available value even if no wire is connected, click should watch the port value" (B14), then "Do B14, B15".
@@ -2517,6 +2550,7 @@ The fixtures `tests/fixtures/generate/simplex.json` and `tests/fixtures/math/ref
 - **No retries:** nextest doesn't retry failures, so a flaky test fails the run. B11, which failed both of this PR's first runs, is fixed in #37.
 
 **Defect in AI-written records, caught by this PR's first run:** the AI had recorded B11 (#33) as "likely too short a 5 s wait", read from the line number alone. Under nextest the test failed a third time, and its message shows the assertion that fails: lines 254–256, the `EngineDown` event or the second build, checked the moment the reply arrives. That's a race between the reply and the rebuild, which a longer wait wouldn't fix. `docs/BUGS.md` and #33 (retitled, with a correction comment) now say so.
+
 ### 2026-11-05 — B11: the panicking-node test raced the rebuild (#33) (Claude Opus 5.5)
 
 **What the maintainer asked:** "Add as B11", then "Fix B11". Under cargo-nextest (#36) the test was failing every run.
@@ -2558,6 +2592,7 @@ The AI's first diagnosis, "too short a 5 s wait", is recorded as wrong in `docs/
 **What the maintainer asked:** "Where we say "painting" say "impression"".
 
 **What the AI did:** one line. The synesthesia demo's description (`apps/plumcraft-editor/demos/synesthesia.json`) now says music and a voice "become an impression become a poster". The other three uses of the word were left, and the AI said why: the verb (ROADMAP's "Mask painting through PhotoCraft", the ComfyUI note's "mask painting"), ComfyUI's own term ("Inpainting"), and a stock image's style name ("Oil painting" in `plums/CREDITS.md`). PhotoCraft's `pc.oil_paint` kind is that app's name and stays.
+
 ### 2026-11-05 — An XML viewer (B4, #26) (Claude Opus 5.5)
 
 **What the maintainer asked:** "bug: No build in viewer for XML files.", then "Fix B1 and B4". The AI read "build in" as "built-in" and recorded that reading in the bug.
