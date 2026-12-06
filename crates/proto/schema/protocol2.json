@@ -3670,6 +3670,11 @@
           },
           "type": "array"
         },
+        "editor": {
+          "additionalProperties": true,
+          "description": "`done` and `cached`: what the node's value editors need from this run, by editor kind, as\nthe reply's `NodeReport.editor` says it, sent as the node finishes so an editor has it\nbefore the run ends (B195). Optional: without it, the reply's counts.",
+          "type": "object"
+        },
         "error": {
           "anyOf": [
             {

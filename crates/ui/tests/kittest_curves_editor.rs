@@ -62,13 +62,13 @@ fn the_curves_editor_draws_the_run_and_edits_through_the_core() {
     let conn: Arc<dyn Connection> = Arc::new(InProc(host));
     let app = EditorApp::new(s).with_link(Link::start(conn, "in-process", None).unwrap());
     let mut h = common::harness_pictured(app, egui::vec2(1400.0, 900.0));
-    h.state_mut().try_run("node.editor", &json!({"node": c})).unwrap();
-    h.run_steps(3);
+    // opened with nothing from a run, it has its node run on its own for its data (B195)
+    let opened = h.state_mut().try_run("node.editor", &json!({"node": c})).unwrap();
+    assert!(opened.get("fetching").is_some(), "a run for the editor's data: {opened}");
+    h.run_steps(1);
     assert_eq!(editor_state(&mut h)["kind"], "curves", "egui's own editor, not the value window");
-    assert!(h.get_by_label("Equalize").accesskit_node().is_disabled(), "no histogram before a run");
 
-    // a run: the histogram and the live preview of the one channel
-    h.state_mut().try_run("run.start", &json!({})).unwrap();
+    // the node's own run: the histogram and the live preview of the one channel
     until(&mut h, "the preview", |h| editor_state(h)["preview"] == true);
     h.run_steps(2);
     assert!(h.query_by_label("Red").is_none(), "one channel: All only");

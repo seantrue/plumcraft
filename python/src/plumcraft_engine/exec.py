@@ -61,6 +61,21 @@ MAX_SHEET = 256
 # Bytes the store writes and reads back per ms, roughly (an SSD's ~200 MB/s): a result is persisted
 # only when writing it and reading it back would cost well under computing it (spec 14.5).
 STORE_BYTES_PER_MS = 200_000.0
+# The output key under which a node puts what a value editor needs from its run (a dict: editor
+# kind -> data, spec 7.4 and `NodeReport.editor`), as the Rust SDK's `exec::EDITOR_KEY`. Not a
+# port: kept with the outputs in the memo, so a cached run sends it too.
+EDITOR_KEY = "_editor"
+# The output key under which a node puts a picture for its editor (an array, shown as its first
+# `auto` view, at most `EDITOR_PICTURE_PX` a side): it goes into each kind's data under `picture`
+# as an `rgba8` rendition; `_editor_picture:<name>` goes under `<name>` the same way.
+EDITOR_PICTURE_KEY = "_editor_picture"
+EDITOR_PICTURES_PREFIX = "_editor_picture:"
+EDITOR_PICTURE_PX = 2048
+
+
+def is_editor_key(key: str) -> bool:
+    """Is `key` one of a node's editor outputs rather than a port?"""
+    return key == EDITOR_KEY or key == EDITOR_PICTURE_KEY or key.startswith(EDITOR_PICTURES_PREFIX)
 
 
 class Memo:
@@ -248,10 +263,16 @@ def run_values(
         if hit is not None:
             ms = (time.monotonic() - t0) * 1000.0
             thumb = _preview(r, engine, d, nid, watch, hit, watched, plane)
+            # the editor's data with the record, so an editor has it before the run ends (B195)
+            editor = _editor_data(hit, plane)
             rec = status(nid, "cached")
             rec["ms"] = ms
+            if editor:
+                rec["editor"] = editor
             r.record(rec)
             report = {"state": "cached", "ms": ms, "memo": {"plan_key": key, "source": source, "computed_ms": computed_ms}}
+            if editor:
+                report["editor"] = editor
             if content is not None:
                 report["memo"]["content_key"] = content
             if thumb is not None:
@@ -285,10 +306,15 @@ def run_values(
         elif error is None:
             # The preview, the moment the node finishes and before anything downstream starts.
             thumb = _preview(r, engine, d, nid, watch, outputs, watched, plane)
+            editor = _editor_data(outputs, plane)
             done = status(nid, "done")
             done["ms"] = ms
+            if editor:
+                done["editor"] = editor
             r.record(done)
             report: dict[str, Any] = {"state": "done", "ms": ms}
+            if editor:
+                report["editor"] = editor
             if thumb is not None:
                 report["thumb"] = thumb
             if nid in targets:
@@ -629,7 +655,38 @@ def _name_lists(nid: str, outputs: dict[str, Any]) -> dict[str, Any]:
 def _target_outputs(engine: Engine, d: dict, outputs: dict, plane: data.Plane) -> dict:
     """A target's outputs as the reply carries them, each crossing as `Plane.port_value` decides."""
     ports = {p["name"]: p.get("type", "") for p in d.get("outputs") or []}
-    return {k: plane.port_value(_media(engine, ports.get(k, "")), v) for k, v in outputs.items()}
+    return {k: plane.port_value(_media(engine, ports.get(k, "")), v) for k, v in outputs.items() if not is_editor_key(k)}
+
+
+def _editor_data(outputs: dict, plane: data.Plane) -> dict:
+    """What a node's value editors need from this run (`NodeReport.editor`): its `EDITOR_KEY` dict,
+    kind by kind, each with the `EDITOR_PICTURE_KEY` picture as `picture` (and each
+    `_editor_picture:<name>` as `<name>`) when the node gave one and the kind's data has none. Empty
+    when the node gave none. As the Rust SDK's `exec::editor_data`."""
+    kinds = outputs.get(EDITOR_KEY)
+    if not isinstance(kinds, dict):
+        return {}
+    pictures = []
+    for k, v in outputs.items():
+        field = "picture" if k == EDITOR_PICTURE_KEY else k[len(EDITOR_PICTURES_PREFIX) :] if k.startswith(EDITOR_PICTURES_PREFIX) else ""
+        if not field or not isinstance(v, np.ndarray):
+            continue
+        t = arrays.thumb(v, EDITOR_PICTURE_PX)
+        r = plane.rgba8(t, "editor") if t is not None else None
+        if r is not None:
+            pictures.append((field, r))
+    out = {}
+    for kind, d in kinds.items():
+        if isinstance(d, dict):
+            d = dict(d)
+            for field, p in pictures:
+                d.setdefault(field, p)
+        out[str(kind)] = d
+    try:
+        json.dumps(out, allow_nan=False)
+    except (TypeError, ValueError):  # what isn't JSON can't go on the wire: the editor gets none
+        return {}
+    return out
 
 
 def _preview(r: _Run, engine: Engine, d: dict, nid: str, watch: list[dict], outputs: dict, watched: list[dict | None], plane: data.Plane) -> dict | None:

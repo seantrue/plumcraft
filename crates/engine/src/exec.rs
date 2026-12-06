@@ -457,8 +457,11 @@ pub fn run_values(
             let hit = outputs;
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
             let thumb = preview(&mut r, engine, &def, id, req, &hit, &mut watch, plane);
+            // the editor's data with the record, so an editor has it before the run ends (B195)
+            let editor = editor_data(&hit, plane);
             let mut rec = StatusRecord::new(id, NodeState::Cached);
             rec.ms = Some(ms);
+            rec.editor.clone_from(&editor);
             r.record(rec);
             let outputs = target_outputs(engine, &def, req, id, &hit, plane);
             let report = NodeReport {
@@ -466,7 +469,7 @@ pub fn run_values(
                 ms,
                 thumb,
                 outputs,
-                editor: editor_data(&hit, plane),
+                editor,
                 memo: Some(MemoInfo {
                     plan_key: key.clone().unwrap_or_default(),
                     content_key: content,
@@ -501,8 +504,10 @@ pub fn run_values(
             Ok(outputs) => {
                 // The preview, the moment the node finishes and before anything downstream starts.
                 let thumb = preview(&mut r, engine, &def, id, req, &outputs, &mut watch, plane);
+                let editor = editor_data(&outputs, plane);
                 let mut done = StatusRecord::new(id, NodeState::Done);
                 done.ms = Some(ms);
+                done.editor.clone_from(&editor);
                 r.record(done);
                 let report_outputs = target_outputs(engine, &def, req, id, &outputs, plane);
                 let memo_info = key.clone().map(|plan_key| MemoInfo { plan_key, content_key: content.clone(), source: None, computed_ms: Some(work_ms) });
@@ -510,15 +515,7 @@ pub fn run_values(
                 stats.computed_ms += work_ms;
                 reply.nodes.insert(
                     id.clone(),
-                    NodeReport {
-                        state: NodeState::Done,
-                        ms,
-                        thumb,
-                        outputs: report_outputs,
-                        memo: memo_info,
-                        editor: editor_data(&outputs, plane),
-                        ..Default::default()
-                    },
+                    NodeReport { state: NodeState::Done, ms, thumb, outputs: report_outputs, memo: memo_info, editor, ..Default::default() },
                 );
                 outcome.insert(id.clone(), Outcome::Done);
                 if let Some(k) = key.filter(|_| stores) {

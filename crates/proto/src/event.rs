@@ -93,6 +93,11 @@ pub struct StatusRecord {
     /// `preview` of a watched node with `display.stream` on: one per watch entry for it.
     #[serde(deserialize_with = "lenient_vec", skip_serializing_if = "Vec::is_empty")]
     pub display: Vec<Display>,
+    /// `done` and `cached`: what the node's value editors need from this run, by editor kind, as
+    /// the reply's `NodeReport.editor` says it, sent as the node finishes so an editor has it
+    /// before the run ends (B195). Optional: without it, the reply's counts.
+    #[serde(deserialize_with = "lenient_map", skip_serializing_if = "BTreeMap::is_empty")]
+    pub editor: BTreeMap<String, Value>,
 }
 
 impl StatusRecord {
@@ -370,6 +375,27 @@ mod tests {
         let e: Envelope = serde_json::from_str(r#"{"v": 2, "seq": 3, "kind": "node.status", "body": {"node_id": "n", "state": "melting"}}"#).unwrap();
         let Event::Status(r) = e.event else { panic!() };
         assert_eq!(r.state, NodeState::Unknown);
+    }
+
+    /// B195: a `done` record may carry the node's editor data; a junk `editor` is dropped, not the
+    /// record with it.
+    #[test]
+    fn a_done_record_carries_editor_data_and_junk_there_costs_only_itself() {
+        let e: Envelope = serde_json::from_str(
+            r#"{"v": 2, "seq": 1, "kind": "node.status", "run_id": "r", "generation": 1,
+                "body": {"node_id": "n", "seq": 2, "publisher": "p", "state": "done", "editor": {"mask": {"w": 4, "h": 3}}}}"#,
+        )
+        .unwrap();
+        let Event::Status(r) = &e.event else { panic!("not a status: {e:?}") };
+        assert_eq!(r.editor["mask"], serde_json::json!({"w": 4, "h": 3}));
+        let back: Envelope = serde_json::from_value(serde_json::to_value(&e).unwrap()).unwrap();
+        assert_eq!(back, e);
+        for junk in [r#""mask""#, "[1, 2]", "7"] {
+            let text = format!(r#"{{"v": 2, "seq": 1, "kind": "node.status", "body": {{"node_id": "n", "state": "done", "editor": {junk}}}}}"#);
+            let e: Envelope = serde_json::from_str(&text).unwrap();
+            let Event::Status(r) = e.event else { panic!("{junk}: the record went with it") };
+            assert!(r.editor.is_empty() && r.state == NodeState::Done, "{junk}");
+        }
     }
 
     #[test]

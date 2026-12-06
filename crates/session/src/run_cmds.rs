@@ -55,6 +55,39 @@ fn start(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(out)
 }
 
+/// Run, on their own, the nodes of open value editors that have nothing from a run yet (a
+/// document just opened, however cached its nodes are), so each editor gets its picture without
+/// a run of the whole graph (B195): only what they need upstream, and the watched entries that
+/// lie on the way. It waits while a run is in flight or due (one that computes the node sends
+/// its data the moment the node finishes) and while the graph waits for approval, and asks once
+/// per opening, so an engine that sends nothing for the kind isn't asked again and again. The
+/// host calls it every turn; `node.editor` calls it too. Returns the run's id when it started one.
+pub fn fetch_editor_data(s: &mut Session, now: Instant) -> Option<String> {
+    let open: std::collections::BTreeSet<&str> = s.views.editors.iter().map(|n| n.0.as_str()).collect();
+    s.run.editors_fetched.retain(|n| open.contains(n.as_str()));
+    if !s.connected || s.run.running || !s.run.outbox_is_empty() || s.run.auto_due_in(now).is_some() || s.run.review_due || s.graph().nodes.is_empty() {
+        return None;
+    }
+    let wanting: Vec<String> = s
+        .views
+        .editors
+        .iter()
+        .filter(|id| !s.run.editors_fetched.contains(&id.0))
+        .filter(|id| {
+            let kind = s.graph().node(id).and_then(|n| s.catalog().node(&n.kind)).and_then(|d| d.editor.as_ref()).map(|e| e.kind.as_str());
+            kind.is_some_and(|kind| s.run.node(&id.0).is_none_or(|r| !r.editor.contains_key(kind)))
+        })
+        .map(|id| id.0.clone())
+        .collect();
+    if wanting.is_empty() {
+        return None;
+    }
+    s.run.editors_fetched.extend(wanting.iter().cloned());
+    let base = crate::paths::base_folder(s.path());
+    let graph = crate::convert::runnable(s, base.as_deref());
+    Some(s.run.request_quietly(&graph, wanting, now).run_id)
+}
+
 fn cancel(s: &mut Session, _: &Value) -> Result<Value> {
     s.run.cancel();
     Ok(json!({"generation": s.run.generation}))

@@ -20,6 +20,21 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-06 — B195: a value editor's data as its node finishes, and fetched when missing (Claude Opus 5.5)
+
+**What the maintainer asked for:** the answer to B195's open question, "B195: both": send a node's editor data in a status event as the node finishes, and run the node on its own when its editor opens with none.
+
+**What the AI did** (by `git diff --numstat`, the regenerated schema aside: ~165 LOC of code, ~400 of tests, ~20 of docs):
+
+- **The event (~10, `crates/proto/src/event.rs`, `docs/interface.md` 9.3):** an optional `editor` on `StatusRecord`, read leniently so a junk value costs only itself, rather than a new event kind; an engine that doesn't send it still works through the reply.
+- **Both SDKs (~10 Rust, ~60 Python):** the `done` and `cached` records carry the same data as `NodeReport.editor`. The Python SDK had no editor data at all; it gains `_editor`, `_editor_picture` and `_editor_picture:<name>` outputs as the Rust SDK's, kept out of a target's outputs, and drops data that isn't JSON rather than fail the run.
+- **The session (~75, `run.rs`, `run_cmds.rs`, `graph_cmds.rs`; the core's pump, 3):** the record's data is taken as it arrives (the last run that sent any still wins). `fetch_editor_data` runs an open editor's node on its own once per opening, from `node.editor` and every pump turn, never over a run in flight or due, nor while the graph waits for approval; `RunState::request_quietly` sends only the watch entries on the way, so the slow node the panel shows is neither computed nor loses its display. The shells needed no change: the core's `windows` domain already changes with an editor's data.
+- **Tests:** `crates/editor-core/tests/editor_data_early.rs` (three, on the array engine with Paint Mask feeding a node held back until the test releases it), two session tests, a proto test, a Rust SDK test and two Python tests. Each new test was run once against the old code: the three end-to-end tests, the session record test and both SDK record tests failed (with the session part alone reverted, the record tests and two end-to-end tests failed; with the fetch alone disabled, the fetch test failed). The egui mask and curves kittests asserted "nothing … before a run" and were changed to expect the editor's own run.
+
+**Defects and detours in AI-written work:** no defect in the new code was caught by the tests. The change itself broke two existing egui kittests' assertions (no data before a run), which was the intended change of behaviour, not a regression; `cargo fmt` reformatted one struct literal in the Rust SDK. The agent's assigned worktree was a checkout of another repository, so the work was done in a new worktree of this one (`.wt/plumcraft-b195`).
+
+**Not verified:** the Mac, iPad and Windows shells were not built or launched, and the application where B195 was reported was not run; an engine that writes its records without either SDK must add the field itself.
+
 ### 2026-12-06 — B198 closed, not reproduced (Claude Opus 5.5)
 
 **What the maintainer asked for:** "Close b198". **What the AI did:** moved B198 to "Closed, not reproduced" in `docs/BUGS.md` (the section for bugs that stopped without a found cause, rather than "Fixed"), recording that the logging and the foreground request merged in PR #270 and that a target picked in the share panel was never checked; STATUS's share line says so. Docs only, ~3 LOC changed.

@@ -1,8 +1,10 @@
 # Status
 
-*Updated 2026-12-03.*
+*Updated 2026-12-06.*
 
 ## Where things stand
+
+- **B195 fixed: a value editor has its node's data as the node finishes, and fetches it when it has none (2026-12-06, branch `fix/b195-editor-data-early`), not committed.** The maintainer: "B195: both". A `done` or `cached` status record may carry the node's `editor` data (`docs/interface.md` 9.3), sent by both SDKs (the Python SDK gains `_editor` outputs, as the Rust SDK's) and taken by the session as it arrives, so a slow node downstream no longer keeps the mask editor waiting for the run's reply; an engine without it still works through the reply. An editor opened with nothing from a run (a document just opened) has its node run on its own, with what it needs upstream and none of the watched nodes beyond it (`run_cmds::fetch_editor_data`, `RunState::request_quietly`), once per opening and never over another run. No shell changed; the Mac, iPad and Windows shells were not built or launched.
 
 - **Windows share, B198 (2026-12-05, branch `fix/windows-share`).** The maintainer found Share doing nothing on Windows; not reproduced the next day (File › Share… and a pop-out's Share… each asked for the data and were dismissed by the panel's X, the ask cancelled). `Share` now logs each step and asks for the window it shares from to be in front first; the scripts gained `popout:NODE.PORT` and `share-popout`. Cause not established; B198 closed as not reproduced (2026-12-06). Not checked: a target picked in the panel.
 - **The craft packs against the current craft apps (2026-12-04, branch `fix/craft-pack-tests`, PR #269).** WordCraft's Export no longer sends `format` (`save_document` refuses it: an export action's `format = ""`); SoundCraft's Pan takes an optional Channel (`index`, which SoundCraft 0.21 wants for a stereo track); the params grammar reads a comma inside a key's prose (GridCraft's Export PDF description, unreadable before); the coverage baseline blessed for the apps' new parameters. Craft tests 130 of 130; tier 0 1375 of 1375.
