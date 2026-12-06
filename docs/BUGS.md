@@ -4,14 +4,6 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
-### B197. An engine too old to state its hash algorithm is refused with advice about the hash setting, not "update the engine"
-
-- Reported: 2026-12-04
-- Report: "bug:" (the maintainer, filing the message problem found while opening the OpenCV engine in the Windows app: "Opening CV engine gave: OpenCV: engine: OpenCV · Process (mode 2): 5 crashes in a minute; stopped. Last: engine unstated, editor b3: set HASH in the tree's .policy.json or COMMONKIT_HASH")
-- Context: Plummer for Windows (branch `feat/parity-small-gaps` build, on the Windows VM), Engine → OpenCV. The VM's `uv` tool install of `seantrue/plumcraft-opencv-engine` was old: `opencv_engine` 0.1.0 on `plumcraft_engine` 0.1.1, whose hello has no `algos`; the engine's `main` needs `plumcraft-engine>=0.3.1,<0.4`, which sends `{"algos": [current]}`. The shell had set `COMMONKIT_HASH=b3` (`ShellConfig.Prepare`), so the advice in the message could not help. Reinstalling the tool (`uv tool install --force --reinstall`) gave 0.1.1 on `plumcraft-engine` 0.3.1.
-- Where: `DataInfo::refusal`, `crates/proto/src/session.rs:172`: an empty `algos` gets the same advice as a mismatch ("engine unstated, editor b3: set HASH …"). Seen in the same message: the refusal was retried as a crash until the limit (5 in a minute) stopped the engine, though a retry can't change the engine's answer.
-- Issue: #266
-
 ### B195. The mask editor waits for the whole run before it has a picture
 
 - Reported: 2026-12-02, in an application built on the Mac shell: "Why do I have to run the graph even when it was already run?", with a screenshot of the Mask window saying "Run the graph to paint on its picture." over a graph showing results.
@@ -25,6 +17,7 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Reported: 2026-11-28 (an agent, running the C ABI tests for B185)
 - Report: the Rust tests print that commonkit read its policy file from the real cache folder, though a scratch store root was given: the policy lookup does not follow the root. Seen before the B185 change too.
 - Context: commonkit, by way of `crates/ffi` tests. Not confirmed by the controller. A fix belongs in commonkit.
+- Cause (2026-12-06, read in commonkit 0.3.0, `src/policy.rs`): by design, not a lookup that ignores the root. A process has one hash algorithm, resolved once at its first use (`policy::current`, a `OnceLock`) from the tree at `COMMONKIT_STORE_ROOT`, or the platform default, never from a store a test makes at its own root (`Store::new(root)` reads that root's limits, not the process's algorithm). The maintainer's shell exports `COMMONKIT_STORE_ROOT=/Volumes/CommonkitStore/store` (`~/.bashrc`), so a plain `cargo test` reads that tree's `.policy.json` (`HASH b3`, the limits) and announces it; it reads, never writes. The tiered test commands (`affected.py`) and CI set `COMMONKIT_STORE_ROOT` to a fresh run folder, and there the real file is not read. The risk is only that a plain `cargo test` follows the real tree's `HASH`.
 - Issue: none
 
 ### B181. An application's iPad build does not carry the icons
@@ -55,6 +48,7 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Reported: 2026-11-23, by an agent, as a related note under B148; split out 2026-11-25 when B148 was closed.
 - Report: in a window that hosts an AppKit view (an application's mask editor), `ui.screenshot` draws the SwiftUI controls as a black band while the screen is locked.
 - Cause: not known.
+- Deferred: 2026-12-06, the maintainer ("Defer B85,92,55,170"): no known cause, seen once or twice; it needs a session that reproduces it first.
 - Issue: none
 
 ### B163. A graph's banner keeps "the graph has N problem(s)" after the missing engine was added
@@ -123,13 +117,6 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Reported: 2026-11-23, the first run of every iPad UI test on the iPhone simulator (iPhone 17 Pro, one step larger text, portrait; branch `fix/b134-phone-add-node`, `conformance.sh gestures` with `PHONE=1`)
 - Report: "timed out waiting for inside the group", then no `crumb.0`. The picture at that moment (`n4s3-ui-inside-group.png`) shows the node palette for a dropped wire ("Search kinds that take this…", "18 kinds take this wire"): the gesture meant to enter the group began on, or was taken as, a drag from a pin. 7 of the 9 tests passed on the phone and 1 was skipped (the test engine's)
 - Not yet known: whether the test's target is too close to a pin at the phone's size (the test's own aim) or the gesture is read wrongly on a small screen (the app's). Not the same kind as B134: the palette it opened has its way out (Cancel, the swipe). In landscape on the same phone the test passes (B135's walk, 2026-11-23), so it is the portrait layout's
-### B137. iPad: a path chosen for a graph the core holds no file for is stored relative to "/"
-
-- Reported: 2026-11-23, found by the B133 conformance case on the iPad simulator (branch `fix/b133-path-browse`)
-- Report: answering the path ask with `/plumcraft-b133-nowhere/chosen.txt` set the value `plumcraft-b133-nowhere/chosen.txt`. A chosen path is stored relative to the workflow's folder when it lies inside it (`paths::chosen_path`); with no workflow path the base is the process's current directory (`paths::base_folder`), which for an iOS app is `/`, so every absolute path lies "inside" it and loses its leading `/`. An in-process engine whose current directory is also `/` still finds the file, so nothing visibly breaks today; an engine elsewhere (HTTP, another process) would look in its own folder. The Mac and egui start in a real folder and aren't affected the same way
-- Proposed: no current-directory fallback where the current directory is `/` (keep the path as chosen), or the shell names a base folder (the app's Documents) in the core's config
-- Issue: none
-
 ### B132. `plumcraft-text::conformance mode2_process::off_the_run_path` failed once on the Linux test host
 
 - Reported: 2026-11-22, the controller
@@ -159,6 +146,7 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Reported: 2026-11-21
 - Report: found by the person check's first runs (branch `native/n4-person-gate`)
 - Context: two crash reports (`Plummer-2026-11-21-210954.ips`, `…-211213.ips`, SIGSEGV): `swift_task_isCurrentExecutor` read a bad executor in `@objc CanvasView.isFlipped.getter` (during a menu's tracking) and in `@objc GraphWindowController.validateToolbarItem(_:)` (a toolbar validation timer), each right after the check's step had called the save panel's `ok(_:)` from inside the inbox's main-actor task. The likely cause: AppKit work that runs the run loop (a panel, a menu's tracking) inside a task's job lets other main-actor code run with that task's executor still current. A person's pick never runs inside a task, so this is probably the check's own defect; not shown to be impossible for the app (the `--then` steps' `menu:` and `context:` holds also run inside a task). Since the person check's steps run from the run loop itself (`PersonSteps.onRunLoop`), ten runs have not crashed.
+- Deferred: 2026-12-06, the maintainer ("Defer B85,92,55,170"): no known cause, seen once or twice; it needs a session that reproduces it first.
 - Issue: none
 
 ### B88. The Mac conformance case "the more-button opens the node's menu" failed once: the tap hit nothing
@@ -188,6 +176,7 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Reported: 2026-11-21
 - Report: found setting up the sound for the maintainer to hear (`native/n5-gate`)
 - Context: opening an Array to Audio value's window by a double click on its output pin, the window played at once twice out of six tries. The app's log says the Play button's `Click` handler ran (`sound: Play/Pause clicked`, then the core's `viewer.audio` state playing, seq 1), with no click of the script's on the button (the pointer was on the pin, outside the new window) and no key sent. With handlers added that log every pointer press, release and key on Play, three more tries didn't play. The core never starts a sound on its own (`viewer_state.rs`: `playing` starts false). Whether the Apple apps or egui do the same was not checked. Cause not found.
+- Deferred: 2026-12-06, the maintainer ("Defer B85,92,55,170"): no known cause, seen once or twice; it needs a session that reproduces it first.
 - Issue: none
 
 ### B55. On the Windows test VM a Plummer process stuck where nothing could end it, and the console session stopped starting programs
@@ -195,7 +184,8 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Reported: 2026-11-21
 - Report: found while taking N5 slice 4's screenshots (`native/n5-panels`); recorded under the standing "record bugs"
 - Context: a screenshot run launched the app (`edit-number`, 15:17) through a one-shot Interactive scheduled task, as every run does. It never wrote its first window to its status file. From then on no program started in the console session: every later scheduled task's process (cmd, PowerShell, the screenshot and input injectors) stayed at its start, and the app's process and the console host and terminal processes launched with it couldn't be ended (`Stop-Process` and `taskkill` reported success or access denied, and the processes stayed). Windows logged a `LiveKernelEvent` (code `1cc`) at 15:31 and an application hang in another app. A program started from the SSH session (session 0) still runs. The VM was not restarted (the brief: never restart it); the stuck processes are still there. Whether the app caused it, or the VM's display driver did and the app was the first to meet it, is not known.
-- Looked at after the maintainer restarted the VM: Windows logged `LiveKernelEvent` `1cc` (a kernel resource held too long, a live dump in `C:\WINDOWS\LiveKernelReports\ResourceTimeout-20261121-1520.dmp`) at 15:20, three minutes after the stuck launch, and again at 15:30 and 15:31 with hang reports for two system apps (the Store, the AAD broker). There was no crash or hang report for the stuck Plummer itself, no WerFault and no debugger attached, and the app never wrote its first window to its status file, so it stuck before any window, sheet or dialog of its own was shown, not on a modal sheet and not in a crashed composition thread. Every launch then went through `cmd /c` in a console that Windows handed to Windows Terminal (its default terminal), and Windows Terminal, OpenConsole and conhost started with that launch were among the processes nothing could end. Since the restart every scripted launch runs under `conhost.exe --headless`, so no terminal is started; it did not recur in the seven launches for the suite after the restart (four on ARM64, two on x64, one from the Mac's runner); later the VM stopped answering altogether (no ping, no SSH), and was left so. The dump was not opened (no kernel debugger on the VM). On `native/n5-gate` (2026-11-21, evening, after the maintainer restarted the VM with 10 GB): the person check (`native/windows/person-check.ps1`) ran twice to its end, the app quitting by File › Quit the second time; a minute later SSH accepted connections but sent nothing, ping still answered, and some minutes after that the VM stopped answering ping too. Whether this is B55 again is not known: nothing could be read from the VM. Twice more since: on 2026-11-21 at 22:36 (Mac clock), a minute after scripted double clicks on a pin and as `dotnet test` started; and on 2026-11-22 at 09:35:29, with the VM's emulated TPM turned off by the maintainer, about a minute into the person check, after cargo, the app build and four `dotnet test` runs had all passed without a lost ping. So the TPM is not the cause, or not the only cause. Each of the three came during or soon after a script that drove the app through UI Automation and SendInput; many such runs did not freeze it.
+- Looked at after the maintainer restarted the VM: Windows logged `LiveKernelEvent` `1cc` (a kernel resource held too long, a live dump in `C:\WINDOWS\LiveKernelReports\ResourceTimeout-20261121-1520.dmp`) at 15:20, three minutes after the stuck launch, and again at 15:30 and 15:31 with hang reports for two system apps (the Store, the AAD broker). There was no crash or hang report for the stuck Plummer itself, no WerFault and no debugger attached, and the app never wrote its first window to its status file, so it stuck before any window, sheet or dialog of its own was shown, not on a modal sheet and not in a crashed composition thread. Every launch then went through `cmd /c` in a console that Windows handed to Windows Terminal (its default terminal), and Windows Terminal, OpenConsole and conhost started with that launch were among the processes nothing could end. Since the restart every scripted launch runs under `conhost.exe --headless`, so no terminal is started; it did not recur in the seven launches for the suite after the restart (four on ARM64, two on x64, one from the Mac's runner); later the VM stopped answering altogether (no ping, no SSH), and was left so. The dump was not opened (no kernel debugger on the VM). On `native/n5-gate` (2026-11-21, evening, after the maintainer restarted the VM with 10 GB): the person check (`native/windows/person-check.ps1`) ran twice to its end, the app quitting by File › Quit the second time; a minute later SSH accepted connections but sent nothing, ping still answered, and some minutes after that the VM stopped answering ping too. Whether this is B55 again is not known: nothing could be read from the VM. Twice more since: on 2026-11-21 at 22:36 (Mac clock), a minute after scripted double clicks on a pin and as `dotnet test` started; and on 2026-11-22 at 09:35:29, with the VM's emulated TPM turned off by the maintainer, about a minute into the person check, after cargo, the app build and four `dotnet test` runs had all passed without a lost ping. So the TPM is not the cause, or not the only cause. Each of the three came during or soon after a script that drove the app through UI Automation and SendInput; many such runs did not freeze it
+- Deferred: 2026-12-06, the maintainer ("Defer B85,92,55,170"): no known cause, seen once or twice; it needs a session that reproduces it first..
 ### B39. `bytes_held_elsewhere_are_shared_not_read_again` failed once on the Linux test host
 
 - Reported: 2026-11-20
@@ -311,6 +301,23 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Issue: none
 
 ## Fixed
+
+### B137. iPad: a path chosen for a graph the core holds no file for is stored relative to "/"
+
+- Reported: 2026-11-23, found by the B133 conformance case on the iPad simulator (branch `fix/b133-path-browse`)
+- Report: answering the path ask with `/plumcraft-b133-nowhere/chosen.txt` set the value `plumcraft-b133-nowhere/chosen.txt`. A chosen path is stored relative to the workflow's folder when it lies inside it (`paths::chosen_path`); with no workflow path the base is the process's current directory (`paths::base_folder`), which for an iOS app is `/`, so every absolute path lies "inside" it and loses its leading `/`. An in-process engine whose current directory is also `/` still finds the file, so nothing visibly breaks today; an engine elsewhere (HTTP, another process) would look in its own folder. The Mac and egui start in a real folder and aren't affected the same way
+- Proposed: no current-directory fallback where the current directory is `/` (keep the path as chosen), or the shell names a base folder (the app's Documents) in the core's config
+- Fixed: 2026-12-06, branch `fix/b137-root-base-folder`: a root folder (`/`, a drive's root) is never a base, whether it is the current directory (`paths::base_folder`) or passed in (`paths::relative_to`), so a chosen path keeps its leading `/`. Test `paths::tests::a_root_folder_is_no_base` (fails without the fix: the base was `/`). Not run on the iPad simulator; the cause is the core's, shared by every shell.
+- Issue: none
+
+### B197. An engine too old to state its hash algorithm is refused with advice about the hash setting, not "update the engine"
+
+- Reported: 2026-12-04
+- Report: "bug:" (the maintainer, filing the message problem found while opening the OpenCV engine in the Windows app: "Opening CV engine gave: OpenCV: engine: OpenCV · Process (mode 2): 5 crashes in a minute; stopped. Last: engine unstated, editor b3: set HASH in the tree's .policy.json or COMMONKIT_HASH")
+- Context: Plummer for Windows (branch `feat/parity-small-gaps` build, on the Windows VM), Engine → OpenCV. The VM's `uv` tool install of `seantrue/plumcraft-opencv-engine` was old: `opencv_engine` 0.1.0 on `plumcraft_engine` 0.1.1, whose hello has no `algos`; the engine's `main` needs `plumcraft-engine>=0.3.1,<0.4`, which sends `{"algos": [current]}`. The shell had set `COMMONKIT_HASH=b3` (`ShellConfig.Prepare`), so the advice in the message could not help. Reinstalling the tool (`uv tool install --force --reinstall`) gave 0.1.1 on `plumcraft-engine` 0.3.1.
+- Where: `DataInfo::refusal`, `crates/proto/src/session.rs:172`: an empty `algos` gets the same advice as a mismatch ("engine unstated, editor b3: set HASH …"). Seen in the same message: the refusal was retried as a crash until the limit (5 in a minute) stopped the engine, though a retry can't change the engine's answer.
+- Fixed: 2026-12-06, branch `fix/266-old-engine-refusal`: the refusal's advice follows the cause (`DataInfo::refusal`): an engine listing no algorithm or both is built on an SDK from before 0.7.0 and is told to update ("Update the engine (for a Python engine, reinstall it so it gets plumcraft-engine 0.3.1 or later)"); one listing another single algorithm still gets the hash setting. The process host gives a refused engine up at once (`Ended::Refused`) instead of restarting it until "5 crashes in a minute". Tests: `hello_refuses_any_other_algorithm_list` (the advice by cause) and the text engine's `mode2_an_engine_refused_on_its_hello_is_not_restarted` (a real engine set to the other algorithm, started once; it failed without the fix with the reported "5 crashes in a minute; stopped. Last: engine md5, editor b3 …"). Not run on Windows or with an old OpenCV engine.
+- Issue: #266
 
 ### B176. Windows: a running node's face is never seen in "progress"; two conformance cases fail
 
