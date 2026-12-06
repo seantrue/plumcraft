@@ -254,6 +254,7 @@ fn node_editor(s: &mut Session, p: &Value) -> Result<Value> {
     if !opt_bool_param(p, "open", true)? {
         s.views.editors.retain(|n| *n != id);
         s.views.editors_raised.remove(&id.0);
+        s.run.editors_fetched.remove(&id.0);
         return Ok(json!({"node": id, "open": false}));
     }
     let node = s.graph().node(&id).ok_or_else(|| GraphError::UnknownNode(id.clone()))?;
@@ -270,7 +271,12 @@ fn node_editor(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         s.views.editors.push(id.clone());
     }
-    Ok(json!({"node": id, "kind": kind, "port": port, "open": true}))
+    // nothing from a run for it yet: run the node on its own for its data (B195)
+    let mut out = json!({"node": id, "kind": kind, "port": port, "open": true});
+    if let Some(run_id) = crate::run_cmds::fetch_editor_data(s, std::time::Instant::now()) {
+        out["fetching"] = json!(run_id);
+    }
+    Ok(out)
 }
 
 /// `node.cache {nodes, cache}`: whether the engine persists the nodes' results (spec 14.5):
@@ -573,7 +579,7 @@ pub(crate) fn specs() -> Vec<CommandSpec> {
             label: "Edit Value…",
             menu: &[],
             shortcut: None,
-            params: "{node: node id, open?: bool (default true)} -> {node, open, kind?, port?}: the editor the node names (NodeDef.editor) in a window of its own; refused for a node that names none, or a port on a wire",
+            params: "{node: node id, open?: bool (default true)} -> {node, open, kind?, port?, fetching?: run id}: the editor the node names (NodeDef.editor) in a window of its own; refused for a node that names none, or a port on a wire. An editor with nothing from a run yet has its node run on its own for its data (fetching: that run), unless a run is in flight or due",
             enabled: always,
             run: node_editor,
             journal: false,

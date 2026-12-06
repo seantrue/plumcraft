@@ -4,14 +4,6 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
-### B195. The mask editor waits for the whole run before it has a picture
-
-- Reported: 2026-12-02, in an application built on the Mac shell: "Why do I have to run the graph even when it was already run?", with a screenshot of the Mask window saying "Run the graph to paint on its picture." over a graph showing results.
-- Context: the editor's picture and start come in the node's `NodeReport.editor`, which the session takes from the run's final reply only (`crates/session/src/run.rs`, the reply loop) and keeps in memory, not with the graph. So a newly opened document has no picture until a run, however cached; and during a run the picture waits for the whole run, though the node finished long before.
-- Found (2026-12-02, debug prints in the session and engine, since removed): a graph where Paint Mask fed a slow stroke-watercolour simulation; Paint Mask was done in milliseconds and its editor data built, but the session had none until the run's final reply, which the slow node kept back for minutes. The editor said "Run the graph…" the whole time.
-- Open question: send the editor data as the node finishes (a status event), and run the node on its own when its editor opens with none (cached, milliseconds)?
-- Issue: none
-
 ### B187. Tests read commonkit's policy file from the real store's folder
 
 - Reported: 2026-11-28 (an agent, running the C ABI tests for B185)
@@ -301,6 +293,16 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Issue: none
 
 ## Fixed
+
+### B195. The mask editor waits for the whole run before it has a picture
+
+- Reported: 2026-12-02, in an application built on the Mac shell: "Why do I have to run the graph even when it was already run?", with a screenshot of the Mask window saying "Run the graph to paint on its picture." over a graph showing results.
+- Context: the editor's picture and start come in the node's `NodeReport.editor`, which the session takes from the run's final reply only (`crates/session/src/run.rs`, the reply loop) and keeps in memory, not with the graph. So a newly opened document has no picture until a run, however cached; and during a run the picture waits for the whole run, though the node finished long before.
+- Found (2026-12-02, debug prints in the session and engine, since removed): a graph where Paint Mask fed a slow stroke-watercolour simulation; Paint Mask was done in milliseconds and its editor data built, but the session had none until the run's final reply, which the slow node kept back for minutes. The editor said "Run the graph…" the whole time.
+- Open question: send the editor data as the node finishes (a status event), and run the node on its own when its editor opens with none (cached, milliseconds)?
+- Decided: 2026-12-06, the maintainer: "B195: both"
+- Issue: none
+- Fixed: 2026-12-06, branch `fix/b195-editor-data-early`: (a) `StatusRecord` gains an optional `editor` (`docs/interface.md` 9.3), the same as the reply's `NodeReport.editor`, which both SDKs send on a node's `done` or `cached` record (the Python SDK gains `_editor` outputs at all, as the Rust SDK's) and the session takes as the record arrives; the coordinator passes it through unchanged, and an engine without it still works through the reply. (b) An open editor with nothing from a run has its node run on its own (`run_cmds::fetch_editor_data`, from `node.editor` and every turn of the core's pump): only what the node needs, the watched entries on its way and no others (`RunState::request_quietly`), once per opening, never over a run in flight or due, nor while the graph waits for approval. The shells changed nothing: the core's `windows` domain already changes when an editor's data does. Tests that fail without it: `the_editor_has_its_nodes_data_while_a_slow_node_downstream_holds_the_run`, `opening_an_editor_with_no_data_runs_its_node_on_its_own`, `an_editor_opened_during_a_run_waits_for_it` (`crates/editor-core/tests/editor_data_early.rs`, Paint Mask feeding a node held back), `a_nodes_editor_data_arrives_with_its_done_record_before_the_reply` (session), `the_done_and_cached_records_carry_the_nodes_editor_data` (Rust SDK) and `test_the_done_and_cached_records_carry_the_nodes_editor_data` (Python SDK); the egui mask and curves kittests now expect the editor's own run. Not checked: the Mac, iPad and Windows shells were not built or launched, nor the application where it was reported; an engine that writes its status records without either SDK sends the field only once it adds it (until then its editors get the data with the reply, and (b) still serves them).
 
 ### B137. iPad: a path chosen for a graph the core holds no file for is stored relative to "/"
 

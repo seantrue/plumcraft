@@ -59,13 +59,12 @@ fn the_mask_editor_paints_on_the_run_and_strokes_through_the_core() {
     let mut h = common::harness_pictured(app, egui::vec2(1400.0, 900.0));
     // an unsaved document's edits go to the folder the person chose (here, a scratch one)
     h.state_mut().try_run("mask.folder", &json!({"folder": edits})).unwrap();
-    h.state_mut().try_run("node.editor", &json!({"node": p})).unwrap();
-    h.run_steps(3);
+    // opened with nothing from a run, it has its node run on its own for its picture (B195)
+    let opened = h.state_mut().try_run("node.editor", &json!({"node": p})).unwrap();
+    assert!(opened.get("fetching").is_some(), "a run for the editor's picture: {opened}");
+    h.run_steps(1);
     assert_eq!(editor_state(&mut h)["kind"], "mask", "egui's own editor, not the value window");
-    assert!(h.query_by_label("Mask canvas").is_none(), "nothing to paint on before a run");
-
-    h.state_mut().try_run("run.start", &json!({})).unwrap();
-    until(&mut h, "the run's picture", |h| editor_state(h)["picture"] == true);
+    until(&mut h, "the node's own run's picture", |h| editor_state(h)["picture"] == true);
     h.run_steps(3);
     assert!(h.get_by_label("Clear").accesskit_node().is_disabled(), "nothing painted yet");
     common::shot(&mut h, "mask-editor-after-run");

@@ -1177,6 +1177,9 @@ pub fn pump<H: Holder>(h: &mut H) -> Turn {
         Some(d) => t.again(d),
         None => {}
     }
+    // an open value editor with nothing from a run yet: its node run on its own (B195), once
+    // nothing else is running
+    plumcraft_session::run_cmds::fetch_editor_data(&mut h.doc_mut().session, now);
     if h.doc().session.run.awaiting_review() && invoke::open_prompt(&h.doc().asks).is_none() {
         let review = Box::new(h.doc().session.review());
         invoke::raise_prompt(h, Prompt::Review(review), By::Person);

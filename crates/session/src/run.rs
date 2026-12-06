@@ -199,6 +199,9 @@ pub struct RunState {
     held: Option<Box<RunRequest>>,
     /// Something other than a run (a save) asked for the approval.
     review_asked: bool,
+    /// Open editors whose node has been run once for their data since they opened
+    /// ([`crate::run_cmds::fetch_editor_data`]): not again until they open again.
+    pub(crate) editors_fetched: BTreeSet<String>,
     /// What the Watched panel shows; sent with every run.
     pub watch: Vec<WatchRequest>,
     /// Who asked for each watch entry ([`WatchRole`]): the Watched panel, a pop-out window, a
@@ -424,6 +427,19 @@ impl RunState {
     /// **Latest wins:** a run still in flight is superseded, so a [`Outgoing::Cancel`] for it
     /// goes out first; its late records and reply are ignored by generation either way.
     pub fn request(&mut self, graph: &Graph, targets: Vec<String>, watch: Vec<WatchRequest>, now: Instant) -> RunRequest {
+        self.request_with(graph, targets, Some(watch), now)
+    }
+
+    /// [`RunState::request`] for `targets` alone, what is watched left as it is: the watch
+    /// entries on nodes the run computes go with it, and the others keep their displays and are
+    /// not computed (B195: a node run for its editor's data, not the slow node the panel shows).
+    pub fn request_quietly(&mut self, graph: &Graph, targets: Vec<String>, now: Instant) -> RunRequest {
+        self.request_with(graph, targets, None, now)
+    }
+
+    /// `watch`: the request's watch list, which becomes what is watched; `None`, what is
+    /// watched now, as far as the targets reach.
+    fn request_with(&mut self, graph: &Graph, targets: Vec<String>, watch: Option<Vec<WatchRequest>>, now: Instant) -> RunRequest {
         if self.running
             && self.held.is_none()
             && self.generation > self.cancelled_through
@@ -445,26 +461,37 @@ impl RunState {
             .collect::<BTreeMap<String, PortValue>>();
         // the targets as the expanded graph names them (a Share Result's is what it shares)
         let targets = self.convert.targets_out(targets);
+        let bound: BTreeSet<&str> = inputs.keys().map(String::as_str).collect();
+        let (sent, keep_watch) = match watch {
+            Some(w) => (w, false),
+            None => {
+                let reach = needed(graph, &targets, &[], &bound);
+                (self.watch.iter().filter(|w| reach.contains(&w.node)).cloned().collect(), true)
+            }
+        };
         // Only what the run computes waits for it (B23): the rest keeps what it showed.
-        let needed = needed(graph, &targets, &watch, &inputs.keys().map(String::as_str).collect());
+        let needed = needed(graph, &targets, &sent, &bound);
+        drop(bound);
         let req = RunRequest {
             run_id: run_id.clone(),
             generation: self.generation,
             graph: GraphRef::Inline { graph: serde_json::to_value(graph).unwrap_or(Value::Null) },
             targets,
-            watch: self.convert.watch_out(&watch),
+            watch: self.convert.watch_out(&sent),
             scope: self.scope.clone(),
             inputs,
             ..Default::default()
         };
         self.reducer = Reducer::new(&run_id, self.generation);
         self.run_id = Some(run_id);
-        if watch != self.watch {
-            // A watch list from elsewhere (run.start's `watch`): the panel first, peeks after.
-            self.roles = (0..watch.len()).map(|i| if i == 0 { WatchRole::Panel } else { WatchRole::Peek }).collect();
+        if !keep_watch {
+            if sent != self.watch {
+                // A watch list from elsewhere (run.start's `watch`): the panel first, peeks after.
+                self.roles = (0..sent.len()).map(|i| if i == 0 { WatchRole::Panel } else { WatchRole::Peek }).collect();
+            }
+            self.watch = sent;
+            self.watched = vec![None; self.watch.len()];
         }
-        self.watch = watch;
-        self.watched = vec![None; self.watch.len()];
         self.running = true;
         self.started = Some(now);
         self.first_record = None;
@@ -558,7 +585,18 @@ impl RunState {
                 for d in &rec.display {
                     self.take_display(d);
                 }
-                self.sync_node(&rec.node_id, now)
+                let mut changed = self.sync_node(&rec.node_id, now);
+                // The node's editor data as it finishes, not when the whole run replies (B195):
+                // the last run that sent any wins, as from the reply.
+                if matches!(rec.state, NodeState::Done | NodeState::Cached)
+                    && !rec.editor.is_empty()
+                    && let Some(n) = self.nodes.get_mut(&rec.node_id)
+                    && n.editor != rec.editor
+                {
+                    n.editor.clone_from(&rec.editor);
+                    changed = true;
+                }
+                changed
             }
             Event::RunReply(reply) => self.apply_reply(reply, now),
             _ => false,
@@ -1012,6 +1050,70 @@ mod editor_payload_tests {
         newer.editor.insert("kind".into(), json!({"bins": [2]}));
         finish(&mut run, newer);
         assert_eq!(run.node("n1").unwrap().editor["kind"], json!({"bins": [2]}), "replaced");
+    }
+
+    /// B195: a node's editor data counts from its `done` record, while a slow node downstream
+    /// keeps the reply back; a reply then without any (an engine that sent it only with the
+    /// record) keeps it, and one with newer data replaces it.
+    #[test]
+    fn a_nodes_editor_data_arrives_with_its_done_record_before_the_reply() {
+        use plumcraft_proto::event::StatusRecord;
+        let now = Instant::now();
+        let graph = Graph::from_json(
+            r#"{"version": 1, "nodes": {"n1": {"kind": "k"}, "slow": {"kind": "k"}}, "wires": [{"from": {"node": "n1", "port": "o"}, "to": {"node": "slow", "port": "i"}}]}"#,
+        )
+        .unwrap();
+        let mut run = RunState::default();
+        let req = run.request(&graph, Vec::new(), Vec::new(), now);
+        let event = |seq: u64, rec: StatusRecord| Envelope::new(seq, 0.0, Some((&req.run_id, req.generation)), Event::Status(Box::new(rec)));
+        let mut done = StatusRecord { node_id: "n1".into(), publisher: "p".into(), seq: 2, state: NodeState::Done, ..Default::default() };
+        done.editor.insert("mask".into(), json!({"w": 4, "h": 3}));
+        let started = StatusRecord { node_id: "slow".into(), publisher: "p".into(), seq: 3, state: NodeState::Started, ..Default::default() };
+        assert!(run.apply_event(&event(1, done), now));
+        run.apply_event(&event(2, started), now);
+        assert!(run.running, "the slow node holds the run");
+        assert_eq!(run.node("n1").unwrap().editor.get("mask"), Some(&json!({"w": 4, "h": 3})), "from the record, before the reply");
+        let reply = RunReply {
+            run_id: req.run_id.clone(),
+            generation: req.generation,
+            nodes: [("n1".to_owned(), NodeReport { state: NodeState::Done, ..Default::default() })].into(),
+            ..Default::default()
+        };
+        assert!(run.apply_reply(&reply, now));
+        assert_eq!(run.node("n1").unwrap().editor.get("mask"), Some(&json!({"w": 4, "h": 3})), "a reply without any keeps it");
+        // a record of an older run counts for nothing
+        let old = req;
+        let req = run.request(&graph, Vec::new(), Vec::new(), now);
+        let mut stale = StatusRecord { node_id: "n1".into(), publisher: "p".into(), seq: 9, state: NodeState::Done, ..Default::default() };
+        stale.editor.insert("mask".into(), json!({"w": 1, "h": 1}));
+        run.apply_event(&Envelope::new(3, 0.0, Some((&old.run_id, old.generation)), Event::Status(Box::new(stale))), now);
+        assert_eq!(run.node("n1").unwrap().editor.get("mask"), Some(&json!({"w": 4, "h": 3})), "an older run's record is ignored");
+        assert!(req.generation > old.generation);
+    }
+
+    /// B195: a run for an editor's data computes its node and what it needs, and leaves what is
+    /// watched as it is: an entry downstream keeps its display and isn't computed.
+    #[test]
+    fn a_quiet_request_leaves_the_watch_and_its_displays_alone() {
+        let now = Instant::now();
+        let graph = Graph::from_json(
+            r#"{"version": 1, "nodes": {"up": {"kind": "k"}, "n1": {"kind": "k"}, "slow": {"kind": "k"}},
+                "wires": [{"from": {"node": "up", "port": "o"}, "to": {"node": "n1", "port": "i"}},
+                          {"from": {"node": "n1", "port": "o"}, "to": {"node": "slow", "port": "i"}}]}"#,
+        )
+        .unwrap();
+        let mut run = RunState::default();
+        run.set_watch(WatchRole::Panel, Some(WatchRequest::new("slow", "o")));
+        run.set_watch(WatchRole::Popout(1), Some(WatchRequest::new("up", "o")));
+        let shown = Display::new("slow", "o");
+        run.set_display(WatchRole::Panel, Some(shown.clone()));
+        let req = run.request_quietly(&graph, vec!["n1".into()], now);
+        assert_eq!(req.targets, vec!["n1".to_owned()]);
+        assert_eq!(req.watch.iter().map(|w| w.node.as_str()).collect::<Vec<_>>(), vec!["up"], "only the entry on the way");
+        assert_eq!(run.needed, BTreeSet::from(["up".to_owned(), "n1".to_owned()]), "not the slow node");
+        assert_eq!(run.watch.len(), 2, "what is watched stays");
+        assert_eq!(run.entry(WatchRole::Panel).and_then(|(_, d)| d), Some(&shown), "and its display");
+        assert_eq!(run.role(0), WatchRole::Panel);
     }
 }
 
