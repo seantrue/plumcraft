@@ -46,7 +46,8 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Reported: 2026-11-25, seen by the controlling session three times in one day (the first run of #225, `main`'s merge commit of #225, the first run of #228); not reported by the maintainer.
 - Report: the `gate` job fails in "Post Run astral-sh/setup-uv@v6" with "Timeout (300s) when waiting for lock on" the setup-uv cache folder; every step before it, the tests among them, has passed. A re-run of the job passed each time it was tried.
 - Effect: `main` is protected on this job, so a merge waits for a re-run; `main`'s own run after a merge can show red with nothing wrong.
-- Cause: not looked for.
+- Cause (2026-12-06, from the log of `main`'s failed run of 2026-11-28): when the job ended a `uv` process and its `python` child were still running ("Terminate orphan process: pid (51389) (uv)", "(python)"): a Python engine a test started through uv outlived the tests and held uv's cache lock, which setup-uv's clean-up (`uv cache prune`) waited 300 s for. nextest reported no leak. Which test left it is not known.
+- Done (branch `fix/b178-ci-leftover-engines`): the gate job's last step, run whatever came before, lists any `uv` or `python` processes still running (pid, parent, age, command line) as a warning and ends them, so the clean-up finds the lock free and the next run that leaves one names it. Stays open until a run shows which test leaves the engine, and that test is fixed.
 - Issue: none
 
 ### B170. Mac: the offscreen picture of a window hosting an AppKit view draws the SwiftUI controls as a black band when the screen is locked

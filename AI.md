@@ -20,6 +20,11 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-06 — B178: CI's clean-up timeout, its cause found and worked around (Claude Opus 5.5)
+
+**What the maintainer asked for:** "Fix real defects". **What the AI did:** read the logs of the failed runs (three in clean-up since 2026-11-25), found the orphaned `uv` and `python` processes ended by the runner after the failed clean-up, and added a last gate step (`.github/workflows/ci.yml`, ~16 lines) that lists and ends them first. The shared setup action in yapocis-rs, where setup-uv runs, was left alone. **Not done:** the test that leaves the engine running is not found (nextest flagged no leak), so the defect itself is not fixed; the step is checked only for YAML and shell syntax until CI runs it.
+
+
 ### 2026-12-06 — B198 closed, not reproduced (Claude Opus 5.5)
 
 **What the maintainer asked for:** "Close b198". **What the AI did:** moved B198 to "Closed, not reproduced" in `docs/BUGS.md` (the section for bugs that stopped without a found cause, rather than "Fixed"), recording that the logging and the foreground request merged in PR #270 and that a target picked in the share panel was never checked; STATUS's share line says so. Docs only, ~3 LOC changed.
