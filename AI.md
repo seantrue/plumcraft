@@ -20,6 +20,10 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-07 — Release 0.8.2 (Claude Opus 5.5)
+
+The maintainer: "Bump the versions for plumcraft, plumimpress, and rebuild installers", then chose a patch, no crates on crates.io, and Mac installers only. Done as 0.8.1 was (b26d257a): `[workspace.package]` and the workspace's `=0.8.2` crate pins, the two crates with their own `version`, `native/apple/Config/Version.xcconfig`'s marketing version, `plumcraft_text.__version__` and its golden schema, `Cargo.lock`, and the acknowledgements (`scripts/acknowledgements.sh`: only the editor's own version changed in `rust.json`). The changelog's Unreleased section becomes 0.8.2, with the B199/B200 insert placement entry it lacked.
+
 ### 2026-12-07 — CI: cached Rust dependencies stay past a quiet week (Claude Opus 5.5)
 
 **Asked:** the maintainer approved fix R1 of the coordinator's research note on why Rust CI recompiles unchanged dependencies, "CP with PRs", for plumcraft as for yapocis-rs and impressionist-rs, where the same step was merged earlier the same day.
