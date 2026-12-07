@@ -1434,6 +1434,9 @@ impl Document {
     }
 }
 
+/// Space between the canvas's content and a graph inserted below it ([`Document::below_content`]).
+pub const BELOW_GAP: f32 = 80.0;
+
 impl Host for Document {
     fn session(&self) -> &Session {
         &self.session
@@ -1459,6 +1462,12 @@ impl Host for Document {
     }
     fn group_to_ungroup(&self) -> Option<plumcraft_graph::GroupId> {
         Document::group_to_ungroup(self)
+    }
+    fn show_made(&mut self, made: &Value) {
+        self.reveal_made(made);
+    }
+    fn below_content(&self) -> Option<[f32; 2]> {
+        Document::below_content(self)
     }
     fn sizes(&self, nodes: &[String], groups: &[plumcraft_graph::GroupId]) -> std::collections::BTreeMap<String, [f32; 2]> {
         let nodes: Vec<plumcraft_graph::NodeId> = nodes.iter().map(|n| plumcraft_graph::NodeId::from(n.as_str())).collect();
@@ -1794,6 +1803,45 @@ impl Document {
             .filter(|_| self.focus.is_none())
             .map(|f| crate::geometry::face_rect(f.pos, Some(&crate::geometry::FaceGeometry { size: f.size, ..Default::default() })));
         crate::geometry::fit_rect(rects, frames)
+    }
+
+    /// Where an insert goes on a shell with no canvas centre (B200): [`BELOW_GAP`] below the
+    /// lowest face or frame shown now, at the size the core has for each, level with the leftmost.
+    /// None on an empty canvas (the session then places it as the file has it).
+    pub fn below_content(&self) -> Option<[f32; 2]> {
+        let r = self.fit_rect()?;
+        let m = f64::from(crate::geometry::FIT_MARGIN);
+        Some([(r[0] + m) as f32, (r[3] - m) as f32 + BELOW_GAP])
+    }
+
+    /// Reveal what an insert made (`graph.insert`'s reply, its `nodes`), as `canvas.reveal` does
+    /// one node: the view centred on the faces they show on (a node's own, or the proxy of a
+    /// collapsed group holding it), at the size the core has for each. B199: the native shells
+    /// give no canvas centre, so an insert lands below the graph, and nothing showed where; the
+    /// second component inserted seemed not to arrive. Nothing is revealed when no made node is
+    /// on a face shown now (inside a group not entered).
+    pub fn reveal_made(&mut self, made: &Value) -> Option<Value> {
+        let graph = self.session.graph();
+        let nodes: Vec<plumcraft_graph::NodeId> =
+            made.get("nodes").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(plumcraft_graph::NodeId::from).collect();
+        let mut want: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for n in &nodes {
+            want.insert(n.0.clone());
+            for (g, grp) in &graph.groups {
+                if grp.collapsed && graph.group_members(g).contains(n) {
+                    want.insert(format!("group:{g}"));
+                }
+            }
+        }
+        let texts = std::collections::HashMap::new();
+        let faces = crate::scene::faces(&self.scene_inputs(&crate::theme::DEFAULT, None, &texts, &[]));
+        let shown: Vec<&crate::scene::Face> = faces.iter().filter(|f| want.contains(&f.id)).collect();
+        let first = shown.first()?.id.clone();
+        let rect = crate::geometry::fit_rect(shown.iter().map(|f| crate::geometry::face_rect(f.pos, self.geometry.get(&f.id))), std::iter::empty())?;
+        let node = first.strip_prefix("group:").map_or(first.clone(), str::to_owned);
+        let seq = self.reveal.as_ref().map_or(0, |r| r.seq).wrapping_add(1);
+        self.reveal = Some(crate::scene::Reveal { seq, node: node.clone(), rect });
+        Some(json!({"node": node, "seq": seq, "rect": rect}))
     }
 
     /// Ask the shell's view for a fit (`canvas.fit`): `{fit: true, seq, rect}` (rect null when

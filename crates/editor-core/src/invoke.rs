@@ -366,6 +366,17 @@ pub trait Host {
     fn canvas_center(&self) -> Option<[f32; 2]> {
         None
     }
+    /// Bring what an insert made (`graph.insert`'s reply) into the view. A shell that inserts
+    /// at its view's centre ([`Host::canvas_center`]) needs nothing; one that gives no centre (the
+    /// native shells) gets the insert below the graph, often out of view, so its document reveals
+    /// it (B199).
+    fn show_made(&mut self, _made: &Value) {}
+    /// Where an insert goes when there is no canvas centre: below what the canvas shows, at the
+    /// sizes the shell measured (B200). None: the session places it below the graph from the
+    /// faces' positions alone.
+    fn below_content(&self) -> Option<[f32; 2]> {
+        None
+    }
     /// The node sizes and pin positions the canvas measured (`graph.tidy`'s `sizes`, `pins`).
     fn measured(&self) -> (Map<String, Value>, Map<String, Value>) {
         (Map::new(), Map::new())
@@ -627,7 +638,7 @@ pub fn invoke_with(h: &mut impl Host, id: &str, params: &Value, by: By) {
             None => h.say("select a group (or a node in one) to ungroup".into()),
         },
         "graph.insert" | "graph.insertGroup" => {
-            let pos = h.canvas_center();
+            let pos = h.canvas_center().or_else(|| h.below_content());
             ask_workflow(h, by, Then::Insert { command: id.to_owned(), pos });
         }
         "frame.add" => h.frame_selection(),
@@ -1102,6 +1113,7 @@ fn go(h: &mut impl Host, ask: Ask, cont: Cont, answer: Answer) {
                 }
                 if let Ok(r) = h.run(&command, &params) {
                     select_made(h, &r);
+                    h.show_made(&r);
                     if let Some(dropped) = r.get("dropped").and_then(Value::as_array).filter(|d| !d.is_empty()) {
                         h.say(format!("inserted; {} wire(s) no longer fit and were left out", dropped.len()));
                     }

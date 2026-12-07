@@ -277,6 +277,24 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 
 ## Fixed
 
+### B199. Insert Graph on the native shells lands out of view, so a second component seems not to arrive
+
+- Reported: 2026-12-07, by the maintainer in PlumImpress (its B21, plumimpress#55)
+- Report: "bug: can't insert a second graph component." / "Nothing happens. Insert Graph, any other insert graph fails."
+- Context: PlumImpress's Mac app, File › Insert Graph… of collapsed-group components (`plumimpress-graphs/graphs/components/pointillist-*.plum`) into an empty window, twice.
+- Cause: the insert did arrive. Read from the maintainer's running app (control channel, read only): 35 nodes, the second group's 18 selected, no error, no ask open. The native shells give no canvas centre (`Host::canvas_center` is None), so `graph.insert` places a graph below the existing content (`session::insert_cmds::shift`): the second group's face was at (0, 1720), below the first, out of the view, and nothing moved the view. The egui shell inserts at its view's centre, so it never showed.
+- Fixed (branch `fix/insert-reveal`): after an insert from the menu, the document reveals what it made (`Host::show_made`, `Document::reveal_made`): the scene's `view.reveal` names the inserted faces (a collapsed group's proxy), and the shells centre the view on them, as Go to Driver does. Test: `editor-core/tests/insert_engines.rs` `insert_graph_from_the_menu_reveals_what_it_made` (fails without the fix: nothing revealed). Checked in a scripted PlumImpress copy with Open pressed in the real panel: reveals `g1` at (0, 0), then `g2` at (0, 1720).
+- Issue: none
+
+### B200. A graph inserted below the open one lands much too far below what shows
+
+- Reported: 2026-12-07, by the maintainer in PlumImpress's Mac app
+- Report: "bug: The location of the second inserted graph is not good. Much too far from the existing nodes."
+- Context: two collapsed-group components (`plumimpress-graphs/graphs/components/pointillist-*.plum`) inserted from File › Insert Graph…: the first group's face at (0, 0), about 160 high; the second placed at (0, 1720). Seen once B199's reveal (branch `fix/insert-reveal`) scrolled to it.
+- Cause: `session/src/insert_cmds.rs` `shift()` puts an insert `INSERT_GAP` below the lowest node position in the open graph, counting every node, including the members of a collapsed group, which don't show (their positions span about 1,700 units here). It also measures node positions only, not the faces' sizes.
+- Fixed (branch `fix/insert-reveal`, with B199): the session places an insert below what shows (`shown_points`: a collapsed group counts at its face), and a document with no canvas centre passes the place itself, `BELOW_GAP` (80) below the lowest face at the size the shell measured (`Host::below_content`, `Document::below_content`), since a collapsed group with many inputs is taller than `INSERT_GAP`. Tests: `insert_cmds` `an_insert_goes_below_a_collapsed_groups_face_not_its_members` (second face at 1700 without the fix) and `editor-core/tests/insert_engines.rs` `a_second_insert_goes_just_below_the_first_face` (at 200, inside a 600-high face, without the document's part). In a scripted PlumImpress copy with Open pressed in the real panel: the second pointillist component at (0, 738), 80 below the first's measured 658-high face, against (0, 1720) before.
+- Issue: none
+
 ### B124. A default preferences file appeared in the maintainer's real Library, `Application Support/PlumCraft/prefs.json`
 
 - Reported: 2026-11-22, the controller

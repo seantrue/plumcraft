@@ -111,3 +111,83 @@ fn insert_graph_from_the_menu_says_why_it_refused() {
     ctl(&mut d, "ask.answer", json!({"ask": ask["ask"], "answer": {"paths": [file("menu.plum")]}}));
     assert_eq!(d.session.graph().nodes.len(), 4);
 }
+
+/// A component on the text engine alone, which is connected (so the insert isn't refused for an
+/// engine these tests can't start): two nodes, one far below the other, in a collapsed group.
+fn text_component() -> std::path::PathBuf {
+    let p = plumcraft_scratch::dir("b199-insert").join("text-component.plum");
+    let g = json!({"version": 1, "engines": ["text"],
+        "nodes": {"n1": {"kind": "text.literal", "pos": [0, 0], "values": {"text": "a"}},
+                  "n2": {"kind": "text.upper", "pos": [0, 1500]}},
+        "wires": [],
+        "groups": {"g1": {"name": "upper", "nodes": ["n1", "n2"], "collapsed": true, "pos": [0, 0]}},
+        "next_id": 3});
+    std::fs::write(&p, g.to_string()).unwrap();
+    p
+}
+
+/// Insert Graph… from the menu, its file ask answered with `p`.
+fn insert_from_menu(d: &mut Document, p: &std::path::Path) {
+    ctl(d, "ui.invoke", json!({"command": "graph.insert"}));
+    let asks = ctl(d, "ui.inspect", json!({}))["asks"].clone();
+    let ask = asks.as_array().and_then(|a| a.first()).cloned().unwrap_or_else(|| panic!("no ask: {asks}"));
+    ctl(d, "ask.answer", json!({"ask": ask["ask"], "answer": {"paths": [p]}}));
+}
+
+/// B200: a second component goes just below the first one's face as the shell measured it (a
+/// collapsed group with many inputs is tall), not below the members it hides.
+#[test]
+fn a_second_insert_goes_just_below_the_first_face() {
+    let mut d = Document::new(text_only());
+    let p = text_component();
+    insert_from_menu(&mut d, &p);
+    let first = d.session.graph().groups.keys().next().unwrap().clone();
+    // the shell measured the first group's face: tall, for its many promoted inputs
+    plumcraft_editor_core::document::execute(&mut d, "geometry.set", &json!({"faces": [{"node": format!("group:{first}"), "size": [260, 600]}]})).unwrap();
+    insert_from_menu(&mut d, &p);
+    let g = d.session.graph();
+    let second = g.groups.keys().find(|k| **k != first).unwrap();
+    let (p1, p2) = (g.group(&first).unwrap().pos, g.group(second).unwrap().pos);
+    assert_eq!(p2, [p1[0], p1[1] + 600.0 + plumcraft_editor_core::document::BELOW_GAP], "first {p1:?}, second {p2:?}");
+}
+
+/// The view of the scene `scene.get` gives: its `reveal`, if one is asked.
+fn reveal(d: &mut Document) -> Value {
+    ctl(d, "scene.get", json!({}))["view"]["reveal"].clone()
+}
+
+/// B199: on the native shells (no canvas centre) a graph inserted from the menu lands below
+/// the open one, out of view, and the view stayed put: the second component inserted seemed
+/// not to arrive. Each insert from the menu now reveals what it made: the view is centred on the
+/// inserted group's face.
+#[test]
+fn insert_graph_from_the_menu_reveals_what_it_made() {
+    let mut d = Document::new(text_only());
+    let p = text_component();
+    let mut seqs = Vec::new();
+    for k in 0..2 {
+        ctl(&mut d, "ui.invoke", json!({"command": "graph.insert"}));
+        let asks = ctl(&mut d, "ui.inspect", json!({}))["asks"].clone();
+        let ask = asks.as_array().and_then(|a| a.first()).cloned().unwrap_or_else(|| panic!("insert {k}: no ask: {asks}"));
+        ctl(&mut d, "ask.answer", json!({"ask": ask["ask"], "answer": {"paths": [p]}}));
+        assert_eq!(d.session.graph().nodes.len(), 2 * (k + 1), "insert {k}");
+        let r = reveal(&mut d);
+        assert!(r.is_object(), "insert {k}: nothing revealed: {r}");
+        // the newest group, whose proxy face is where the view goes
+        let newest = d.session.graph().groups.keys().max_by_key(|g| g.0.trim_start_matches('g').parse::<u64>().unwrap_or(0)).unwrap().0.clone();
+        assert_eq!(r["node"], json!(newest), "insert {k}: {r}");
+        let face = ctl(&mut d, "scene.get", json!({}))["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == json!(format!("group:{newest}")))
+            .cloned()
+            .unwrap_or_else(|| panic!("insert {k}: no face for {newest}"));
+        let (x, y) = (face["pos"][0].as_f64().unwrap(), face["pos"][1].as_f64().unwrap());
+        let rect: Vec<f64> = r["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        assert!(rect[0] <= x && x <= rect[2] && rect[1] <= y && y <= rect[3], "insert {k}: the rect {rect:?} holds the face at {x}, {y}");
+        seqs.push(r["seq"].as_u64().unwrap());
+    }
+    // the second insert landed below the first and asked for a reveal of its own
+    assert!(seqs[1] > seqs[0], "{seqs:?}");
+}

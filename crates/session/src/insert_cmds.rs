@@ -57,21 +57,27 @@ fn catalog_for<'a>(s: &'a Session, file: &Graph) -> Cow<'a, SchemaReply> {
     Cow::Owned(c)
 }
 
-/// The offset that puts `other` at `pos`, or below the open graph's content.
+/// Where `graph`'s faces sit, as the canvas shows it: a node's own position, or, for a node inside
+/// a collapsed group, the position of the outermost collapsed group holding it (its proxy). B200:
+/// a collapsed group's members don't show, and counting them put an insert far below the
+/// group's face.
+fn shown_points(graph: &Graph) -> impl Iterator<Item = [f32; 2]> + '_ {
+    graph.nodes.iter().map(move |(id, n)| {
+        graph.enclosing_groups(id).iter().rev().find_map(|g| graph.group(g).filter(|grp| grp.collapsed).map(|grp| grp.pos)).unwrap_or(n.pos)
+    })
+}
+
+/// The offset that puts `other` at `pos`, or below the open graph's content (what shows of it:
+/// [`shown_points`]).
 fn shift(open: &Graph, other: &Graph, pos: Option<[f32; 2]>) -> [f32; 2] {
-    let min = other
-        .nodes
-        .values()
-        .map(|n| n.pos)
-        .chain(other.frames.values().map(|f| f.pos))
-        .fold([f32::INFINITY, f32::INFINITY], |m, p| [m[0].min(p[0]), m[1].min(p[1])]);
+    let min = shown_points(other).chain(other.frames.values().map(|f| f.pos)).fold([f32::INFINITY, f32::INFINITY], |m, p| [m[0].min(p[0]), m[1].min(p[1])]);
     if !min[0].is_finite() || !min[1].is_finite() {
         return [0.0, 0.0];
     }
     let at = match pos {
         Some(p) => p,
         None => {
-            let points = open.nodes.values().map(|n| n.pos).chain(open.frames.values().map(|f| [f.pos[0], f.pos[1] + f.size[1]]));
+            let points = shown_points(open).chain(open.frames.values().map(|f| [f.pos[0], f.pos[1] + f.size[1]]));
             let (left, bottom) = points.fold((f32::INFINITY, f32::NEG_INFINITY), |(l, b), p| (l.min(p[0]), b.max(p[1])));
             if left.is_finite() && bottom.is_finite() { [left, bottom + INSERT_GAP] } else { min }
         }
@@ -221,6 +227,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// B200: a collapsed group's members don't show, so they don't push an insert down: a second
+    /// copy of a collapsed component lands INSERT_GAP below the first one's face, not below its
+    /// hidden members.
+    #[test]
+    fn an_insert_goes_below_a_collapsed_groups_face_not_its_members() {
+        let dir = tempdir("insert-collapsed");
+        let mut c = Session::new(catalog());
+        let a = add(&mut c, "text.upper", [0.0, 0.0]);
+        let b = add(&mut c, "text.literal", [0.0, 1500.0]);
+        let gid = c.execute("group.create", &json!({"nodes": [a, b], "name": "tall"})).unwrap()["id"].as_str().unwrap().to_owned();
+        c.execute("group.collapse", &json!({"group": gid, "collapsed": true})).unwrap();
+        let file = dir.join("tall.json");
+        std::fs::write(&file, c.graph().to_json().unwrap()).unwrap();
+        let proxy = |s: &Session, g: &str| s.graph().group(&GroupId::from(g)).unwrap().pos;
+        let mut s = Session::new(catalog());
+        let r1 = s.execute("graph.insert", &json!({"path": file})).unwrap();
+        let r2 = s.execute("graph.insert", &json!({"path": file})).unwrap();
+        let (g1, g2) = (r1["groups"][0].as_str().unwrap().to_owned(), r2["groups"][0].as_str().unwrap().to_owned());
+        let (p1, p2) = (proxy(&s, &g1), proxy(&s, &g2));
+        assert_eq!(p2[1] - p1[1], INSERT_GAP, "the second face {p2:?} sits INSERT_GAP below the first {p1:?}");
+        // the members keep their places relative to their face
+        let ys: Vec<f32> = r2["nodes"].as_array().unwrap().iter().map(|n| s.graph().node(&NodeId::from(n.as_str().unwrap())).unwrap().pos[1]).collect();
+        let lowest = |ys: &mut dyn Iterator<Item = f32>| ys.fold(f32::INFINITY, f32::min);
+        let own = lowest(&mut c.graph().nodes.values().map(|n| n.pos[1])) - proxy(&c, &gid)[1];
+        assert_eq!(lowest(&mut ys.iter().copied()) - p2[1], own);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
