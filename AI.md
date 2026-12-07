@@ -20,6 +20,20 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-07 — B200: an insert goes just below what shows (Claude Opus 5.5)
+
+**Asked:** the maintainer, once B199's reveal showed where the second component went: "bug: The location of the second inserted graph is not good. Much too far from the existing nodes.", then "Fix B200 on the same branch".
+
+**Cause:** `insert_cmds::shift` measured the open graph's bottom over every node, including a collapsed group's hidden members, and from positions only. **Fix:** `shown_points` counts a collapsed group at its face (session, ~25 LOC), and the document, which has the measured sizes, passes a place `BELOW_GAP` below the lowest face (`Host::below_content`, ~20 LOC); the session's own placement alone would have put the second group inside a tall first face, which the editor-core test shows (200 inside a 600-high face). Two tests (~45 LOC), each failing without its part. Checked in a scripted PlumImpress copy: (0, 738) against (0, 1720).
+
+### 2026-12-07 — B199: an insert from the menu reveals what it made (Claude Opus 5.5)
+
+**Asked:** the maintainer reported, in PlumImpress, "bug: can't insert a second graph component", then "File, and then fix."
+
+**Diagnosis.** Several scripted reproductions (over the control channel, from the real menu, two windows, Open pressed in the real panel by accessibility on scratch copies) all inserted correctly, which ruled out the asks and the panel. Reading the maintainer's own running app (read only) showed the second insert had arrived and was selected, placed at (0, 1720), below the first group and out of view: the native shells give no canvas centre, so inserts go below the graph, and nothing moved the view. Earlier leads recorded in PlumImpress's B21 (a panel behind a window, a stale ask) were wrong.
+
+**Fix** (`editor-core`: `invoke.rs` a `Host::show_made` hook called after an insert, `document.rs` `reveal_made`, ~40 LOC; test ~45 LOC in `tests/insert_engines.rs`, failing without the fix). The view is centred on the inserted faces through the existing `view.reveal`, so no shell code changed.
+
 ### 2026-12-06 — B55's entry repaired (Claude Opus 5.5)
 
 **Defect in AI-written work, found by the AI while summarizing the deferred bugs for the maintainer:** the script that marked B85, B92, B55 and B170 deferred (#272) placed each new line before the entry's `- Issue:` line; B55 has none, so the search returned -1 and the line went in one character early, moving the full stop of the entry's last sentence to the end of the new line ("first.."). Repaired by hand (`docs/BUGS.md`, 2 lines); the other three entries have an Issue line and were checked unharmed.
