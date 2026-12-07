@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.8.2 (2026-12-07)
+
+The editor and its shells; the crates are 0.8.2 in version only and are not published to crates.io with this release (the maintainer: "Patch, no crates"). The Python SDK is not part of it.
+
+- **An inserted graph lands just below what is there, and the view goes to it** (B199, B200, #280; PlumImpress's B21, "can't insert a second graph component"). A second insert was placed 200 points below the lowest member of a collapsed group, far below its face, and the view didn't move, so it seemed not to happen. An insert now goes `BELOW_GAP` (80) below the lowest face shown, a collapsed group counting at its face, and the shells centre the view on what it made (`view.reveal`).
+
 - **Plummer for Windows: a smaller installer, with the command line** (the maintainer's 8A and 9A). The app references the Windows App SDK's components it uses in place of its metapackage, so the folder no longer carries the SDK's AI, ML and Search parts (ONNX Runtime, DirectML, `Microsoft.Windows.AI.*`, Workloads; 63 files, 56.6 MB): the installer is 76.1 MB (was 90.4), the zip 114.4 MB (was 133.0), installed 287 MB (was 330.5). `plumcraft.exe`, the command line, is installed beside `Plummer.exe` (not on PATH) and finds the text engine there.
 - **Windows About tells builds apart** (B192, B193): no stale build label ("n5-slice3"); built from a git clone, About gives the commit (`Built … · shell <commit>`). `packaging/windows-plummer.sh` says to build from a clone with symbolic links.
 - **Windows hover help, launched** (B189): compiled and checked in the installed app: tooltips over a face's row value, caption and pins, the title, the inspector's controls and the palette's entries, and Node Help…. The Windows person check's separate-process step reads the Engine menu (B191).
