@@ -20,6 +20,14 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-07 — CI: cached Rust dependencies stay past a quiet week (Claude Opus 5.5)
+
+**Asked:** the maintainer approved fix R1 of the coordinator's research note on why Rust CI recompiles unchanged dependencies, "CP with PRs", for plumcraft as for yapocis-rs and impressionist-rs, where the same step was merged earlier the same day.
+
+**Done:** a last step in the `gate` job of `.github/workflows/ci.yml` (`if: always()`, ~22 LOC, most of it the comment), copied in form from yapocis-rs. Swatinem/rust-cache, restoring a cache that is not a full match, first deletes each direct child of `target/<profile>/deps`, `build` and `.fingerprint` whose mtime is over a week old; a restored dependency keeps the mtime of the run that built it, so a lockfile change after a quiet week rebuilt everything. The step touches those entries (`touch -c`, which follows symlinks as rust-cache's `stat` does) before rust-cache's post step saves. Missing folders are skipped and a failed touch is only a warning, so it never fails the job. `gate` is the only job that restores the Rust cache (`python` passes `rust: "false"`), and it caches the one workspace target, `target`. Only `main` saves the cache (the shared test-env action's default), so on a pull request the step changes nothing that lasts.
+
+**Checked:** actionlint reports the same five shellcheck notes before and after, all in earlier steps. **Not checked:** the step has not run in CI yet. In the other two repos on Rust 1.100.1 it found only `target/<profile>/build` folders at that level; plumcraft's single-workspace layout should behave the same, untested. Whether it stops the rebuild is unproven until a lockfile change lands on `main` more than 7 days after a cache this step saved.
+
 ### 2026-12-07 — B199 and B200 entries name PR #280 (Claude Opus 5.5)
 
 The maintainer asked "Add the PR#s": the two entries in `docs/BUGS.md` name the merged PR in place of the branch (4 lines).

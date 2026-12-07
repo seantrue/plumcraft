@@ -126,6 +126,28 @@ jobs:
             kill -9 $left 2>/dev/null || true
           fi
 
+      # Keep last, and always run. rust-cache restores a cache that is not a full match (any
+      # lockfile change) by first deleting every direct child of target/<profile>/deps, build
+      # and .fingerprint whose mtime (stat, symlinks followed) is over a week old. A dependency
+      # restored from the cache keeps the mtime of the run that compiled it, so after a quiet
+      # week a lockfile change rebuilt every dependency (impressionist-rs, 2026-12-07). Touching
+      # those entries here, before rust-cache's post step saves, dates them to this run in the
+      # saved cache (only main saves; on a pull request this changes nothing). Missing folders
+      # are skipped; this step never fails the job.
+      - name: Refresh the cached build artifacts' mtimes
+        if: always()
+        env:
+          TARGETS: target
+        run: |
+          shopt -s nullglob
+          dirs=()
+          for t in $TARGETS; do dirs+=("$t"/*/deps "$t"/*/build "$t"/*/.fingerprint); done
+          if [ ${#dirs[@]} -eq 0 ]; then echo "No target folders to refresh"; exit 0; fi
+          n=$(find "${dirs[@]}" -mindepth 1 -maxdepth 1 | wc -l)
+          find "${dirs[@]}" -mindepth 1 -maxdepth 1 -exec touch -c {} + \
+            || echo "::warning::Refreshing the mtimes failed for some entries"
+          echo "Refreshed $n entries in: ${dirs[*]}"
+
   # The Python SDK's tests and lint: they don't use the Rust build, so they run beside it.
   python:
     name: python
