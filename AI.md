@@ -20,6 +20,10 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-07 — B199 and B200 entries name PR #280 (Claude Opus 5.5)
+
+The maintainer asked "Add the PR#s": the two entries in `docs/BUGS.md` name the merged PR in place of the branch (4 lines).
+
 ### 2026-12-07 — B200: an insert goes just below what shows (Claude Opus 5.5)
 
 **Asked:** the maintainer, once B199's reveal showed where the second component went: "bug: The location of the second inserted graph is not good. Much too far from the existing nodes.", then "Fix B200 on the same branch".
