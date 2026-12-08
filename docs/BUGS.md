@@ -303,7 +303,7 @@ Closed without a fix: the maintainer decided they need no more work unless they 
 - Report: "The "About" has the wrong app name, and does not list all the built in engines." (the panel: "Plummer", "Version 0.2.2", the build line, "Editor core 0.8.2", "Shell interface 1", "C ABI 1", "Engine: Text")
 - Cause: the Mac shell named itself "Plummer" in code (`PlumCraftMac/App/AppMain.swift`'s `ShellConfig(appName:)`, which the core gives back as `app.about`'s `title`, and `MainMenu.swift`'s `appName`, which also titles About, Hide and Quit), where the iPad shell already read its bundle's name (`AppID.name`). And `app.about` said one engine, the document's (`engine`, the catalogue's), so About listed "Engine: Text" in an app that has Impressionist compiled in and text, array, audio and craft beside it.
 - Fix: `ShellConfig.bundleName` (CFBundleDisplayName, else CFBundleName, else "Plummer") names the Mac shell to the core, its menus and its asks. `app.about` gains `engines`: the Engine menu's headings, each once in its order (`engines.choices`); both shells' About show "Engines: …" from it, and an older core's single `engine` otherwise. The app's log and preferences folders keep the name Plummer: moving them would lose an installed app's settings.
-- Fixed: 2026-12-08, on branch `fix/about-name-engines`
+- Fixed: 2026-12-08, PR #285 (merged as 1f982a1)
 - Issue: none
 
 ### B124. A default preferences file appeared in the maintainer's real Library, `Application Support/PlumCraft/prefs.json`
