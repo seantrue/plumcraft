@@ -204,7 +204,7 @@ final class AskPresenter {
             onSheet?(a)
         case .prompt?:
             let alert = NSAlert()
-            alert.messageText = p["title"].string ?? "Plummer"
+            alert.messageText = p["title"].string ?? ShellConfig.bundleName
             alert.informativeText = AskWords.promptMessage(p)
             let answers = (p["answers"].array ?? []).compactMap(\.string)
             for ans in answers { alert.addButton(withTitle: AskWords.buttonTitle(ans, prompt: p)) }
@@ -222,7 +222,7 @@ final class AskPresenter {
             onSheet?(a)
         case .text?, .form?:
             let alert = NSAlert()
-            alert.messageText = p["title"].string ?? "Plummer"
+            alert.messageText = p["title"].string ?? ShellConfig.bundleName
             let intro = p["intro"].string ?? p["hint"].string ?? p["label"].string ?? ""
             // a refused answer's reason, above the fields it is about
             alert.informativeText = p["error"].string.map { intro.isEmpty ? $0 : "\(intro)\n\n\($0)" } ?? intro

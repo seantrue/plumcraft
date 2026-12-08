@@ -200,7 +200,7 @@ enum CoreHost {
         let store = l.store
         try? fm.createDirectory(atPath: store, withIntermediateDirectories: true)
         // the config (contract 4.1) and the start are the kit's, shared with the iPad app
-        var config = ShellConfig(appID: id, appName: "Plummer", version: ShellConfig.bundleVersion, storeRoot: store)
+        var config = ShellConfig(appID: id, appName: ShellConfig.bundleName, version: ShellConfig.bundleVersion, storeRoot: store)
         config.dirs = ["caches": l.caches, "logs": l.logs, "prefs": l.prefs]
         config.dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         config.moreContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast

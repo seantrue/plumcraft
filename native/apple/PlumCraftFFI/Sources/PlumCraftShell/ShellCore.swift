@@ -54,6 +54,14 @@ public struct ShellConfig: Sendable {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
     }
 
+    /// The app's name, as its bundle says it (CFBundleDisplayName, else CFBundleName): an app
+    /// built on these sources around a library of its own has its own (docs/shell-interface.md
+    /// 4.5; B201: PlumImpress's About and menus said "Plummer"). "Plummer" where there is none.
+    public static var bundleName: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+            ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String) ?? "Plummer"
+    }
+
     public init(appID: String, appName: String, version: String, storeRoot: String) {
         self.appID = appID; self.appName = appName; self.version = version; self.storeRoot = storeRoot
     }

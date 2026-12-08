@@ -210,3 +210,26 @@ fn a_very_large_graph_opens_in_the_time_a_person_waits() {
     assert!(t.elapsed() < std::time::Duration::from_secs(30), "{:?}", t.elapsed());
     assert_eq!(s.graph().nodes.len(), n);
 }
+
+#[test]
+fn about_lists_every_engine_the_application_has_each_once() {
+    // B201: About named only the connected engine ("Engine: Text"), not the application's
+    let mut s = session();
+    let choice = |engine: &str, mode: &str, label: &str| EngineChoice {
+        engine: engine.into(),
+        mode: mode.into(),
+        engine_label: label.into(),
+        mode_label: "".into(),
+        warning: None,
+    };
+    s.engines.choices = vec![
+        choice("impress", "inproc", "Impressionist"),
+        choice("text", "inproc", "Text"),
+        choice("text", "process", "Text"),
+        choice("array", "process", "Array"),
+        choice("audio", "process", "Audio"),
+    ];
+    let a = s.execute("app.about", &json!({})).unwrap();
+    assert_eq!(a["engines"], json!(["Impressionist", "Text", "Array", "Audio"]));
+    assert_eq!(a["engine"], json!(s.catalog().engine.name));
+}
