@@ -20,6 +20,14 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-08 — B201: About names the application and lists its engines (Claude Opus 5.5)
+
+The maintainer, from PlumImpress's notarized 0.2.2 Mac build: "The "About" has the wrong app name, and does not list all the built in engines.", then "fix b22" (PlumImpress's number for it).
+
+**What Claude did.** The Mac shell named itself "Plummer" in code; it now reads the name from its bundle (`ShellConfig.bundleName`, ~8 LOC), for the core's About title, the About/Hide/Quit menu items and its alerts, as the iPad shell already did. `app.about` gains `engines`, the Engine menu's headings each once (`file_cmds.rs`, ~15 LOC); both shells' About show "Engines: …" from it, falling back to the single connected `engine` for an older core. Test: `openers.rs` `about_lists_every_engine_the_application_has_each_once`. Checked by building PlumImpress's Mac app against this branch and opening About in a scripted copy: title "PlumImpress", menus "About/Hide/Quit PlumImpress", "Engines: Impressionist, Text, Audio, Array" and the crafts this Mac has. The iPad shell's change was not compiled (no iPad build was run). The log and preferences folders keep the name Plummer, so an installed app's settings stay where they are.
+
+**Ruled out:** `plumcraft-ffi`'s `plum_open_returns_before_the_engine_and_holds_what_comes_meanwhile` failed in the fresh worktree with and without the change: it needs the `plumcraft-text-engine` program built (`cargo build --bins`), after which every `plumcraft-session` and `plumcraft-ffi` test passed.
+
 ### 2026-12-08 — Shared files are copies, not symlinks, so Windows checkouts build (Claude Opus 5.5)
 
 **What the maintainer asked for.** "fix PlumCraft's symlinks so Windows builds without a VM setting", after the VirtImp app's Windows build of impressionist-rs `3e35048` (PlumCraft `f1fc7ca`) failed on yellowfin's `win11-dev` VM and was got through only by `git config --global core.symlinks true` there.

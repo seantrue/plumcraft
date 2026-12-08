@@ -81,7 +81,8 @@ enum PadSettings {
                 return "\(n) \(v)"
             }
             let view = AboutView(title: a["title"].string ?? AppID.name, version: a["version"].string ?? "", build: BuildStamp.line(about: a),
-                                 parts: parts, engine: a["engine"].string, done: { [weak vc] in vc?.dismiss(animated: true) },
+                                 parts: parts, engine: a["engine"].string,
+                                 engines: (a["engines"].array ?? []).compactMap(\.string).filter { !$0.isEmpty }, done: { [weak vc] in vc?.dismiss(animated: true) },
                                  acknowledgements: { Task { _ = try? await model.run("app.acknowledgements") } })
             let host = UIHostingController(rootView: view)
             host.view.accessibilityIdentifier = "about"
@@ -100,6 +101,8 @@ struct AboutView: SwiftUI.View {
     let build: String?
     let parts: [String]
     let engine: String?
+    /// The engines the app has (B201); empty from an older core, which says only `engine`.
+    var engines: [String] = []
     let done: () -> Void
     /// Acknowledgements (FR4): a sheet over this one.
     let acknowledgements: () -> Void
@@ -116,7 +119,9 @@ struct AboutView: SwiftUI.View {
                     Button("Copy Build", systemImage: "doc.on.doc") { UIPasteboard.general.string = b }.font(.footnote)
                 }
                 ForEach(parts, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
-                if let e = engine, !e.isEmpty { Text("Engine: \(e)").font(.footnote).foregroundStyle(.secondary) }
+                if !engines.isEmpty {
+                    Text("Engines: " + engines.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                } else if let e = engine, !e.isEmpty { Text("Engine: \(e)").font(.footnote).foregroundStyle(.secondary) }
                 Button("Acknowledgements", systemImage: "doc.text", action: acknowledgements).font(.footnote)
                     .accessibilityIdentifier("about.acknowledgements")
             }

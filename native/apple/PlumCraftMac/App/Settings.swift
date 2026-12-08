@@ -114,6 +114,14 @@ enum AboutPanel {
     /// What the core last said for About: shown when no document is open to ask (B169).
     static var lastAbout: JSONValue?
 
+    /// The engines the app has (`engines`, B201), else the connected one, as About's lines.
+    static func engineLines(_ a: JSONValue) -> [String] {
+        let all = (a["engines"].array ?? []).compactMap(\.string).filter { !$0.isEmpty }
+        if !all.isEmpty { return ["Engines: " + all.joined(separator: ", ")] }
+        if let e = a["engine"].string, !e.isEmpty { return ["Engine: \(e)"] }
+        return []
+    }
+
     static func show(model: DocumentModel?, over doc: NSWindow?) {
         Task {
             var options: [NSApplication.AboutPanelOptionKey: Any] = [:]
@@ -121,7 +129,7 @@ enum AboutPanel {
             if let m = model { said = try? await m.run("app.about") }
             if let a = said { lastAbout = a }
             if let a = said ?? lastAbout {
-                options[.applicationName] = a["title"].string ?? "Plummer"
+                options[.applicationName] = a["title"].string ?? ShellConfig.bundleName
                 options[.applicationVersion] = a["version"].string ?? ""
                 let parts = (a["parts"].array ?? []).compactMap { p -> String? in
                     guard let n = p[0].string, let v = p[1].string else { return nil }
@@ -129,7 +137,7 @@ enum AboutPanel {
                 }
                 options[.version] = parts.first { $0.hasPrefix("Build ") }.map { String($0.dropFirst(6)) } ?? ""
                 var credits = parts.filter { !$0.hasPrefix("Build ") }
-                if let e = a["engine"].string, !e.isEmpty { credits.append("Engine: \(e)") }
+                credits += AboutPanel.engineLines(a)
                 // which build this is (B151), first: the panel's credits are selectable text
                 if let line = BuildStamp.line(about: a) { credits.insert(line, at: 0) }
                 let para = NSMutableParagraphStyle()

@@ -501,8 +501,21 @@ fn app_quit(_: &mut Session, _: &Value) -> Result<Value> {
 fn app_about(s: &mut Session, _: &Value) -> Result<Value> {
     s.views.about = true;
     Ok(
-        json!({"title": s.about.title, "version": s.about.version, "parts": s.about.parts, "build": s.about.build, "engine": s.catalog().engine.name, "components": s.catalog().engine.components}),
+        json!({"title": s.about.title, "version": s.about.version, "parts": s.about.parts, "build": s.about.build, "engine": s.catalog().engine.name, "engines": engine_names(s), "components": s.catalog().engine.components}),
     )
+}
+
+/// The engines this application has, by their Engine menu headings, each once in the menu's
+/// order (an application's own, then text, array, audio, crafts): what About lists (B201). The
+/// connected engine alone (`engine`) is the document's, not the application's.
+fn engine_names(s: &Session) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for c in &s.engines.choices {
+        if !out.contains(&c.engine_label) {
+            out.push(c.engine_label.clone());
+        }
+    }
+    out
 }
 
 fn app_acknowledgements(s: &mut Session, p: &Value) -> Result<Value> {
@@ -522,7 +535,7 @@ pub(crate) fn about_specs() -> Vec<CommandSpec> {
             label: "About",
             menu: &["Help"],
             shortcut: None,
-            params: "{} -> {title, version, parts: [[name, version]], build: {line, shell, app, ui} | null, engine, components} (opens the About window: the application, what it was built from, which build it is, and the connected engine's components)",
+            params: "{} -> {title, version, parts: [[name, version]], build: {line, shell, app, ui} | null, engine, engines: [name], components} (opens the About window: the application, what it was built from, which build it is, the engines it has, and the connected engine's components)",
             enabled: always,
             run: app_about,
             journal: false,
