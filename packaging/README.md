@@ -33,8 +33,8 @@ tarball has the same files under `share/`; copy them into `~/.local/share` and r
 ## Windows: Plummer
 
 Install the MSVC Rust toolchain with `x86_64-pc-windows-msvc`, the .NET 10 SDK (`DOTNET=` if
-`dotnet` isn't on PATH), uv and Inno Setup 6, and clone with real links (`git clone -c
-core.symlinks=true …`). Then, in Git for Windows' bash, `packaging/windows-plummer.sh`. It builds
+`dotnet` isn't on PATH), uv and Inno Setup 6, and clone the repository (shared files are copies, not links, so no
+`core.symlinks` is needed). Then, in Git for Windows' bash, `packaging/windows-plummer.sh`. It builds
 the core as a DLL (`plumcraft-ffi`) and the engine programs the Mac app carries (text, array, audio,
 craft), release with no debug info, publishes the app Release and self-contained for `win-x64` (the
 .NET runtime and the Windows App SDK in its folder) with the workspace version, and lays out one

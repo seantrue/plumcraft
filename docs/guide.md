@@ -266,7 +266,7 @@ cargo fmt --all --check
 
 **On Windows** (x86-64, MSVC toolchain), PlumCraft builds from a checkout. Windows' installer is Plummer's, the native shell's (`native/windows`), made by `packaging/windows-plummer.sh`; the egui editor's images are built for Linux only (`packaging/README.md`):
 
-- Clone with real symlinks: `git clone -c core.symlinks=true https://github.com/seantrue/plumcraft.git`. Some crates share `digest.rs` and the licence files through links, and Git for Windows writes a link as a one-line text file unless symlinks are on. That needs Developer Mode, or an elevated shell.
+- A plain clone builds: files some crates share (`digest.rs`, the Inter font, the licences) are copies listed in `shared-copies.txt`, not symlinks, which Git for Windows would write as one-line text files. `scripts/check-shared-copies.sh` (in CI) checks that each copy matches its source; after changing a source, `scripts/check-shared-copies.sh --fix` copies it over.
 - `.gitattributes` keeps text files LF whatever `core.autocrlf` says, since tests compare bytes with checked-in files.
 - Process engines connect over loopback TCP, not a Unix socket (`docs/interface.md`, section 16.3, which also says what that trusts).
 - `pyuncommonkit` 0.1.0 has no Windows store root, and its fallback (`\dev\shm\commonkit` on the current drive) isn't the Rust side's (`%LOCALAPPDATA%\commonkit\store`). Set `COMMONKIT_STORE_ROOT` until a release has commonkit's fix.
