@@ -109,6 +109,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: scripts/check-core-toolkit-free.sh
 
+      # Shared files are copies, never symlinks: a Windows checkout (and Cargo's checkout of a git
+      # dependency there) turns a symlink into a text file of its target (shared-copies.txt).
+      - name: shared copies
+        if: ${{ !cancelled() }}
+        run: scripts/check-shared-copies.sh
+
       # B178: a Python engine a test started through uv was still running when the job ended
       # ("Terminate orphan process: (uv)", "(python)"), holding uv's cache lock, so setup-uv's
       # clean-up waited 300 s for it and failed the job after every check had passed. The cause,

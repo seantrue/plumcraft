@@ -26,7 +26,6 @@ Nothing here implements a user action: the kit dispatches core commands by id (`
 1. The core as a DLL, release, no debug info:
 
    ```powershell
-   git config core.symlinks true   # before checkout; the repository has 45 symlinks (digest.rs, the Inter font, licences)
    $env:CARGO_PROFILE_RELEASE_DEBUG = '0'
    cargo build -p plumcraft-ffi -p plumcraft-text -p plumcraft-array --release --target aarch64-pc-windows-msvc
    ```

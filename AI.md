@@ -20,6 +20,14 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-08 — Shared files are copies, not symlinks, so Windows checkouts build (Claude Opus 5.5)
+
+**What the maintainer asked for.** "fix PlumCraft's symlinks so Windows builds without a VM setting", after the VirtImp app's Windows build of impressionist-rs `3e35048` (PlumCraft `f1fc7ca`) failed on yellowfin's `win11-dev` VM and was got through only by `git config --global core.symlinks true` there.
+
+**What the AI did.** Replaced all 99 tracked symlinks (four `digest.rs`, array's Inter font and its licence, editor-core's icons and font licence, the app icon, the crates' licence files) with copies of their targets; `shared-copies.txt` (99 rows) names each copy's source. `scripts/check-shared-copies.sh` (~40 LOC, new, POSIX sh like the other gates) fails on a copy that differs from its source or on any tracked symlink, and `--fix` copies sources over; it runs as a CI step after the core gate. Three Windows notes drop the `core.symlinks` instruction.
+
+**Tests.** The script passed on the tree, failed (exit 1) with a byte appended to `crates/text/digest.rs` and with a symlink staged, and `--fix` repaired the copy. `cargo test --locked -p plumcraft-array -p plumcraft-text -p plumcraft-craft -p plumcraft-audio` passed on the Mac. The Windows build itself is checked through the VirtImp app's repin, on `win11-dev` with `core.symlinks` unset again.
+
 ### 2026-12-07 — Release 0.8.2 (Claude Opus 5.5)
 
 The maintainer: "Bump the versions for plumcraft, plumimpress, and rebuild installers", then chose a patch, no crates on crates.io, and Mac installers only. Done as 0.8.1 was (b26d257a): `[workspace.package]` and the workspace's `=0.8.2` crate pins, the two crates with their own `version`, `native/apple/Config/Version.xcconfig`'s marketing version, `plumcraft_text.__version__` and its golden schema, `Cargo.lock`, and the acknowledgements (`scripts/acknowledgements.sh`: only the editor's own version changed in `rust.json`). The changelog's Unreleased section becomes 0.8.2, with the B199/B200 insert placement entry it lacked.
