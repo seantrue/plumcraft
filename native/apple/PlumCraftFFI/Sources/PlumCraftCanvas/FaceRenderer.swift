@@ -272,6 +272,21 @@ public enum FaceRenderer {
         case .color?:
             ctx.addPath(box); ctx.setFillColor(FaceLayout.widgetColor(w) ?? C.field); ctx.fillPath()
             ctx.addPath(box); ctx.setStrokeColor(C.fieldBorder); ctx.setLineWidth(1); ctx.strokePath()
+        case .palette?:
+            // its swatches (note 31); the palette wired in drawn faded until the first edit
+            let (colors, faded, _) = w.palette
+            if colors.isEmpty {
+                ctx.addPath(box); ctx.setStrokeColor(C.fieldBorder); ctx.setLineWidth(1); ctx.strokePath()
+            }
+            for (i, c) in colors.prefix(10).enumerated() {
+                let sw = CGRect(x: rect.minX + CGFloat(i) * 13, y: rect.minY + 1, width: 12, height: rect.height - 2)
+                let p = CGPath(roundedRect: sw, cornerWidth: 2, cornerHeight: 2, transform: nil)
+                ctx.addPath(p); ctx.setFillColor(faded ? c.cgColor.copy(alpha: 0.45) ?? c.cgColor : c.cgColor); ctx.fillPath()
+                ctx.addPath(p); ctx.setStrokeColor(C.fieldBorder); ctx.setLineWidth(0.5); ctx.strokePath()
+            }
+            if colors.count > 10 {
+                text("+\(colors.count - 10)", F.small, C.textDim, x: rect.maxX + 3, baseline: rect.midY + 4, in: ctx)
+            }
         case .editor?:
             ctx.addPath(box); ctx.setFillColor(C.placeholder); ctx.fillPath()
             ctx.addPath(box); ctx.setStrokeColor(C.fieldBorder); ctx.setLineWidth(1); ctx.strokePath()

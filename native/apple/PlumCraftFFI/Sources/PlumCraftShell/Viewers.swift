@@ -45,7 +45,7 @@ public final class ViewerBox {
     }
 
     /// The viewers the apps draw in SwiftUI (picture, SVG, text and scalar are each app's own).
-    public static let kinds: Set<String> = ["array.plot", "table.chart", "view.histogram", "array.pictures", "array.grid", "audio", "table.grid", "yaml", "tree", "items", "hex"]
+    public static let kinds: Set<String> = ["array.plot", "table.chart", "view.histogram", "array.pictures", "array.grid", "audio", "table.grid", "yaml", "tree", "items", "hex", "palette"]
 
     /// Shown here: one of [`kinds`], or a viewer offered that no Apple viewer draws (the engine's
     /// picture stands in, contract 13.3), or a value whose kind has no viewer at all.
@@ -86,6 +86,7 @@ public struct ViewerView: SwiftUI.View {
         case "array.grid": GridViewer(box: box)
         case "tree": OutlineViewer(box: box)
         case "yaml": YamlViewer(box: box)
+        case "palette": PaletteViewer(box: box)
         case "hex": HexViewer(box: box)
         case "audio": AudioViewer(box: box)
         case "items": ItemsViewer(box: box)

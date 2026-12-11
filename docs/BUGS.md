@@ -4,6 +4,13 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
+### B202. A Swift mask editor test fails on its pixel hash
+
+- Reported: 2026-12-10 (an agent, running the Swift package tests for the palettes branch)
+- Report: `MaskEditorTests.oneStrokeIsOneCommandOneFileAndOneUndo` (`native/apple/PlumCraftFFI/Tests`) fails at lines 94 and 97: the mask's pixel hash after a stroke is not the one expected. It fails the same way with the palette changes to the Swift sources set aside, so it predates them.
+- Context: `swift test --arch arm64` on the Mac, main at `a54c4e05`. Every other Swift test passes. Not looked into: whether the stroke's pixels changed or only the expected hash is stale.
+- Issue: none
+
 ### B187. Tests read commonkit's policy file from the real store's folder
 
 - Reported: 2026-11-28 (an agent, running the C ABI tests for B185)

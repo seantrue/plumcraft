@@ -192,6 +192,16 @@ public final class ParametersModel {
         return await send("row.set", .object(p), port: port)
     }
 
+    /// A palette edit on a row (note 31): `palette.add`, `palette.set`, `palette.remove`,
+    /// `palette.move`, `palette.replace` or `palette.reset`, each one undo step.
+    @discardableResult
+    public func palette(_ command: String, port: String, _ extra: [String: JSONValue] = [:]) async -> Bool {
+        guard let n = node, command.hasPrefix("palette.") else { return false }
+        var p: [String: JSONValue] = ["node": .string(n), "port": .string(port)]
+        for (k, v) in extra { p[k] = v }
+        return await send(command, .object(p), port: port)
+    }
+
     /// The default back (↺).
     @discardableResult
     public func reset(port: String) async -> Bool {

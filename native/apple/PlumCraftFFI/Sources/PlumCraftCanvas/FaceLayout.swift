@@ -380,6 +380,8 @@ extension FaceLayout {
         case .multiline?: return CGSize(width: 140, height: 50)
         case .color?: return CGSize(width: 28, height: 16)
         case .editor?: return CGSize(width: TextLine.width(r.label, fonts.small) + 16, height: 18)
+        // a palette (note 31): its swatches, 12 points each, room for 10 then a count
+        case .palette?: return CGSize(width: CGFloat(min(max(w.colors?.count ?? 0, 1), 10)) * 13 + 1, height: 14)
         case nil: return CGSize(width: 100, height: 18)
         }
     }

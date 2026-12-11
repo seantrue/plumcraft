@@ -20,6 +20,39 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-10 — Palettes: a PALETTE core type, Edit Palette, its strip, editor and viewer (Claude Opus 5.5)
+
+The maintainer: "Add a widget for editing a palette (adding, removing colors, editing the value of a color). Edited palettes should be saved with/along a graph. Add a data display mode for palettes." Claude put eight questions on the decisions page; the answer: "Decisions: 1C; 2B; 3C; 4A; 5A; 6A; 7A; 8A" (a new core type PALETTE; a node that takes a palette in and holds the edit; an inline strip and a larger editor; saved as the node's value; sRGB `#rrggbb`; a Palette viewer and swatch-strip thumbnails; the core, egui, Mac and iPad now, Windows later; no bugs first). The design is `docs/research/31-palettes.md`.
+
+**What Claude did.** About 2,500 lines (generated schemas left out):
+- Core (~400 LOC): `plumcraft_proto::palette` (lenient readers, strict command parsing, the strip and summary), shared vectors `crates/proto/fixtures/palette.json`, the hostile sweep, `core_types::PALETTE`, `Media::Palette`, the engine's thumbnail and summary.
+- Array engine (~240 LOC): Edit Palette, Palette to Array and Array to Palette, with tests.
+- Session and editor core (~480 LOC): six commands, one undo step each (`palette.add`, `remove`, `set`, `move`, `replace`, `reset`); the scene's `palette` widget (`colors`, `colorsFrom`); the viewer's `palette` part.
+- egui (~530 LOC): the strip in the parameters sheet and on the face, the palette editor window, the Palette viewer, and `kittest_palette.rs`, which drives them by pointer.
+- Mac and iPad (~590 LOC): `PaletteColor` and `Palettes` with the shared vectors' tests, the strip in both inspectors, `PaletteEditorView`, `PaletteViewer`, the face's swatches.
+- Python SDK (~200 LOC): the PALETTE reader and writer, with tests.
+- Docs: `docs/interface.md`, `docs/shell-interface.md`, `docs/control-protocol.md`, `AGENTS.md` rule 3, STATUS, and B202 in `docs/BUGS.md`.
+
+**The maintainer's corrections, after trying it in PlumImpress.**
+- The node was first "Palette" (`array.palette`), the same name as the Impressionist engine's Pigment Palette node on the canvas. The maintainer: "The output of vi.palette is not a \"palette type\". Change the name of array.palette to edit_palette". It is now Edit Palette (`array.edit_palette`).
+- Its `start` and output were PALETTE, so a wire from Pigment Palette was refused as a type mismatch. The research note had already recorded that the research software passes palettes as an (N, 3) r, g, b ARRAY table, and the node was still given another type: correct work aimed at the wrong target, caught by the maintainer. The maintainer: "Edit Palette needs to consume and produce all palettes from/to virtimp." Claude recommended the table on both ends and the maintainer said "Yes". A wired table now passes through unchanged until a colour is edited, and an r, g, b table of up to 256 rows gets the swatch-strip thumbnail.
+- "Need a way to reset the palette to the incoming palette.": the strip now has Reset once the node has its own edit.
+
+**Defects in AI-written code, and how each was caught.**
+- Claude told the maintainer that the node "is there" in PlumImpress because its code was compiled in, without opening the app. The maintainer's screenshot showed a different node, and Claude then checked in a scripted copy.
+- The Mac inspector first showed the palette row as read-only "null": the inspector edits only what the face edits in place. Caught by launching the Mac app; fixed in `windows.rs`, with a test.
+- egui's font draws ↑/↓ as empty boxes. Caught by looking at kittest screenshots; the editor uses chevron icons instead.
+- Swift name clashes (`Palette`, `PaletteModel`, and `Widget` once SwiftUI was imported into the inspectors) were caught by the compiler.
+
+**Checked.**
+- The Mac app was launched and driven through accessibility (`claude-debug/palette_mac_check.sh`, 7 of 7).
+- The iPad app ran in the simulator, driven over the control port (4 of 4). It was not rebuilt after the strip's Reset.
+- PlumImpress was built against this branch. In a scripted copy, Pigment Palette was wired through Edit Palette into Optical Mix, and `+` then Reset were pressed in the inspector through accessibility.
+- kittest drives the egui strip, editor and viewer by pointer.
+- The Linux gate on yellowfin ran before the rename: 1910 of 1911 passed; the one failure, `hidden_params_match_the_baseline`, fails on the base commit there too.
+
+**Ruled out.** The Swift `MaskEditor` test that fails (B202) fails on `main`'s sources too. Two `plumcraft-editor-core` engine-start tests failed on this Mac after `target/` was cleaned to free disk; they need the engine programs built, and passed on yellowfin.
+
 ### 2026-12-08 — B201: About names the application and lists its engines (Claude Opus 5.5)
 
 The maintainer, from PlumImpress's notarized 0.2.2 Mac build: "The "About" has the wrong app name, and does not list all the built in engines.", then "fix b22" (PlumImpress's number for it).

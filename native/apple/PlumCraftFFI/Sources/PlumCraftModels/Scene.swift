@@ -28,7 +28,7 @@ public enum FaceViewWord: String, Sendable, CaseIterable { case full, compact, c
 public enum SpotWord: String, Sendable, CaseIterable { case spinner, dot, none }
 public enum PinShapeWord: String, Sendable, CaseIterable { case circle, square }
 public enum RowSourceWord: String, Sendable, CaseIterable { case wired, socket, inherited, own, readonly }
-public enum WidgetWord: String, Sendable, CaseIterable { case number, toggle, choice, multichoice, text, multiline, path, color, editor }
+public enum WidgetWord: String, Sendable, CaseIterable { case number, toggle, choice, multichoice, text, multiline, path, color, editor, palette }
 public enum WireWord: String, Sendable, CaseIterable { case plain, routed, net }
 public enum ToneWord: String, Sendable, CaseIterable { case info, warn, error }
 public enum MenuKindWord: String, Sendable, CaseIterable { case node, proxy }
@@ -518,6 +518,11 @@ public struct Widget: Codable, Hashable, Sendable {
     public var hover: String?
     /// `multichoice` with nothing to pick from (B180): the core's words, shown by the field.
     public var noChoices: String?
+    /// `palette` (note 31): the colours shown, `#rrggbb`, and where they come from: `own` (the
+    /// port's value), `start` (the palette wired in, drawn faded until the first edit copies it),
+    /// `none`.
+    public var colors: [String]?
+    public var colorsFrom: String?
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -540,6 +545,15 @@ public struct Widget: Codable, Hashable, Sendable {
         colorFormat = try c.decodeIfPresent(String.self, forKey: .colorFormat)
         hover = try c.decodeIfPresent(String.self, forKey: .hover)
         noChoices = try c.decodeIfPresent(String.self, forKey: .noChoices)
+        colors = try c.decodeIfPresent([String].self, forKey: .colors)
+        colorsFrom = try c.decodeIfPresent(String.self, forKey: .colorsFrom)
+    }
+
+    /// A `palette` widget's colours, and whether they are the palette wired in (faded).
+    /// faded: the colours are the palette wired in; own: the node's own edit, which Reset clears
+    /// (back to the palette wired in)
+    public var palette: (colors: [PaletteColor], faded: Bool, own: Bool) {
+        ((colors ?? []).compactMap { PaletteColor(hex: $0) }, colorsFrom == "start", colorsFrom == "own")
     }
 
     /// Several picks (B180): the picks a `multichoice` holds, in the order they were made.

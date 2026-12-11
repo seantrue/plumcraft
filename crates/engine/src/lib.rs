@@ -688,6 +688,17 @@ impl Engine {
         self
     }
 
+    /// Declare the core PALETTE type (note 31): colours in order, a JSON list of `#rrggbb`, which
+    /// a node takes and gives as `Data::Json` (`plumcraft_proto::palette` reads and writes it). Its
+    /// node thumbnail is a swatch strip, made here.
+    pub fn with_palettes(mut self) -> Self {
+        let p = plumcraft_proto::catalogue::core_types::palette();
+        if !self.wire_types.iter().any(|w| w.id == p.id) {
+            self.wire_types.push(p);
+        }
+        self
+    }
+
     /// Offer the Vary nodes ([`vary`]: Vary Float, Int, String, Bool, Choices, Range, Range
     /// 2D and 3D) and the scalar wire types they make, where the engine lacks them.
     pub fn with_vary(mut self) -> Self {

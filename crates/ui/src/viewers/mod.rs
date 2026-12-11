@@ -19,6 +19,7 @@ use std::sync::Arc;
 pub mod basic;
 pub mod grid;
 pub mod mesh;
+pub mod palette;
 pub mod pdf;
 pub mod plot;
 pub mod wrap;
@@ -161,6 +162,14 @@ fn builtin() -> Vec<ViewerKind> {
             accepts: |d| media_is(d, &[Media::Image]),
             make: || Box::new(wrap::Picture::default()),
             panel_builtin: true,
+        },
+        // a palette's swatches (note 31, 6A): a PALETTE, or any (N, 3 | 4) array, as the core offers
+        ViewerKind {
+            id: "palette",
+            label: "Palette",
+            accepts: |d| plumcraft_editor_core::viewers::offered(d).iter().any(|(id, _)| *id == "palette"),
+            make: || Box::new(palette::PaletteView::default()),
+            panel_builtin: false,
         },
         // SVG, or a TEXT that is an SVG document (note 26 slice 4: a picture first, its source next)
         ViewerKind {
@@ -516,7 +525,9 @@ mod tests {
     /// media alone, this registry's first choice is the same.
     #[test]
     fn the_cores_default_viewer_is_this_registrys_first() {
-        for media in [Media::Image, Media::Vector, Media::Doc, Media::Ndarray, Media::Audio, Media::Table, Media::Text, Media::Scalar, Media::Tree] {
+        for media in
+            [Media::Image, Media::Vector, Media::Doc, Media::Ndarray, Media::Audio, Media::Table, Media::Text, Media::Scalar, Media::Tree, Media::Palette]
+        {
             let d = {
                 let mut x = Display::default();
                 x.media = media;
@@ -547,6 +558,7 @@ mod tests {
             Media::Mesh,
             Media::Composite,
             Media::Sequence,
+            Media::Palette,
         ];
         for media in all {
             for full in [false, true] {

@@ -1019,7 +1019,21 @@ def _thumb(engine: Engine, type_id: str, v: Any, plane: data.Plane | None = None
         return _blob_thumb(engine, v, plane)
     if _media(engine, type_id) == "text" and isinstance(v, str):
         return excerpt(v)
+    if _media(engine, type_id) == "palette" and plane is not None:
+        return _palette_thumb(v, plane)
     return None
+
+
+def _palette_thumb(v: Any, plane: data.Plane) -> dict | None:
+    """A palette's swatch strip (note 31, 6A), as the Rust SDK makes it."""
+    from . import palette
+
+    p = palette.parse_value(v)
+    t = palette.strip(p)
+    if t is None:
+        return None
+    r = plane.rgba8(t)
+    return {**r, "summary": palette.summary(p)} if r is not None else None
 
 
 # A node thumbnail's long side (spec F47: `node_px`).
@@ -1159,6 +1173,11 @@ def _tuple_json(lst: List) -> list | None:
 
 def _summarize(v: Any, media: str, disp: dict) -> None:
     """A one-line summary of a value."""
+    if media == "palette":
+        from . import palette
+
+        disp["summary"] = palette.summary(palette.parse_value(v))
+        return
     if isinstance(v, str):
         disp["summary"] = f"text, {len(v)} characters, {line_count(v)} lines"
     elif isinstance(v, List):

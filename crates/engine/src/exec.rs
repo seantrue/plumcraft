@@ -1243,6 +1243,10 @@ fn thumb(engine: &Engine, ty: &str, v: &Data, plane: &Plane<'_>) -> Option<Rendi
         return t;
     }
     if let Data::Array(a) = v {
+        // a palette as the research software passes one, an r, g, b table: its swatch strip
+        if let Some(t) = rgb_strip(a, plane) {
+            return Some(t);
+        }
         // a chart the core lays out, its kind the caption (note 26, option A), or a picture
         if let Some((t, caption)) = crate::arrays::chart_thumb(a, THUMB_PX) {
             return plane.rgba8(&t, "", &caption);
@@ -1252,8 +1256,40 @@ fn thumb(engine: &Engine, ty: &str, v: &Data, plane: &Plane<'_>) -> Option<Rendi
     match engine.wire_type(ty).map(|w| w.media) {
         Some(Media::Text) => v.as_str().map(excerpt),
         Some(Media::Audio) => v.audio().and_then(data::peaks),
+        Some(Media::Palette) => palette_strip(v, plane),
         _ => None,
     }
+}
+
+/// A palette's swatch strip (note 31, 6A): its colours side by side, a node thumbnail's size.
+fn palette_strip(v: &Data, plane: &Plane<'_>) -> Option<Rendition> {
+    use plumcraft_proto::palette;
+    let p = palette::parse_value(v.json()?);
+    let (w, h) = palette::STRIP;
+    let px = palette::strip(&p, w, h)?;
+    let t = crate::Array::new("|u1", vec![u64::from(h), u64::from(w), 4], px);
+    plane.rgba8(&t, "", "").map(|r| r.with_summary(palette::summary(&p)))
+}
+
+/// The most rows an r, g, b table has for its thumbnail to be a swatch strip ([`rgb_strip`]).
+pub(crate) const STRIP_ROWS: u64 = 256;
+
+/// An r, g, b table's swatch strip (note 31): a table of 1 to [`STRIP_ROWS`] rows whose columns
+/// are named `r g b` or `r g b a`, the research software's palette. Larger tables (a colour a dot)
+/// keep the usual thumbnail.
+fn rgb_strip(a: &crate::Array, plane: &Plane<'_>) -> Option<Rendition> {
+    use plumcraft_proto::palette;
+    let [n, k] = a.shape.as_slice() else { return None };
+    let named = a.names.iter().map(String::as_str).collect::<Vec<_>>();
+    if !a.table || !(1..=STRIP_ROWS).contains(n) || !(named == ["r", "g", "b"] && *k == 3 || named == ["r", "g", "b", "a"] && *k == 4) {
+        return None;
+    }
+    let values: Vec<f64> = crate::arrays::values(a)?.into_iter().map(f64::from).collect();
+    let p = palette::from_rows(&values, usize::try_from(*k).ok()?)?;
+    let (w, h) = palette::STRIP;
+    let px = palette::strip(&p, w, h)?;
+    let t = crate::Array::new("|u1", vec![u64::from(h), u64::from(w), 4], px);
+    plane.rgba8(&t, "", "").map(|r| r.with_summary(palette::summary(&p)))
 }
 
 /// A node thumbnail's long side (spec F47: `node_px`).
@@ -1360,6 +1396,7 @@ fn value_media(v: &Data) -> Media {
 /// A one-line summary of a value.
 fn summarize(v: &Data, media: Media, d: &mut Display) {
     d.summary = match v {
+        Data::Json(v) if media == Media::Palette => plumcraft_proto::palette::summary(&plumcraft_proto::palette::parse_value(v)),
         Data::Json(Value::String(s)) => format!("text, {} characters, {} lines", s.chars().count(), s.lines().count()),
         Data::Json(v) if media == Media::Table => {
             let (rows, columns) = data::table_shape(v);

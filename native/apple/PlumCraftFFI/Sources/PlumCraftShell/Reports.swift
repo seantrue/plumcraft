@@ -33,6 +33,8 @@ public final class ReportModel {
     public var curves: CurvesModel?
     /// The mask editor's model, once the node's kind is `mask`.
     public var mask: MaskModel?
+    /// The palette editor's state, when this report is a palette editor (note 31).
+    public var palette: PaletteEditorModel?
     /// What a native editor shows, for scripts.
     public var native: JSONValue?
     @ObservationIgnored private var busy = false

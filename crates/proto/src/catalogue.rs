@@ -67,8 +67,11 @@ pub mod core_types {
     /// Any JSON value (maintainer, 2026-10-30: "JSON yes, (format as Yaml for display)"): inline,
     /// or an `md5:raw:` blob of compact JSON of media [`TABLE_MEDIA`] with `Form::Json` when large.
     pub const JSON: &str = "JSON";
+    /// A palette (maintainer, 2026-12-10, note 31 decision 1C): sRGB colours in order, a JSON
+    /// array of `#rrggbb` carried inline (`plumcraft_proto::palette`). Media [`Media::Palette`].
+    pub const PALETTE: &str = "PALETTE";
     /// Every core type that isn't a scalar.
-    pub const ALL: &[&str] = &[ARRAY, SVG, TEXT, TABLE, IMAGE, AUDIO, JSON];
+    pub const ALL: &[&str] = &[ARRAY, SVG, TEXT, TABLE, IMAGE, AUDIO, JSON, PALETTE];
 
     /// The TEXT wire type every engine with text declares.
     pub fn text() -> WireType {
@@ -95,6 +98,12 @@ pub mod core_types {
         WireType { id: JSON.into(), color: Some("#64748b".into()), media: Media::Tree, ..Default::default() }
     }
 
+    /// The PALETTE wire type every engine with palettes declares (`Engine::with_palettes`, the
+    /// Python SDK's `Palette`).
+    pub fn palette() -> WireType {
+        WireType { id: PALETTE.into(), color: Some("#e8590c".into()), media: Media::Palette, thumb: true, ..Default::default() }
+    }
+
     /// The core wire type `id` declares, if it is one.
     pub fn wire_type(id: &str) -> Option<WireType> {
         match id {
@@ -105,6 +114,7 @@ pub mod core_types {
             IMAGE => Some(image()),
             AUDIO => Some(audio()),
             JSON => Some(json()),
+            PALETTE => Some(palette()),
             _ => None,
         }
     }
@@ -158,6 +168,8 @@ pub enum Media {
     Composite,
     Sequence,
     Doc,
+    /// Colours in order (the core type PALETTE): the palette viewer, a swatch strip.
+    Palette,
     /// Opaque: the hex viewer plus any rgba8 rendition. Also what an unknown kind reads as.
     #[default]
     #[serde(other)]

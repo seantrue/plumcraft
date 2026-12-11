@@ -117,7 +117,10 @@ pub fn choice_text(v: &Value) -> String {
 
 /// Does this port show an editable widget kind PlumCraft knows (a scalar or a choice)?
 pub fn has_editor(port: &Port) -> bool {
-    scalars::is_scalar(&port.ty) || port.choices.is_some() || matches!(port.widget.as_deref(), Some(hints::COLOR | hints::HEX_COLOR))
+    scalars::is_scalar(&port.ty)
+        || port.choices.is_some()
+        || matches!(port.widget.as_deref(), Some(hints::COLOR | hints::HEX_COLOR))
+        || port.ty == plumcraft_proto::catalogue::core_types::PALETTE
 }
 
 /// Why choice `c` of `port` can't be picked on this machine (`Port::disabled_choices`), or

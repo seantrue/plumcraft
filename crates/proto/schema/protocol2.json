@@ -1589,6 +1589,11 @@
           "type": "string"
         },
         {
+          "const": "palette",
+          "description": "Colours in order (the core type PALETTE): the palette viewer, a swatch strip.",
+          "type": "string"
+        },
+        {
           "const": "bytes",
           "description": "Opaque: the hex viewer plus any rgba8 rendition. Also what an unknown kind reads as.",
           "type": "string"

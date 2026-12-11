@@ -3149,6 +3149,23 @@
             "null"
           ]
         },
+        "colors": {
+          "description": "`palette` (note 31): the colours the strip shows, `#rrggbb` in order, so a shell parses\nnothing: the value's own, or, while it is blank, the palette the node's last run started\nfrom (the one wired in, decision 2B), which the first `palette.*` edit copies.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "colorsFrom": {
+          "description": "`palette`: where `colors` come from: `own` (the value), `start` (the palette wired in, as\nthe last run saw it; drawn faded), or `none` (blank, and nothing wired in seen yet).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "decimals": {
           "description": "FLOAT: the decimals shown ([`widget_text::float_decimals`]).",
           "format": "uint",
@@ -3169,7 +3186,7 @@
           "type": "boolean"
         },
         "kind": {
-          "description": "`number`, `toggle`, `choice`, `multichoice`, `text`, `multiline`, `path`, `color`.",
+          "description": "`number`, `toggle`, `choice`, `multichoice`, `text`, `multiline`, `path`, `color`,\n`palette`.",
           "type": "string"
         },
         "max": {

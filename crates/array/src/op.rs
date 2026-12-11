@@ -211,13 +211,14 @@ fn editor_of(id: &str) -> Option<plumcraft_proto::catalogue::Editor> {
     let (kind, port) = match id {
         "array.apply_curve" => ("curves", "curves"),
         "array.paint_mask" => (crate::paint::MASK_EDITOR, "edit"),
+        "array.edit_palette" => (crate::palette::PALETTE_EDITOR, "colors"),
         _ => return None,
     };
     Some(plumcraft_proto::catalogue::Editor { kind: kind.into(), port: port.into(), interpolant: None })
 }
 
 fn marks(id: &str) -> Vec<plumcraft_proto::convert::Converts> {
-    use plumcraft_proto::catalogue::core_types::{ARRAY, IMAGE, SVG};
+    use plumcraft_proto::catalogue::core_types::{ARRAY, IMAGE, PALETTE, SVG};
     use plumcraft_proto::convert::{Converts, IMAGE as PICTURE, VIDEO};
     match id {
         // a picture's colours, 0-1: the bytes come back as the same picture
@@ -238,6 +239,10 @@ fn marks(id: &str) -> Vec<plumcraft_proto::convert::Converts> {
         // a sound's samples (frames, channels), and back: each the other's inverse (N4 slice 5)
         "array.to_audio" => vec![Converts::new(ARRAY, plumcraft_proto::catalogue::core_types::AUDIO, true).from_shape(plumcraft_proto::convert::SERIES)],
         "array.from_audio" => vec![Converts::new(plumcraft_proto::catalogue::core_types::AUDIO, ARRAY, true).to_shape(plumcraft_proto::convert::SERIES)],
+        // a palette's colours as an (N, 3) table, and back (note 31): 8 bits a channel, so the
+        // table from a palette gives the palette back, and not the other way
+        "array.palette_to_array" => vec![Converts::new(PALETTE, ARRAY, true).to_shape(plumcraft_proto::convert::SERIES)],
+        "array.array_to_palette" => vec![Converts::new(ARRAY, PALETTE, false).from_shape(plumcraft_proto::convert::SERIES)],
         "array.to_bytes" => vec![Converts::new(plumcraft_proto::convert::ANY, ARRAY, false).to_shape(plumcraft_proto::convert::SERIES)],
         "array.array_to_mp4" | "array.array_to_mov" | "array.array_to_gif" => {
             let ty = id.rsplit('_').next().unwrap_or("").to_ascii_uppercase();

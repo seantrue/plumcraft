@@ -1244,7 +1244,18 @@ impl<'a> NodeViewer<'a> {
                     // several picks (B180): the core's choices (its own, or the input it is
                     // wired into) as checkboxes in a dropdown; none yet: the text, and why
                     let picks = face.widget.as_ref().filter(|w| w.kind == "multichoice");
+                    // a palette (note 31): the core's colours as a strip of small swatches, each
+                    // change a palette.* command
+                    let strip = face.widget.as_ref().filter(|w| w.kind == "palette");
                     let set = match picks {
+                        _ if let Some(w) = strip => {
+                            let colors: Vec<plumcraft_proto::palette::Rgb> =
+                                w.colors.iter().flatten().filter_map(|h| plumcraft_proto::palette::Rgb::parse_hex(h)).collect();
+                            let faded = w.colors_from.as_deref() == Some("start");
+                            let own = w.colors_from.as_deref() == Some("own");
+                            crate::palette_view::strip(ui, self.tokens, &node_id, &row.key, &colors, faded, own, 14.0, &mut self.actions);
+                            None
+                        }
                         Some(w) if !w.choices.is_empty() => {
                             let choices: Vec<Value> = w.choices.iter().map(|c| c.value.clone()).collect();
                             let mut from = port.clone();
