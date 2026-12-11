@@ -68,6 +68,7 @@ pub mod menu_view;
 pub mod net_view;
 pub mod offscreen;
 pub mod palette;
+pub mod palette_view;
 pub mod param_widgets;
 pub mod params_view;
 pub mod picture_tools;

@@ -16,7 +16,7 @@ import SwiftUI
 
 /// The editor kinds the shell draws natively.
 public enum NativeEditors {
-    public static let kinds: Set<String> = ["curves", "mask"]
+    public static let kinds: Set<String> = ["curves", "mask", "palette"]
 }
 
 /// A value editor's window: the native editor for the node's kind, else the core's value window.
@@ -39,6 +39,8 @@ public struct ValueEditorView: SwiftUI.View {
         Group {
             if kind == "mask", let m = report.mask {
                 MaskEditorView(model: m, done: done)
+            } else if kind == "palette", let p = report.palette {
+                PaletteEditorView(model: p, done: done)
             } else if let kind, NativeEditors.kinds.contains(kind), kind == "curves" {
                 CurvesEditorView(model: report.curves ?? CurvesModel(report: report), pictures: pictures, done: done)
             } else if asked {
@@ -51,6 +53,7 @@ public struct ValueEditorView: SwiftUI.View {
             let r = try? await report.model.run("node.editorData", ["node": .string(node)])
             let k = r?["kind"].string
             if k == "curves", report.curves == nil { report.curves = CurvesModel(report: report) }
+            if k == "palette", report.palette == nil { report.palette = PaletteEditorModel(report: report) }
             if k == "mask", report.mask == nil { report.mask = MaskModel(report: report, pictures: pictures) }
             kind = k
             asked = true

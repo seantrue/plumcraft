@@ -318,6 +318,14 @@ final class ParametersViewController: NSViewController, NSTextFieldDelegate {
             }
             b.action = #selector(ClosureTarget.fire)
             made = b
+        case .palette?:
+            // a palette (note 31): its strip, each change a palette.* command
+            let (colors, faded, own) = w.palette
+            let strip = PaletteStrip.view(colors: colors, faded: faded, own: own) { c, extra in
+                Task { await params.palette(c, port: key, extra) }
+            }
+            strip.widthAnchor.constraint(equalToConstant: 250).isActive = true
+            made = strip
         case .color?:
             let well = NSColorWell(style: .minimal)
             if let cg = FaceLayout.widgetColor(w), let ns = NSColor(cgColor: cg) { well.color = ns }

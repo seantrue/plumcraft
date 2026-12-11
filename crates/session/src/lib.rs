@@ -38,6 +38,7 @@ pub mod layout_cmds;
 pub mod named_cmds;
 mod net_cmds;
 pub mod open_cmds;
+pub mod palette_cmds;
 pub mod paths;
 pub mod run;
 pub mod run_cmds;

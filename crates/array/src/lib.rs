@@ -24,6 +24,7 @@ pub mod img;
 pub mod math;
 pub mod op;
 pub mod paint;
+pub mod palette;
 
 use plumcraft_engine::{Engine, Node};
 use plumcraft_proto::catalogue::{Media, WireType, core_types};
@@ -53,6 +54,7 @@ pub fn nodes() -> Vec<Box<dyn Node>> {
     v.extend(filters::nodes());
     v.extend(generate::nodes());
     v.extend(paint::nodes());
+    v.extend(palette::nodes());
     v
 }
 
@@ -71,7 +73,8 @@ pub fn engine() -> Engine {
         .with_wire_type(core_types::array())
         .with_svg()
         .with_wire_type(core_types::image())
-        .with_wire_type(core_types::audio());
+        .with_wire_type(core_types::audio())
+        .with_palettes();
     // PDF, as the craft packs declare it, so their exports cross into Rasterize PDF
     e = e.with_wire_type(WireType { id: "PDF".into(), media: Media::Bytes, ..Default::default() });
     // and video (FilmCraft's exports), into Video to Array

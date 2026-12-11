@@ -415,6 +415,16 @@ final class ParametersList: UITableViewController, UITextFieldDelegate, UITextVi
                 }
             })
             made = b
+        case .palette?:
+            // a palette (note 31): its strip, each change a palette.* command
+            let (colors, faded, own) = w.palette
+            let host = PaletteStrip.controller(colors: colors, faded: faded, own: own, side: 28) { c, extra in
+                Task { await params.palette(c, port: key, extra) }
+            }
+            host.view.backgroundColor = .clear
+            addChild(host)
+            host.didMove(toParent: self)
+            made = host.view
         case .color?:
             let well = UIColorWell()
             if let cg = FaceLayout.widgetColor(w) { well.selectedColor = UIColor(cgColor: cg) }

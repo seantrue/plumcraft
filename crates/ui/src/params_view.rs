@@ -362,6 +362,12 @@ impl ParamsPanel {
                         return None;
                     }
                 }
+                // a palette (note 31): its strip, whose every change is a palette.* command
+                if port.ty == plumcraft_proto::catalogue::core_types::PALETTE {
+                    let (colors, faded) = crate::palette_view::shown(current, cx.run, node);
+                    crate::palette_view::strip(ui, cx.tokens, node, &row.key, &colors, faded, !current.is_null(), 18.0, actions);
+                    return None;
+                }
                 let key = (node.clone(), row.key.clone());
                 self.editor(ui, cx, node, port, &key, current)
             }

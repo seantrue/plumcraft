@@ -128,7 +128,7 @@ pub fn registry() -> &'static [EditorKind] {
                 kinds.push(k);
             }
         }
-        for k in [crate::curves_editor::kind(), crate::mask_editor::kind()] {
+        for k in [crate::curves_editor::kind(), crate::mask_editor::kind(), crate::palette_view::kind()] {
             if !kinds.iter().any(|x| x.kind == k.kind) {
                 kinds.push(k);
             }

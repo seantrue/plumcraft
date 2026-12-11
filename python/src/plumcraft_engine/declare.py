@@ -163,6 +163,10 @@ Json = Annotated[Any, WireType("JSON", media="tree", color="#64748b")]
 # The core SVG type (`plumcraft_proto::catalogue::core_types::svg`; maintainer, 2026-10-30: "Make
 # SVG first class"): an SVG document, the same in every engine. A node returns `svg(text)`.
 Svg = Annotated[Blob, WireType("SVG", media="vector", color="#16a34a", thumb=True)]
+# The core PALETTE type (`plumcraft_proto::catalogue::core_types::palette`; maintainer, 2026-12-10,
+# note 31 decision 1C): sRGB colours in order. A node takes and returns a list of "#rrggbb"
+# (`plumcraft_engine.palette` reads any form leniently); its thumbnail is a swatch strip.
+Palette = Annotated[list, WireType("PALETTE", media="palette", color="#e8590c", thumb=True)]
 _BY_PY = {str: String, int: Int, float: Float, bool: Bool}
 
 

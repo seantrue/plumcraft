@@ -148,6 +148,8 @@ pub fn offered(d: &Display) -> Vec<(&'static str, &'static str)> {
         }
     };
     add(m == Media::Image, "picture", "Picture");
+    // note 31 (6A): a palette's swatches
+    add(m == Media::Palette, "palette", "Palette");
     // an interchange format (note 26 slice 4): SVG text is a picture first, its text a viewer away
     let svg_text = m == Media::Text && is_svg_text(d);
     let csv = is_csv(d) && m != Media::Table;
@@ -185,6 +187,8 @@ pub fn histogrammed(d: &Display) -> bool {
 /// An array's viewers (FR6): see [`offered`].
 fn offered_array(d: &Display) -> Vec<(&'static str, &'static str)> {
     let (plot, table) = array_views(d);
+    // note 31 (6A): every array of 3 or 4 columns is a palette too, first when they are r, g, b
+    let (swatches, rgb) = palette_shaped(d);
     let flagged = d.full.as_ref().is_some_and(|f| matches!(f.meta.form, Form::Array { table: true, .. }));
     let series = d.full.as_ref().is_some_and(|f| matches!(&f.meta.form, Form::Array { shape, .. } if shape.len() == 1));
     let mut out = Vec::new();
@@ -193,6 +197,7 @@ fn offered_array(d: &Display) -> Vec<(&'static str, &'static str)> {
             out.push((id, label));
         }
     };
+    add(rgb, "palette", "Palette");
     if flagged || series {
         // the flag (or a series, which has no picture) chooses the default: its plot, else its table
         add(plot, "array.plot", "Plot");
@@ -207,6 +212,7 @@ fn offered_array(d: &Display) -> Vec<(&'static str, &'static str)> {
         add(table, "table.grid", "Table");
         add(table, "table.chart", "Chart");
     }
+    add(swatches && !rgb, "palette", "Palette");
     // every value of a numeric array of any rank, binned (FR6: the maintainer's 3-D array → View As
     // › Histogram, no node added); an engine's `view.derive` or the editor's own makes it
     add(histogrammed(d), "view.histogram", "Histogram");
@@ -217,10 +223,22 @@ fn offered_array(d: &Display) -> Vec<(&'static str, &'static str)> {
     out
 }
 
+/// Whether an array reads as a palette (note 31, 6A): `(N, 3)` or `(N, 4)` numbers, a row a
+/// colour; and whether its columns are named r, g, b (it is then a palette first).
+pub fn palette_shaped(d: &Display) -> (bool, bool) {
+    let Some(f) = d.full.as_ref() else { return (false, false) };
+    let Form::Array { dtype, shape, names, .. } = &f.meta.form else { return (false, false) };
+    let ok = matches!(shape.as_slice(), [n, 3 | 4] if *n > 0 && (*n as usize) <= plumcraft_proto::palette::MAX_COLORS)
+        && plumcraft_media::table::Table::fits_array(dtype, &[1]);
+    let rgb = ok && names.len() >= 3 && names[..3].iter().map(|n| n.to_ascii_lowercase()).eq(["r", "g", "b"]);
+    (ok, rgb)
+}
+
 /// The viewers the Apple shells draw (N4 slice 5); any other offered falls back to the engine's
 /// rendition with the summary (contract 13.3).
 pub const NATIVE: &[&str] = &[
     "picture",
+    "palette",
     "svg",
     "array.plot",
     "view.histogram",
@@ -432,7 +450,7 @@ pub fn data(session: &Session, media: &MediaService, params: &Value) -> Result<V
     let o = session.views.popout(id).ok_or_else(|| format!("no pop-out {id}"))?;
     let (_, d) = session.run.entry(WatchRole::Popout(id)).ok_or_else(|| format!("no pop-out {id}"))?;
     let d = d.ok_or("no value yet: run the graph")?;
-    let part = params.get("part").and_then(Value::as_str).ok_or("part is table, tree, grid, hex, probe or yaml")?;
+    let part = params.get("part").and_then(Value::as_str).ok_or("part is table, tree, grid, hex, probe, yaml, chart or palette")?;
     let (w, _) = session.run.entry(WatchRole::Popout(id)).ok_or_else(|| format!("no pop-out {id}"))?;
     let spec = plumcraft_session::chart_cmds::spec_of(session.graph(), &w.node, &w.port);
     let sel = session.views.selections.get(&format!("{}.{}", w.node, w.port));
@@ -487,13 +505,14 @@ pub fn data(session: &Session, media: &MediaService, params: &Value) -> Result<V
             }
         }
         "grid" => grid(d, media, &o.state),
+        "palette" => palette_page(d, media),
         "hex" => hex(d, media, o.state.hex_page),
         "probe" => {
             let row = whole(params, "row")?.ok_or("probe needs row and col")?;
             let col = whole(params, "col")?.ok_or("probe needs row and col")?;
             probe(d, media, row, col)
         }
-        other => return Err(format!("part {:?}: table, tree, grid, hex, probe, yaml or chart", other.chars().take(32).collect::<String>())),
+        other => return Err(format!("part {:?}: table, tree, grid, hex, probe, yaml, chart or palette", other.chars().take(32).collect::<String>())),
     };
     if let Some(m) = out.as_object_mut() {
         m.entry("status").or_insert(json!("ready"));
@@ -501,6 +520,70 @@ pub fn data(session: &Session, media: &MediaService, params: &Value) -> Result<V
         m.insert("part".into(), json!(part));
     }
     Ok(out)
+}
+
+/// The swatches a palette viewer draws (`viewer.data {part: "palette"}`, note 31): see
+/// [`palette_swatches`]; an array's bytes are read on a worker first.
+fn palette_page(d: &Display, media: &MediaService) -> Value {
+    if d.media == Media::Palette {
+        return match json_of(d, media) {
+            Ok(v) => palette_swatches(d, Some(&v), None),
+            Err(e) => e,
+        };
+    }
+    if !palette_shaped(d).0 {
+        return palette_swatches(d, None, None);
+    }
+    match array_bytes(d, media) {
+        Ok((b, _)) => palette_swatches(d, None, Some(&b)),
+        Err(e) => e,
+    }
+}
+
+/// A palette viewer's swatches (note 31), the same in every shell: a PALETTE's colours (`value`),
+/// or an `(N, 3 | 4)` array's rows as colours (`bytes`; each channel clamped to 0..1 and rounded to
+/// 8 bits; a fourth column is alpha). `{source, count, summary, colors: [{index, hex, rgb: [text],
+/// ink, alpha?}], clipped, columns?}`: `ink` the text colour that reads on the swatch, `clipped`
+/// the channels outside 0..1.
+pub fn palette_swatches(d: &Display, value: Option<&Value>, bytes: Option<&plumcraft_store::Blob>) -> Value {
+    use plumcraft_proto::palette::{self, Rgb};
+    let three = |x: f64| number((x * 1000.0).round() / 1000.0, false);
+    let swatch = |i: usize, c: Rgb, alpha: Option<f64>| {
+        let mut o = json!({"index": i, "hex": c.hex(), "rgb": c.unit().map(three), "ink": c.ink().hex()});
+        if let Some(a) = alpha {
+            o["alpha"] = json!(three(if a.is_nan() { 0.0 } else { a.clamp(0.0, 1.0) }));
+        }
+        o
+    };
+    if d.media == Media::Palette {
+        let p = palette::parse_value(value.or(d.value.as_ref()).unwrap_or(&Value::Null));
+        let colors: Vec<Value> = p.iter().enumerate().map(|(i, c)| swatch(i, *c, None)).collect();
+        return json!({"status": "ready", "source": "palette", "count": p.len(), "summary": palette::summary(&p), "colors": colors, "clipped": 0});
+    }
+    if !palette_shaped(d).0 {
+        return json!({"status": "failed", "error": "this value isn't a palette: a palette is (N, 3) or (N, 4), a row a colour"});
+    }
+    let Some(b) = bytes else { return json!({"status": "failed", "error": "this array has nothing to read"}) };
+    let names = match d.full.as_ref().map(|f| &f.meta.form) {
+        Some(Form::Array { names, .. }) => names.clone(),
+        _ => Vec::new(),
+    };
+    let Some(dtype) = crate::dtype::Dtype::parse(&b.dtype) else {
+        return json!({"status": "failed", "error": format!("this viewer can't read dtype {}", b.dtype)});
+    };
+    let (n, k) = match b.shape.as_slice() {
+        [n, k] if *k == 3 || *k == 4 => (usize::try_from(*n).unwrap_or(0), *k as usize),
+        _ => return json!({"status": "failed", "error": "this value isn't (N, 3) or (N, 4)"}),
+    };
+    let mut clipped = 0u64;
+    let mut colors = Vec::with_capacity(n.min(palette::MAX_COLORS));
+    for r in 0..n.min(palette::MAX_COLORS) {
+        let at = |c: usize| dtype.read(&b.bytes, r * k + c).unwrap_or(f64::NAN);
+        let ch = [at(0), at(1), at(2)];
+        clipped += ch.iter().filter(|x| !(0.0..=1.0).contains(*x)).count() as u64;
+        colors.push(swatch(r, Rgb::from_unit(ch), (k == 4).then(|| at(3))));
+    }
+    json!({"status": "ready", "source": "array", "count": n, "summary": format!("{n} colours, a row each"), "columns": names, "colors": colors, "clipped": clipped})
 }
 
 /// A value's JSON: inline, else its full bytes parsed on a worker.
@@ -1325,9 +1408,35 @@ mod tests {
         let ids: Vec<&str> = offered(&d).iter().map(|x| x.0).collect();
         assert_eq!(
             ids,
-            ["array.pictures", "array.grid", "table.grid", "table.chart", "view.histogram", "hex"],
-            "a picture stays pictures first, and is a table and a chart too"
+            ["array.pictures", "array.grid", "table.grid", "table.chart", "palette", "view.histogram", "hex"],
+            "a picture stays pictures first, and is a table and a chart too (and, four columns wide, a palette: note 31)"
         );
+    }
+
+    /// Note 31 (6A): a PALETTE is a palette first; every (N, 3 | 4) array is offered one, first
+    /// when its columns are r, g, b; anything else isn't.
+    #[test]
+    fn palettes_and_colour_tables_are_offered_the_palette_viewer() {
+        let mut d = display(Media::Palette, None);
+        d.value = Some(json!(["#ff0000", "#00ff00"]));
+        assert_eq!(offered(&d).first().map(|x| x.0), Some("palette"));
+        let svc = MediaService::new(plumcraft_media::Config::default());
+        let page = palette_page(&d, &svc);
+        assert_eq!((page["count"].clone(), page["colors"][1]["hex"].clone(), page["colors"][0]["ink"].clone()), (json!(2), json!("#00ff00"), json!("#ffffff")));
+        assert_eq!(page["colors"][0]["rgb"], json!(["1", "0", "0"]));
+        let array = |shape: Vec<u64>, names: Vec<String>| {
+            let mut r = DataRef::default();
+            r.meta.form = Form::Array { dtype: "<f4".into(), shape, space: None, names, table: true };
+            let mut d = display(Media::Ndarray, None);
+            d.full = Some(r);
+            offered(&d).iter().map(|x| x.0).collect::<Vec<_>>()
+        };
+        let rgb = array(vec![5, 3], vec!["r".into(), "g".into(), "b".into()]);
+        assert_eq!(rgb.first(), Some(&"palette"), "{rgb:?}");
+        let other = array(vec![5, 3], vec!["x".into(), "y".into(), "z".into()]);
+        assert!(other.contains(&"palette") && other.first() != Some(&"palette"), "{other:?}");
+        assert!(!array(vec![5, 2], vec![]).contains(&"palette"));
+        assert!(!array(vec![5, 5], vec![]).contains(&"palette"));
     }
 
     /// FR6 (note 30, "All A"; "In general, it's the user's job to deal with odd, and your job to

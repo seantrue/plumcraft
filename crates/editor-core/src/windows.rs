@@ -364,7 +364,8 @@ pub fn parameters_json(session: &Session, inputs: &Inputs<'_>, params: &Value) -
         let wired = graph.wire_into(&PortRef::new(id.clone(), row.key.clone())).is_some();
         let default = def.filled_default(&row.key, |k| node.values.get(k).filter(|_| k != row.key)).unwrap_or(&row.port.default).clone();
         let current = ports::current_value(def, node, &row.key, &row.port);
-        let editable = crate::inline::editable(r);
+        // a palette's own row is edited in its strip (note 31), not by a field over the face
+        let editable = crate::inline::editable(r) || (r.source == "own" && r.widget.as_ref().is_some_and(|w| w.kind == "palette"));
         let entry = json!({
             "row": serde_json::to_value::<&InRow>(r).unwrap_or(Value::Null),
             "onFace": shown.contains(&row.key),

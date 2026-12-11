@@ -104,6 +104,11 @@ fn all_parsers(text: &str) {
         let _ = plumcraft_proto::expansion::Expansion::parse(&v);
         // a curves value, and a mask stroke's params, painted on a small canvas when they parse
         let _ = plumcraft_proto::curves::parse_value(&v);
+        // a palette (note 31): read, checked as a command's colours, and drawn as its strip
+        let p = plumcraft_proto::palette::parse_value(&v);
+        let _ = plumcraft_proto::palette::strip(&p, 8, 2);
+        let _ = plumcraft_proto::palette::parse_strict(&v);
+        let _ = plumcraft_proto::palette::parse_color(&v);
         if let Ok(stroke) = plumcraft_proto::masks::parse_stroke(&v)
             && stroke.points.len() <= 16
         {
@@ -113,6 +118,8 @@ fn all_parsers(text: &str) {
         }
     }
     let _ = plumcraft_proto::curves::parse(text);
+    let _ = plumcraft_proto::palette::parse_text(text);
+    let _ = plumcraft_proto::palette::Rgb::parse_hex(text);
     let _ = plumcraft_proto::expansion::StoredExpansion::parse(text.as_bytes());
     // a CSV a viewer reads as a table (note 26 slice 4)
     let _ = plumcraft_proto::csv::read_csv(text);

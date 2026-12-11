@@ -34,6 +34,7 @@ pub mod masks;
 pub mod media;
 pub mod memo;
 pub mod mesh;
+pub mod palette;
 pub mod programs;
 pub mod random;
 pub mod reducer;

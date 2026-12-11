@@ -409,6 +409,8 @@ mod tests {
             color_format: None,
             hover: None,
             no_choices: None,
+            colors: None,
+            colors_from: None,
         }
     }
 

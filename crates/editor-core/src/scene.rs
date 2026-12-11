@@ -509,7 +509,8 @@ pub struct OutRow {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Widget {
-    /// `number`, `toggle`, `choice`, `multichoice`, `text`, `multiline`, `path`, `color`.
+    /// `number`, `toggle`, `choice`, `multichoice`, `text`, `multiline`, `path`, `color`,
+    /// `palette`.
     pub kind: String,
     pub value: Value,
     pub default: Value,
@@ -540,6 +541,15 @@ pub struct Widget {
     /// the field that still takes the picks typed, comma-separated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_choices: Option<String>,
+    /// `palette` (note 31): the colours the strip shows, `#rrggbb` in order, so a shell parses
+    /// nothing: the value's own, or, while it is blank, the palette the node's last run started
+    /// from (the one wired in, decision 2B), which the first `palette.*` edit copies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colors: Option<Vec<String>>,
+    /// `palette`: where `colors` come from: `own` (the value), `start` (the palette wired in, as
+    /// the last run saw it; drawn faded), or `none` (blank, and nothing wired in seen yet).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colors_from: Option<String>,
 }
 
 /// What a `multichoice` widget with nothing to pick from says (B180).
@@ -855,6 +865,12 @@ pub fn core_editors() -> Vec<Editor> {
             kind: plumcraft_session::curve_cmds::KIND.into(),
             label: "Edit Curves…".into(),
             help: "Shape the curves in their editor: each change one undo step".into(),
+            summary: None,
+        },
+        Editor {
+            kind: plumcraft_session::palette_cmds::KIND.into(),
+            label: "Edit Palette…".into(),
+            help: "Edit the palette in a window of its own: add, remove, reorder and change colours, each change one undo step".into(),
             summary: None,
         },
     ]
@@ -1631,6 +1647,19 @@ fn in_row(cx: &Ctx<'_>, node_id: &NodeId, row: &InputRow) -> InRow {
             if row.key == plumcraft_proto::share::FORMAT && graph_node.is_some_and(|n| n.kind == plumcraft_proto::share::KIND) {
                 share_format_choices(cx, node_id, &mut w);
             }
+            if w.kind == "palette"
+                && current.is_null()
+                && let Some(start) = i
+                    .run
+                    .node(&node_id.0)
+                    .and_then(|n| n.editor.get(plumcraft_session::palette_cmds::KIND))
+                    .and_then(|d| d.get("start"))
+                    .filter(|v| !v.is_null())
+            {
+                // decision 2B: the palette wired in, as the last run saw it, is where an edit starts
+                w.colors = Some(plumcraft_proto::palette::parse_value(start).iter().map(|c| c.hex()).collect());
+                w.colors_from = Some("start".into());
+            }
             if w.kind == "multichoice" && w.choices.is_empty() {
                 // B180: no choices of its own: the choices of the input it is wired into
                 match fed_port(i.graph, i.catalog, node_id) {
@@ -1725,6 +1754,8 @@ pub fn widget(port: &Port, current: &Value) -> Widget {
         color_format: None,
         hover: port_tip(port).map(str::to_owned),
         no_choices: None,
+        colors: None,
+        colors_from: None,
     };
     let choices = |w: &mut Widget| w.choices = choices_of(port);
     if port.widget.as_deref() == Some(hints::MULTICHOICE) {
@@ -1733,6 +1764,17 @@ pub fn widget(port: &Port, current: &Value) -> Widget {
     } else if port.choices.is_some() || port.ty == scalars::ENUM {
         w.kind = "choice".into();
         choices(&mut w);
+    } else if port.ty == plumcraft_proto::catalogue::core_types::PALETTE {
+        // note 31: the strip; while blank, `in_row` adds the palette an edit starts from
+        w.kind = "palette".into();
+        if !current.is_null() {
+            let p = plumcraft_proto::palette::parse_value(current);
+            w.colors = Some(p.iter().map(|c| c.hex()).collect());
+            w.colors_from = Some("own".into());
+        } else {
+            w.colors = Some(Vec::new());
+            w.colors_from = Some("none".into());
+        }
     } else if matches!(port.widget.as_deref(), Some(hints::COLOR | hints::HEX_COLOR)) {
         w.kind = "color".into();
         w.color_format = Some(if port.widget.as_deref() == Some(hints::HEX_COLOR) { "hex" } else { "rgb" }.into());
@@ -2605,6 +2647,45 @@ mod tests {
         s.execute("node.help", &json!({"node": down})).unwrap();
         s.execute("node.remove", &json!({"nodes": [down]})).unwrap();
         assert!(s.views.help.is_none());
+    }
+
+    /// Note 31: a PALETTE input with a widget is a `palette` strip; blank, it shows nothing until a
+    /// run says what was wired in (decision 2B: `colorsFrom: start`), and its own colours once set.
+    #[test]
+    fn a_palette_input_is_a_strip_that_starts_from_the_wired_palette() {
+        let mut s = Session::new(
+            serde_json::from_value(json!({
+                "wire_types": [{"id": "PALETTE", "media": "palette"}],
+                "nodes": [{"id": "t.pal", "display": "Palette", "editor": {"kind": "palette", "port": "colors"},
+                           "inputs": [{"name": "start", "type": "PALETTE", "optional": true},
+                                      {"name": "colors", "type": "PALETTE", "socket": "widget", "optional": true}],
+                           "outputs": [{"name": "palette", "type": "PALETTE"}]}]
+            }))
+            .unwrap(),
+        );
+        let n = add(&mut s, "t.pal", [0.0, 0.0]);
+        let t = HashMap::new();
+        let strip = |s: &Session| {
+            let sc = build(&inputs(s, Selection::default(), None, &t));
+            let w = face(&sc, "Palette").inputs.iter().find(|r| r.key == "colors").and_then(|r| r.widget.clone()).unwrap();
+            (w.kind, w.colors.unwrap_or_default(), w.colors_from.unwrap_or_default())
+        };
+        assert_eq!(strip(&s), ("palette".into(), vec![], "none".into()));
+        s.run.nodes.entry(n.0.clone()).or_default().editor.insert("palette".into(), json!({"start": ["#FF0000"]}));
+        assert_eq!(strip(&s), ("palette".into(), vec!["#ff0000".to_owned()], "start".into()));
+        s.execute("palette.add", &json!({"node": n.0, "color": "#00ff00"})).unwrap();
+        assert_eq!(strip(&s), ("palette".into(), vec!["#ff0000".to_owned(), "#00ff00".into()], "own".into()));
+        // the parameters inspector edits it in its strip (the Mac showed "null" when it didn't)
+        let p = crate::windows::parameters_json(&s, &inputs(&s, Selection::default(), None, &t), &json!({"node": n.0})).unwrap();
+        fn find<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
+            match v {
+                Value::Object(o) if o.get("row").and_then(|r| r.get("key")).and_then(Value::as_str) == Some(key) => Some(v),
+                Value::Object(o) => o.values().find_map(|x| find(x, key)),
+                Value::Array(a) => a.iter().find_map(|x| find(x, key)),
+                _ => None,
+            }
+        }
+        assert_eq!(find(&p, "colors").map(|r| r["editable"].clone()), Some(json!(true)), "{p}");
     }
 
     #[test]
