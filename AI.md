@@ -20,6 +20,10 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-11 — Release 0.8.3 (Claude Opus 5.5)
+
+The maintainer: "Notarize MacDmg, publish installers". The 0.8.2 DMG built for the palettes was notarized (Apple accepted it), stapled and accepted by Gatekeeper, but not published: `plumcraft-v0.8.2` already tagged `e65d4360`, and 156 files that go into the installers had changed since, so the AI stopped and asked rather than publish a different build under the same version; the maintainer answered "bump". Done as 0.8.2 was (cedb5d1f): `[workspace.package]` and the `=0.8.3` crate pins, the two crates with their own `version`, `Version.xcconfig`, `plumcraft_text.__version__` and its golden schema, `Cargo.lock` and the acknowledgements (only the editor's own version changed). The changelog's 0.8.3 section was written from the eight commits since the tag (palettes, B201, the symlink copies), with the two small breaks to published types the palettes made (`Media::Palette`, `Widget`'s `colors` and `colors_from`) found by reading the diff.
+
 ### 2026-12-10 — Palettes: a PALETTE core type, Edit Palette, its strip, editor and viewer (Claude Opus 5.5)
 
 The maintainer: "Add a widget for editing a palette (adding, removing colors, editing the value of a color). Edited palettes should be saved with/along a graph. Add a data display mode for palettes." Claude put eight questions on the decisions page; the answer: "Decisions: 1C; 2B; 3C; 4A; 5A; 6A; 7A; 8A" (a new core type PALETTE; a node that takes a palette in and holds the edit; an inline strip and a larger editor; saved as the node's value; sRGB `#rrggbb`; a Palette viewer and swatch-strip thumbnails; the core, egui, Mac and iPad now, Windows later; no bugs first). The design is `docs/research/31-palettes.md`.

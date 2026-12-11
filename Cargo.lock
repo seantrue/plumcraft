@@ -2904,7 +2904,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "plumcraft"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "plumcraft-conform",
  "plumcraft-engine",
@@ -2920,7 +2920,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-app-sample"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "plumcraft-build-stamp",
  "plumcraft-engine",
@@ -2931,7 +2931,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-array"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "base64 0.22.1",
  "commonkit",
@@ -2952,7 +2952,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-audio"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "commonkit",
  "plumcraft-engine",
@@ -2967,7 +2967,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-automation"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "plumcraft-scratch",
  "plumcraft-session",
@@ -2981,14 +2981,14 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-build-stamp"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "plumcraft-chart"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "plumcraft-proto",
  "serde",
@@ -2998,7 +2998,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-conform"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "plumcraft-engine",
  "plumcraft-host",
@@ -3010,7 +3010,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-coordinator"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "base64 0.22.1",
  "commonkit",
@@ -3030,7 +3030,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-craft"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "commonkit",
  "flate2",
@@ -3048,7 +3048,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-editor"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "eframe",
  "egui",
@@ -3071,7 +3071,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-editor-core"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "base64 0.22.1",
  "commonkit",
@@ -3097,7 +3097,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-engine"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "base64 0.22.1",
  "commonkit",
@@ -3115,7 +3115,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-ffi"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "jni-sys 0.4.1",
  "plumcraft-audio",
@@ -3137,7 +3137,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-graph"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "plumcraft-proto",
  "serde",
@@ -3147,7 +3147,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-host"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "plumcraft-engine",
  "plumcraft-proto",
@@ -3159,11 +3159,11 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-layout"
-version = "0.8.2"
+version = "0.8.3"
 
 [[package]]
 name = "plumcraft-media"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -3180,7 +3180,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-ports"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "plumcraft-engine",
  "plumcraft-proto",
@@ -3191,7 +3191,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-proto"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "base64 0.22.1",
  "commonkit",
@@ -3208,11 +3208,11 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-scratch"
-version = "0.8.2"
+version = "0.8.3"
 
 [[package]]
 name = "plumcraft-session"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "commonkit",
  "plumcraft-chart",
@@ -3233,7 +3233,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-store"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "base64 0.22.1",
  "commonkit",
@@ -3245,14 +3245,14 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-svg"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "resvg",
 ]
 
 [[package]]
 name = "plumcraft-text"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "commonkit",
  "plumcraft-conform",
@@ -3267,7 +3267,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-ui"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "base64 0.22.1",
  "cpal",
@@ -3310,7 +3310,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-view"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "eframe",
  "egui",
@@ -3326,7 +3326,7 @@ dependencies = [
 
 [[package]]
 name = "plumcraft-views"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "base64 0.22.1",
  "serde_json",
