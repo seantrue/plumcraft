@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.8.3 (2026-12-11)
+
+The editor and its shells; the crates are 0.8.3 in version only and are not published to crates.io with this release. The Python SDK is not part of it. Installers: Plummer for the Mac (notarized DMG) and Windows, and the egui editor for Linux.
+
+- **Palettes** (note 31; the maintainer: "Add a widget for editing a palette (adding, removing colors, editing the value of a color). Edited palettes should be saved with/along a graph. Add a data display mode for palettes."). A new core type, `PALETTE` (a JSON list of `#rrggbb`). The array engine's **Edit Palette** (`array.edit_palette`) takes an optional r,g,b table on `start` (an engine's palette, such as the research software's Pigment Palette) and gives one out on `palette`, so it sits between engines' palettes: the wired table passes through unchanged until a colour is edited, and the edits are saved in the `.plum` as the node's value. Its face has a swatch strip (add, remove, pick a colour, Reset to the incoming palette) and a larger editor window; a Palette viewer, and an r,g,b table of up to 256 rows shows as a swatch strip in its thumbnail. On the Mac, the iPad and the egui editor; Windows reads it but has no palette editor yet. New commands `palette.add`, `palette.remove`, `palette.set`, `palette.move`, `palette.replace` and `palette.reset`.
+- **Breaking, small:** `plumcraft_proto::catalogue::Media` has a new variant, `Palette`, so an exhaustive match on it needs an arm; `plumcraft_editor_core::scene::Widget` has new fields, `colors` and `colors_from`, so a struct literal of it must add them.
+- **About names the application and lists its engines** (B201, #285). The Mac shell takes its name from its bundle, so an application built on it (such as PlumImpress) is no longer "Plummer" in About, the app menu or its alerts; `app.about` gains `engines`, which both shells' About list.
+- **A Windows checkout builds** (#284): the repository's 99 symlinks are copies, listed in `shared-copies.txt` and kept equal to their sources by `scripts/check-shared-copies.sh` in CI. Before, Git for Windows (and Cargo's checkout of PlumCraft as a git dependency) wrote each as a text file, and `plumcraft-array`'s build failed.
+
 ## 0.8.2 (2026-12-07)
 
 The editor and its shells; the crates are 0.8.2 in version only and are not published to crates.io with this release (the maintainer: "Patch, no crates"). The Python SDK is not part of it.
