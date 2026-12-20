@@ -291,11 +291,12 @@ fn end_to_end_over_the_control_server() {
         let v = c.ok("ui.inspect", json!({}));
         assert_eq!(v["run"]["nodes"][&up]["state"], "done", "{v}");
         assert_eq!(v["graph"]["wires"], 1);
-        // Watching a node reruns the graph (the memo answers: cached) and fills the panel.
+        // Watching a node the run computed shows it from that run (`run.peek`, B203): no new run,
+        // so it stays done, and the panel fills.
         c.ok("command.run", json!({"command": "run.watch", "params": {"node": up}}));
         c.ok("ui.waitRun", json!({"timeout": 20}));
         let v = c.ok("ui.inspect", json!({}));
-        assert_eq!(v["run"]["nodes"][&up]["state"], "cached", "{v}");
+        assert_eq!(v["run"]["nodes"][&up]["state"], "done", "{v}");
         assert_eq!(v["watched"]["node"], up.as_str());
         assert!(v["watched"]["summary"].as_str().is_some_and(|s| s.contains("26 characters")), "{v}");
         let s = c.ok("ui.screenshot", json!({"path": shot_c}));
@@ -313,7 +314,7 @@ fn end_to_end_over_the_control_server() {
         std::thread::sleep(Duration::from_millis(10));
     }
     let up = client.join().unwrap();
-    assert_eq!(h.state().session.run.nodes[&up].state, Some(plumcraft_proto::event::NodeState::Cached));
+    assert_eq!(h.state().session.run.nodes[&up].state, Some(plumcraft_proto::event::NodeState::Done));
     for p in [&shot, &offscreen] {
         let bytes = std::fs::read(p).unwrap();
         assert!(bytes.len() > 1000 && bytes.starts_with(b"\x89PNG"), "{}", p.display());

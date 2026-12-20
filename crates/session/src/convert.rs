@@ -91,7 +91,7 @@ impl Expanded {
         out
     }
 
-    fn display_back(&self, d: &mut Display) {
+    pub(crate) fn display_back(&self, d: &mut Display) {
         let (node, port) = self.back(&d.node, &d.port);
         (d.node, d.port) = (node, port);
     }

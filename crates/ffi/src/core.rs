@@ -578,6 +578,9 @@ pub struct Shared {
     /// Every DataRef seen in the engine's events, by handle: how `plum_blob` resolves one through
     /// the connection, as the editor does.
     refs: Mutex<HashMap<String, DataRef>>,
+    /// The references of what every document shows now (its watched displays), by handle: a
+    /// display shown by `run.peek` (B203) came with no event, so `refs` never saw it.
+    watched: Mutex<HashMap<String, DataRef>>,
     /// Blobs lent out and still held, by handle, so a second borrow shares the first's bytes.
     lent: Mutex<HashMap<String, Weak<Blob>>>,
     /// Values read through the engine and decoded, on workers (`media.get`, `plum_blob`).
@@ -791,11 +794,17 @@ impl Shared {
 
     /// The reference a key's handle names: one the engine sent, else a store handle's.
     fn reference(&self, handle: &str) -> Result<DataRef, i32> {
-        if let Some(r) = lock(&self.refs).get(handle).cloned() {
+        if let Some(r) = self.known(handle) {
             return Ok(r);
         }
         let h: Handle = handle.parse().map_err(|_| crate::PLUM_ERR_MISSING)?;
         Ok(DataRef { handle: Some(h), meta: Default::default(), at: Vec::new() })
+    }
+
+    /// Where the engine said `handle`'s bytes are: from its run's events, else from what a
+    /// document shows now.
+    fn known(&self, handle: &str) -> Option<DataRef> {
+        lock(&self.refs).get(handle).cloned().or_else(|| lock(&self.watched).get(handle).cloned())
     }
 
     /// What `plum_blob` lends for `key`, never waiting for an engine: bytes already lent (shared);
@@ -816,7 +825,7 @@ impl Shared {
             }
             // a value the engine sent, where its locators say on this machine (a commonkit key
             // under this store, a path): mapped or read here, still no engine and no network
-            let known = lock(&self.refs).get(&handle).cloned();
+            let known = self.known(&handle);
             if let Some(b) = known.and_then(|r| self.store.resolve(&r, true)) {
                 return Ok(Lease::Blob(self.lend(&handle, Arc::new(b))));
             }
@@ -932,6 +941,7 @@ impl Core {
             conns: Mutex::default(),
             store,
             refs: Mutex::default(),
+            watched: Mutex::default(),
             lent: Mutex::default(),
             media: MediaService::new(config.media.clone()),
             slow_resolve: AtomicU64::new(0),
@@ -1634,6 +1644,17 @@ impl Worker {
         }
         let conns: Vec<Arc<dyn Connection>> = self.docs.values().filter_map(|d| d.doc.link.as_ref().map(|l| Arc::clone(&l.conn))).collect();
         *lock(&self.shared.conns) = conns;
+        let mut watched = HashMap::new();
+        for d in self.docs.values() {
+            for shown in d.doc.session.run.watched.iter().flatten() {
+                for r in plumcraft_editor_core::values::display_refs(shown) {
+                    if let Some(h) = &r.handle {
+                        watched.entry(h.to_string()).or_insert_with(|| r.clone());
+                    }
+                }
+            }
+        }
+        *lock(&self.shared.watched) = watched;
     }
 
     /// A document's engine events, to the shell as they came (each naming its document), their

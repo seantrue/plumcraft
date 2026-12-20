@@ -241,7 +241,7 @@ fn inspect(h: &Harness<'static, EditorApp>) -> Value {
 
 fn idle(h: &Harness<'static, EditorApp>) -> bool {
     let s = h.state();
-    !s.session.run.running && s.session.run.outbox_is_empty()
+    !s.session.run.running && s.session.run.peeking == 0 && s.session.run.outbox_is_empty()
 }
 
 /// Watch `node`, run, and wait for the value and its bytes.
@@ -417,8 +417,9 @@ fn zoom_brings_a_picture_as_large_as_the_array() {
     let sent = |h: &Harness<'static, EditorApp>| inspect(h)["watched"]["view"]["pictures"][0]["size"].clone();
     assert_eq!(sent(&h), json!([1024, 768]), "sent at the default size");
     assert_eq!(inspect(&h)["watched"]["px"], 1024);
+    // from the run that computed it (`run.peek`, B203): no new run, so no run id
     let r = cmd(&mut h, "viewer.zoom", json!({"to": 32, "at": [BIG_AT.0, BIG_AT.1]}));
-    assert!(r["run_id"].is_string(), "{r}");
+    assert!(r["run_id"].is_null(), "{r}");
     until(&mut h, "the larger picture", |h| idle(h) && sent(h) == json!([2000, 1500]));
     assert_eq!(inspect(&h)["watched"]["px"], 2000);
     h.run_steps(4);

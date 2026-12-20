@@ -1549,6 +1549,7 @@ impl EditorApp {
                 w,
                 panel_display,
                 run.running,
+                run.waiting(plumcraft_session::run::WatchRole::Panel),
                 &self.tokens,
                 &mut self.audio,
                 &mut self.media,

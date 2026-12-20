@@ -357,3 +357,24 @@ fn every_fragments_records_reduce_as_they_come() {
         assert!(done.contains(n), "{n}'s done reached the reducer before the reply (kept: {done:?})");
     }
 }
+
+/// B203: `run.peek` on a run across engines reaches the engine that ran the node, under its own
+/// id for the run, and shows the value without a new run; a node or run the coordinator doesn't
+/// know is missing, never an error.
+#[test]
+fn a_peek_reaches_the_engine_that_ran_the_node() {
+    let c = coordinator();
+    let (_, reply) = run(&c, "peek-1", across("corgi"), json!({}));
+    assert!(reply.ok, "{reply:?}");
+    let peek = |run_id: &str, node: &str, port: &str| -> plumcraft_proto::run::PeekReply {
+        serde_json::from_value(c.call("run.peek", json!({"run_id": run_id, "watch": {"node": node, "port": port}})).unwrap()).unwrap()
+    };
+    let text = peek("peek-1", "codes", "codes");
+    let d = text.display.as_ref().unwrap_or_else(|| panic!("the text engine's value: {text:?}"));
+    assert_eq!(d.node, "codes");
+    let array = peek("peek-1", "twice", "result");
+    assert!(array.display.as_ref().is_some_and(|d| d.node == "twice"), "the array engine's value: {array:?}");
+    assert!(peek("peek-1", "nobody", "out").missing, "a node not in the run");
+    assert!(peek("peek-404", "codes", "codes").missing, "a run nobody made");
+    assert!(c.call("run.peek", json!({"run_id": 3, "watch": "x"})).is_err(), "hostile params are an error, not a panic");
+}

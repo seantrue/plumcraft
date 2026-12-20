@@ -32,7 +32,7 @@ use plumcraft_proto::PROTOCOL;
 use plumcraft_proto::catalogue::SchemaReply;
 use plumcraft_proto::data::DataRef;
 use plumcraft_proto::error::{ErrorCode, NodeError, ProtoError};
-use plumcraft_proto::run::{GraphRef, RunRequest, SaveReply, SaveRequest};
+use plumcraft_proto::run::{GraphRef, PeekReply, PeekRequest, RunRequest, SaveReply, SaveRequest};
 use plumcraft_proto::session::EngineState;
 use plumcraft_store::Blob;
 use serde_json::{Value, json};
@@ -220,6 +220,19 @@ impl Coordinator {
             "output.save" => {
                 let req: SaveRequest = serde_json::from_value(params).map_err(|e| ProtoError::new(ErrorCode::BadParams, e.to_string()))?;
                 to_json(serde_json::to_value(self.save(req)?))
+            }
+            // a finished run's value (spec 8.6), from the engine that made it, under its own id for
+            // the run; a run or node this coordinator doesn't know is missing, and the editor reruns
+            "run.peek" => {
+                let mut req: PeekRequest = serde_json::from_value(params).map_err(|e| ProtoError::new(ErrorCode::BadParams, e.to_string()))?;
+                let Some((engine, sub)) = self.runs.made_by(&req.run_id, &req.watch.node) else {
+                    return to_json(serde_json::to_value(PeekReply { missing: true, ..Default::default() }));
+                };
+                let Some(conn) = self.engines().into_iter().find(|e| e.id == engine).map(|e| e.conn) else {
+                    return to_json(serde_json::to_value(PeekReply { missing: true, ..Default::default() }));
+                };
+                req.run_id = sub;
+                conn.call("run.peek", serde_json::to_value(&req).map_err(|e| ProtoError::new(ErrorCode::Internal, e.to_string()))?)
             }
             "run.cancel" => {
                 self.runs.cancel(&s("run_id").unwrap_or_default());

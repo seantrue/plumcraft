@@ -601,6 +601,8 @@ An engine that plans as part of `run` SHOULD emit `queued` and `cached` records 
 
 Reply: `{"display": <Display>}` when the value exists (computed in this run or a memo hit); `{"pending": true}` when it will exist later (the engine adds it to the run's watch list, so its display arrives on the `preview` record); `{"missing": true}` when it is not in this run's targets or ancestors. Without `run.peek` the host falls back to today's behaviour: rerun with the viewer's requests and rely on the memo.
 
+A coordinator answers for the engine that ran the node, asking it under that engine's own id for the run (`<run_id>~<fragment>`); a run or node it doesn't know is `missing`. An engine may keep only its last few runs' values: a run it no longer holds is `missing` too. The editor asks `run.peek` when the watched node finished in an earlier run and nothing it depends on has changed since (watching another wire, a pop-out, another item or view, zooming in; B203), and on any answer without a display it runs as before.
+
 ### 8.7 run.watch
 
 `run.watch{run_id, watch}` replaces the watch list of a run in flight, so clicking a running node shows it at once. For each newly watched entry whose node has **already finished**, the engine MUST emit its Display at once (on a `preview` record for that node, re-sent with the display); entries for nodes not yet run get theirs when the node finishes. Without the capability the host keeps the new list for the next run.

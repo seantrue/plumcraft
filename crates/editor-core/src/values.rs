@@ -143,9 +143,36 @@ pub fn default_viewer(d: &plumcraft_proto::display::Display) -> &'static str {
 /// until a run has sent the value.
 pub fn watched_json(run: &plumcraft_session::RunState) -> serde_json::Value {
     match run.panel() {
-        Some((w, d)) => value_json(w, d),
+        Some((w, d)) => {
+            let mut v = value_json(w, d);
+            say_waiting(&mut v, run, plumcraft_session::run::WatchRole::Panel);
+            v
+        }
         None => serde_json::Value::Null,
     }
+}
+
+/// With no display yet, the summary says why (B203): `loading…` for a value already computed,
+/// `computing…` while a run makes it; left null (the shell's "not computed yet") otherwise.
+pub fn say_waiting(v: &mut serde_json::Value, run: &plumcraft_session::RunState, role: plumcraft_session::run::WatchRole) {
+    if v["summary"].is_null()
+        && let Some(why) = run.waiting(role)
+    {
+        v["summary"] = serde_json::json!(why);
+        v["waiting"] = serde_json::json!(why.trim_end_matches('…'));
+    }
+}
+
+/// Every value reference a display holds: its full value, its renditions, its sheet's thumbs.
+pub fn display_refs(d: &plumcraft_proto::display::Display) -> Vec<&plumcraft_proto::data::DataRef> {
+    use plumcraft_proto::display::Rendition;
+    fn of(r: &Rendition) -> Option<&plumcraft_proto::data::DataRef> {
+        match r {
+            Rendition::Rgba8 { data, .. } | Rendition::Peaks { data, .. } | Rendition::Spectrogram { data, .. } => Some(data),
+            _ => None,
+        }
+    }
+    d.full.iter().chain(d.renditions.iter().filter_map(of)).chain(d.sheet.iter().filter_map(|c| c.thumb.as_ref().and_then(of))).collect()
 }
 
 /// A watched entry's value as [`watched_json`] has the panel's: the panel's, or a pop-out's
@@ -188,6 +215,30 @@ mod tests {
     use plumcraft_proto::error::ProtoError;
     use plumcraft_proto::session::EngineState;
     use serde_json::Value;
+
+    /// B203: a display's full value and its picture are both found by handle in what is shown.
+    #[test]
+    fn a_displays_refs_are_its_full_value_and_its_pictures() {
+        use plumcraft_proto::data::DataRef;
+        use plumcraft_proto::display::{Display, Rendition};
+        let r = |h: &str| -> DataRef { serde_json::from_value(serde_json::json!({"handle": h, "at": [{"kind": "path", "path": "/x"}]})).unwrap() };
+        let mut d = Display::new("n", "o");
+        d.full = Some(r("b3:nd1:0000000000000000000000000000000000000000000000000000000000000000"));
+        d.renditions = vec![
+            serde_json::from_value::<Rendition>(
+                serde_json::json!({"kind": "rgba8", "ref": r("b3:nd1:1111111111111111111111111111111111111111111111111111111111111111"), "w": 1, "h": 1}),
+            )
+            .unwrap(),
+        ];
+        let got: Vec<String> = display_refs(&d).iter().filter_map(|x| x.handle.as_ref().map(ToString::to_string)).collect();
+        assert_eq!(
+            got,
+            [
+                "b3:nd1:0000000000000000000000000000000000000000000000000000000000000000",
+                "b3:nd1:1111111111111111111111111111111111111111111111111111111111111111"
+            ]
+        );
+    }
 
     struct Fake(u8);
     impl Connection for Fake {

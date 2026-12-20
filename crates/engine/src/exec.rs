@@ -1299,6 +1299,19 @@ fn excerpt(s: &str) -> Rendition {
     Rendition::Excerpt { text: s.chars().take(EXCERPT_CHARS).collect(), offset: 0, total_chars: s.chars().count() as u64, lines: s.lines().count() as u64 }
 }
 
+/// `run.peek` (spec 8.6) on a finished run's values: node `id`, of kind `kind`, made `outputs`.
+/// `{display}` when the run holds the value; `{missing}` when it never made it (not in the run,
+/// or the node failed).
+pub fn peek(engine: &Engine, kind: Option<&str>, outputs: Option<&Outputs>, w: &WatchRequest, plane: &Plane<'_>) -> plumcraft_proto::run::PeekReply {
+    use plumcraft_proto::run::PeekReply;
+    let missing = PeekReply { missing: true, ..Default::default() };
+    let (Some(node), Some(outputs)) = (kind.and_then(|k| engine.node(k)), outputs) else { return missing };
+    if !outputs.contains_key(&w.port) {
+        return missing;
+    }
+    PeekReply { display: Some(display(engine, &node.def(), &w.node, w, outputs, plane)), ..Default::default() }
+}
+
 /// A watched value: text as an excerpt (plus `full` when it is too long to send inline), a
 /// table inline or by `full`, an array always by `full`, a scalar as `value`. A list shows the
 /// item `index` asks for (negative from the end), with `items` and a sheet line per item (its

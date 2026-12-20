@@ -38,7 +38,7 @@ use std::time::Instant;
 use plumcraft_proto::catalogue::{Family, NodeDef, SchemaReply, WireType};
 use plumcraft_proto::error::{ErrorCode, NodeError, ProtoError};
 use plumcraft_proto::event::{NodeState, StatusRecord};
-use plumcraft_proto::run::{RunReply, RunRequest, SaveReply, SaveRequest};
+use plumcraft_proto::run::{PeekReply, PeekRequest, RunReply, RunRequest, SaveReply, SaveRequest};
 use plumcraft_proto::session::{EngineInfo, Hello, HelloReply, Limits, ProtocolRange};
 use plumcraft_proto::{Caps, PROTOCOL};
 use serde_json::Value;
@@ -374,6 +374,13 @@ pub trait EngineCore {
     /// this save's own, not the last run's.
     fn save(&mut self, _req: SaveRequest, _plane: &data::Plane<'_>, _cancel: &CancelToken) -> SaveReply {
         SaveReply::unsupported()
+    }
+
+    /// `run.peek` (spec 8.6): a display of a value a run this core kept made, without a new run
+    /// (B203: watching another wire after a run reran the whole graph). A core that answers it
+    /// lists the capability (`Engine::with_cap("run.peek")`); without it the editor reruns.
+    fn peek(&mut self, _req: PeekRequest, _plane: &data::Plane<'_>) -> PeekReply {
+        PeekReply::unsupported()
     }
 }
 
@@ -749,6 +756,11 @@ impl Engine {
         &self.info
     }
 
+    /// Whether an [`EngineCore`] of its own runs its graphs, rather than this crate's executor.
+    pub fn has_core(&self) -> bool {
+        self.core.is_some()
+    }
+
     /// Its capabilities: those declared, and `output.save` when it lists a save format.
     pub fn caps(&self) -> Caps {
         let mut caps = self.caps.clone();
@@ -758,6 +770,11 @@ impl Engine {
         }
         if self.saves() {
             caps.insert(plumcraft_proto::caps::known::OUTPUT_SAVE);
+        }
+        // a finished run's values shown without a new run (B203): this crate's executor keeps
+        // them; a core lists the capability when it answers `peek`
+        if self.core.is_none() {
+            caps.insert(plumcraft_proto::caps::known::RUN_PEEK);
         }
         // derived views of a value it can read (FR6): every engine on this SDK makes them
         caps.insert(plumcraft_proto::caps::known::VIEW_DERIVE);

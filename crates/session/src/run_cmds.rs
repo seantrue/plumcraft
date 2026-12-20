@@ -10,10 +10,11 @@ use std::time::Instant;
 
 use plumcraft_graph::{GraphError, NodeId};
 use plumcraft_proto::display::WatchRequest;
+use plumcraft_proto::run::PeekReply;
 use serde_json::{Value, json};
 
 use crate::commands::{CommandSpec, always, opt_str_param, str_param};
-use crate::run::WatchRole;
+use crate::run::{PeekAsk, WatchRole};
 use crate::{Result, Session, SessionError};
 
 fn can_run(s: &Session) -> std::result::Result<(), String> {
@@ -127,6 +128,51 @@ fn watch(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"node": node, "port": port, "index": index}))
 }
 
+/// Show watch entries `which` from the runs that computed their nodes, without a new run
+/// (`run.peek`, spec 8.6; B203: watching another wire, or zooming in, after a run reran the whole
+/// graph and blanked what was shown while it did). True when every one was asked for that way
+/// (or there were none); false, asking nothing, when one can't be (its node not computed, or
+/// changed since), and a run must bring them.
+pub fn peek_entries(s: &mut Session, which: &[usize]) -> bool {
+    if !s.connected || s.run.awaiting_review() {
+        return false;
+    }
+    let runs: Option<Vec<(usize, String)>> = which.iter().map(|&i| s.run.peekable(i).map(|r| (i, r.to_owned()))).collect();
+    let Some(runs) = runs else { return false };
+    for (i, run_id) in runs {
+        s.run.ask_peek(i, run_id);
+    }
+    true
+}
+
+/// The watch entries that show nothing yet.
+pub fn missing_displays(s: &Session) -> Vec<usize> {
+    (0..s.run.watch.len()).filter(|&i| s.run.watched.get(i).is_none_or(Option::is_none)).collect()
+}
+
+/// A `run.peek`'s answer, from whatever hosts the session (`reply`: the engine's, or why the call
+/// failed). Its display goes to the entry that asked, if the entry still asks for it. Without one
+/// (an engine that can't peek, or no longer holds the value) a run brings it, as before `run.peek`:
+/// only what that node needs, with everything watched. True when anything changed.
+pub fn apply_peek(s: &mut Session, ask: &PeekAsk, reply: std::result::Result<PeekReply, String>) -> bool {
+    s.run.peeking = s.run.peeking.saturating_sub(1);
+    // the entry that asked may watch something else now, and a pin taken from it still wants this
+    if !s.run.watch.contains(&ask.watch) {
+        return false;
+    }
+    if let Ok(PeekReply { display: Some(d), .. }) = reply {
+        return s.run.take_peeked(ask.index, &ask.watch, d);
+    }
+    if !s.connected {
+        return false;
+    }
+    let base = crate::paths::base_folder(s.path());
+    let graph = crate::convert::runnable(s, base.as_deref());
+    let watch = s.run.watch.clone();
+    s.run.request(&graph, vec![ask.watch.node.clone()], watch, Instant::now());
+    true
+}
+
 /// Whose entry a command acts on: `{popout: id}`'s window, else the Watched panel.
 pub fn role_param(p: &Value) -> Result<WatchRole> {
     match p.get("popout") {
@@ -170,6 +216,12 @@ fn item(s: &mut Session, p: &Value) -> Result<Value> {
     if !s.connected {
         return Ok(json!({"index": index, "path": path}));
     }
+    // the run that made the list holds every item: shown from it, without a new run (B203)
+    if let Some(i) = s.run.index_of(role)
+        && peek_entries(s, &[i])
+    {
+        return Ok(json!({"index": index, "path": path}));
+    }
     let base = crate::paths::base_folder(s.path());
     let graph = crate::convert::runnable(s, base.as_deref());
     let req = s.run.request(&graph, Vec::new(), watch, Instant::now());
@@ -211,6 +263,12 @@ fn view(s: &mut Session, p: &Value) -> Result<Value> {
     w.view = plumcraft_proto::display::View { id: id.clone(), params };
     let watch = s.run.watch.clone();
     if !s.connected {
+        return Ok(json!({"view": id}));
+    }
+    // another view of a value the last run made: drawn from it, without a new run (B203)
+    if let Some(i) = s.run.index_of(role)
+        && peek_entries(s, &[i])
+    {
         return Ok(json!({"view": id}));
     }
     let base = crate::paths::base_folder(s.path());

@@ -4,6 +4,19 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
+### B203. A long delay before a watched wire or an inspected result shows its picture, and again on zooming in
+
+- Reported: 2026-12-11
+- Report: "after the graph has computed, selecting a wire to watch or an result to inspect has a long delay before displaying an image, as does zooming into the watch or result."
+- Context: PlumImpress 0.2.4 on the Mac (built on PlumCraft 0.8.3, `da9bfb3c`), the app from its release archive, launched 12:14 on 2026-12-11. The values are already computed when the wire or result is chosen; the wait is for the picture.
+- Detail (2026-12-11): "running plumimpress van-gogh-3, it appears to rerun the entire graph, which even cached takes a second or so. Not tested on plummer."
+- Detail (2026-12-11): "When I click to watch, the response seems to be that the wire/result is not computed yet."
+- Detail (2026-12-11): "Didn't used to be this way." A regression: when it started is to be found.
+- Open question: whether Plummer with the array engine shows the same (not tried yet).
+- Cause (2026-12-11, from the code): every way of showing a value already computed started a new run for its picture. A watch click sent `run.start {targets: [node]}` with every watch entry, which marked the node's ancestors queued and blanked every watched display until the reply ("not computed yet"); a pop-out, a wire's peek, another item or view, and zooming in (`refresh`) each sent a run of the whole graph, all cached. `run.peek` (spec 8.6), which shows a finished run's value without a run, was in the protocol types but nothing implemented or asked it. When the delay began was not found (the maintainer asked for the fix without more measurements).
+- Fix (2026-12-11, branch `fix/b203-run-peek` here and in PlumImpress): `run.peek` end to end. The session remembers the run each node last finished in and asks `run.peek` when every node it needs finished and nothing changed since, falling back to the old run on any answer without a display; the document's worker sends it; the coordinator sends it to the engine that ran the node under its own id for the run; the Rust SDK's executor keeps its last 8 runs' values and answers off the run path; a core answers through `EngineCore::peek` (PlumImpress's keeps its last 2 runs). Not yet tried in the app.
+- Issue: none
+
 ### B202. A Swift mask editor test fails on its pixel hash
 
 - Reported: 2026-12-10 (an agent, running the Swift package tests for the palettes branch)

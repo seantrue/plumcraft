@@ -24,7 +24,7 @@ use plumcraft_proto::PROTOCOL;
 use plumcraft_proto::catalogue::SchemaReply;
 use plumcraft_proto::error::{ErrorCode, NodeError, ProtoError};
 use plumcraft_proto::event::{Envelope, Event, NodeState, Resync, StatusRecord};
-use plumcraft_proto::run::{NodeSnapshot, Phase, RunAck, RunReply, RunRequest, RunSnapshot, SaveReply, SaveRequest};
+use plumcraft_proto::run::{GraphRef, NodeSnapshot, PeekReply, PeekRequest, Phase, RunAck, RunReply, RunRequest, RunSnapshot, SaveReply, SaveRequest};
 use plumcraft_proto::session::{EngineState, Hello, HelloReply, Proof, SessionConfirm};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -49,6 +49,11 @@ const HELLO_WAIT: Duration = Duration::from_secs(8);
 const MAX_WAIT_MS: u64 = 30_000;
 /// The longest a save may take, its wait behind a run included (spec 6.1).
 const SAVE_WAIT: Duration = Duration::from_secs(300);
+/// Finished runs whose values `run.peek` can show (B203). A coordinator's run sends one run per
+/// fragment, so more than one: the values themselves are shared with the memo, not copied.
+const KEEP_VALUES: usize = 8;
+/// The longest a core's `run.peek` may wait behind a run (spec 6.1).
+const PEEK_WAIT: Duration = Duration::from_secs(30);
 
 /// The reply to `events.poll`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -69,8 +74,17 @@ struct RunEntry {
     last_seq: u64,
 }
 
+/// What a finished run made, for `run.peek`: each node's kind and outputs.
+struct Kept {
+    run_id: String,
+    kinds: BTreeMap<String, String>,
+    values: BTreeMap<String, crate::Outputs>,
+}
+
 struct Table {
     seq: u64,
+    /// The last [`KEEP_VALUES`] runs' values (this crate's executor only; a core keeps its own).
+    kept: VecDeque<Kept>,
     ring: VecDeque<Envelope>,
     runs: BTreeMap<String, RunEntry>,
     finished: VecDeque<String>,
@@ -191,6 +205,7 @@ enum Work {
     Release(Vec<String>),
     ReleaseScope(String),
     Save(Box<SaveRequest>, Sender<SaveReply>),
+    Peek(Box<PeekRequest>, Sender<PeekReply>),
 }
 
 /// An engine hosted in this process.
@@ -217,6 +232,7 @@ impl Host {
     fn start_with(factory: Factory, wake: Option<Box<dyn Fn() + Send + Sync>>, in_process: bool) -> Host {
         let shared = Arc::new(Shared {
             table: Mutex::new(Table {
+                kept: VecDeque::new(),
                 seq: 0,
                 ring: VecDeque::new(),
                 runs: BTreeMap::new(),
@@ -366,6 +382,30 @@ impl Host {
         Ok(RunAck { accepted: true, run_id, queued_behind: u32::try_from(queued_behind).unwrap_or(u32::MAX) })
     }
 
+    /// `run.peek` (spec 8.6): a finished run's value shown without a new run. This crate's
+    /// executor's values are read here, off the run path; a core answers on its worker, after any
+    /// run in hand.
+    pub fn peek(&self, req: PeekRequest) -> PeekReply {
+        let Some(engine) = self.shared.lock().engine.clone() else {
+            return PeekReply { error: Some(NodeError::engine("the engine isn't ready")), ..Default::default() };
+        };
+        if engine.has_core() {
+            let (tx, rx) = channel();
+            let sent = self.jobs.as_ref().is_some_and(|j| j.send(Work::Peek(Box::new(req), tx)).is_ok());
+            if !sent {
+                return PeekReply { error: Some(NodeError::engine("the engine has stopped")), ..Default::default() };
+            }
+            return rx.recv_timeout(PEEK_WAIT).unwrap_or_else(|_| PeekReply { error: Some(NodeError::engine("no answer to run.peek")), ..Default::default() });
+        }
+        let found = {
+            let t = self.shared.lock();
+            t.kept.iter().find(|k| k.run_id == req.run_id).map(|k| (k.kinds.get(&req.watch.node).cloned(), k.values.get(&req.watch.node).cloned()))
+        };
+        let Some((kind, outputs)) = found else { return PeekReply { missing: true, ..Default::default() } };
+        let plane = plane_of(&self.shared, &engine);
+        exec::peek(&engine, kind.as_deref(), outputs.as_ref(), &req.watch, &plane)
+    }
+
     /// `output.save`, waiting for the worker. Nothing is lost if the worker goes first: its
     /// sender drops, and the caller hears why.
     pub fn save(&self, req: SaveRequest) -> SaveReply {
@@ -457,6 +497,7 @@ impl Host {
             }
             "run.get" => json(&self.get(&s("run_id").unwrap_or_default())?),
             "output.save" => json(&self.save(parse(params.clone())?)),
+            "run.peek" => json(&self.peek(parse(params.clone())?)),
             "values.release" => {
                 let ids: Vec<String> = parse(params.get("ids").cloned().unwrap_or(Value::Null)).unwrap_or_default();
                 if let Some(j) = &self.jobs {
@@ -578,6 +619,24 @@ fn rebuild(shared: &Shared, factory: &mut Factory, panics: &mut VecDeque<Instant
 }
 
 /// How the worker publishes for `engine`.
+/// Keep a run's values for `run.peek`, the oldest going first.
+fn keep(shared: &Shared, req: &RunRequest, values: BTreeMap<String, crate::Outputs>) {
+    let kinds = match &req.graph {
+        GraphRef::Inline { graph } => graph
+            .get("nodes")
+            .and_then(Value::as_object)
+            .map(|ns| ns.iter().filter_map(|(id, n)| Some((id.clone(), n.get("kind")?.as_str()?.to_owned()))).collect())
+            .unwrap_or_default(),
+        GraphRef::Handle { .. } => BTreeMap::new(),
+    };
+    let mut t = shared.lock();
+    t.kept.retain(|k| k.run_id != req.run_id);
+    t.kept.push_back(Kept { run_id: req.run_id.clone(), kinds, values });
+    while t.kept.len() > KEEP_VALUES {
+        t.kept.pop_front();
+    }
+}
+
 fn plane_of<'a>(shared: &Shared, engine: &'a Engine) -> Plane<'a> {
     let (shm, urls) = {
         let t = shared.lock();
@@ -604,6 +663,24 @@ fn worker_loop(shared: &Shared, mut factory: Factory, jobs: &Receiver<Work>) {
                 if let Some(c) = core.as_mut() {
                     c.release_scope(&scope);
                 }
+                continue;
+            }
+            Work::Peek(req, reply) => {
+                let Some(engine) = shared.lock().engine.clone() else {
+                    let _ = reply.send(PeekReply { error: Some(NodeError::engine("the engine has stopped")), ..Default::default() });
+                    continue;
+                };
+                let plane = plane_of(shared, &engine);
+                // a core that panics showing a value fails the peek; its next run rebuilds it
+                let answer = catch_unwind(AssertUnwindSafe(|| match core.as_mut() {
+                    Some(c) => c.peek(*req, &plane),
+                    None => PeekReply::unsupported(),
+                }))
+                .unwrap_or_else(|p| PeekReply {
+                    error: Some(NodeError::engine(format!("run.peek failed ({})", panic_text(p.as_ref())))),
+                    ..Default::default()
+                });
+                let _ = reply.send(answer);
                 continue;
             }
             Work::Save(req, reply) => {
@@ -646,7 +723,11 @@ fn worker_loop(shared: &Shared, mut factory: Factory, jobs: &Receiver<Work>) {
         let mut emit = TableEmit { shared, run_id: job.req.run_id.clone(), generation: job.req.generation };
         let result = catch_unwind(AssertUnwindSafe(|| match core.as_mut() {
             Some(c) => c.run(job.req.clone(), &plane, &mut emit, &job.cancel),
-            None => exec::run(&engine, &job.req, &mut emit, &job.cancel, &publisher, &mut memo, &plane),
+            None => {
+                let (reply, values) = exec::run_values(&engine, &job.req, &mut emit, &job.cancel, &publisher, &mut memo, &plane);
+                keep(shared, &job.req, values);
+                reply
+            }
         }));
         match result {
             Ok(reply) => shared.finish(reply),

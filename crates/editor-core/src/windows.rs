@@ -214,6 +214,7 @@ pub fn popout_json(session: &Session, params: &Value) -> Result<Value, String> {
     let o = session.views.popout(id).ok_or_else(|| format!("no pop-out {id}"))?;
     let (w, d) = session.run.entry(WatchRole::Popout(id)).ok_or_else(|| format!("no pop-out {id}"))?;
     let mut v = crate::values::value_json(w, d);
+    crate::values::say_waiting(&mut v, &session.run, WatchRole::Popout(id));
     let win = of(session).popouts.into_iter().find(|p| p.id == id);
     v["id"] = json!(id);
     v["index"] = json!(w.index);
@@ -276,6 +277,7 @@ pub fn compare_json(session: &Session, params: &Value) -> Result<Value, String> 
     let side = |role: WatchRole| -> Value {
         let Some((w, d)) = session.run.entry(role) else { return Value::Null };
         let mut v = crate::values::value_json(w, d);
+        crate::values::say_waiting(&mut v, &session.run, role);
         let node = NodeId::from(w.node.as_str());
         let title = if graph.node(&node).is_some() { plumcraft_session::node_title(graph, session.catalog(), &node) } else { w.node.clone() };
         v["title"] = json!(format!("{title} · {}", w.port));
