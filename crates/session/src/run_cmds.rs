@@ -156,7 +156,8 @@ pub fn missing_displays(s: &Session) -> Vec<usize> {
 /// only what that node needs, with everything watched. True when anything changed.
 pub fn apply_peek(s: &mut Session, ask: &PeekAsk, reply: std::result::Result<PeekReply, String>) -> bool {
     s.run.peeking = s.run.peeking.saturating_sub(1);
-    if s.run.watch.get(ask.index) != Some(&ask.watch) {
+    // the entry that asked may watch something else now, and a pin taken from it still wants this
+    if !s.run.watch.contains(&ask.watch) {
         return false;
     }
     if let Ok(PeekReply { display: Some(d), .. }) = reply {

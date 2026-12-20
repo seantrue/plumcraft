@@ -1023,18 +1023,20 @@ impl RunState {
 
     /// A `run.peek`'s display for entry `index`, which still asks for `watch`.
     pub(crate) fn take_peeked(&mut self, index: usize, watch: &WatchRequest, mut d: Display) -> bool {
-        if self.watch.get(index) != Some(watch) {
+        // the entry that asked, and any other that asks for the same value and shows nothing yet:
+        // one pinned or popped out from the panel while the peek was in flight (a run's reply
+        // fills every entry; a peek answers for one)
+        let fill: Vec<usize> =
+            (0..self.watch.len()).filter(|&i| self.watch[i] == *watch && (i == index || self.watched.get(i).is_none_or(Option::is_none))).collect();
+        if fill.is_empty() {
             return false;
         }
         self.convert.display_back(&mut d);
         self.watched.resize(self.watch.len(), None);
-        match self.watched.get_mut(index) {
-            Some(slot) => {
-                *slot = Some(d);
-                true
-            }
-            None => false,
+        for i in fill {
+            self.watched[i] = Some(d.clone());
         }
+        true
     }
 
     /// The state as JSON (`ui.inspect`, `ui.waitRun`).
