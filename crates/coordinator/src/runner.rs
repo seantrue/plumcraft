@@ -40,6 +40,8 @@ struct Entry {
     reply: Option<RunReply>,
     cancel: Arc<AtomicBool>,
     order: u64,
+    /// Where each node ran: its engine and the run id that engine knows it by (`run.peek`).
+    made_by: BTreeMap<String, (String, String)>,
 }
 
 /// The coordinator's runs and its event ring.
@@ -81,6 +83,11 @@ impl Runs {
         Ok(RunSnapshot { v: PROTOCOL, run_id: run_id.into(), generation: e.generation, phase: e.phase, reply: e.reply.clone(), ..Default::default() })
     }
 
+    /// The engine that ran `node` in run `run_id`, and that engine's own id for the run.
+    pub fn made_by(&self, run_id: &str, node: &str) -> Option<(String, String)> {
+        self.table().runs.get(run_id)?.made_by.get(node).cloned()
+    }
+
     fn set(&self, run_id: &str, phase: Phase, reply: Option<RunReply>) {
         if let Some(e) = self.table().runs.get_mut(run_id) {
             e.phase = phase;
@@ -105,7 +112,14 @@ pub fn start(runs: &Arc<Runs>, req: RunRequest, plan: Result<Plan, NodeError>, e
         }
         t.started += 1;
         let order = t.started;
-        t.runs.insert(req.run_id.clone(), Entry { generation: req.generation, phase: Phase::Accepted, reply: None, cancel: cancel.clone(), order });
+        let id = req.run_id.as_str();
+        let made_by = plan
+            .as_ref()
+            .map(|p| {
+                p.fragments.iter().enumerate().flat_map(|(i, f)| f.nodes.iter().map(move |n| (n.clone(), (f.engine.clone(), format!("{id}~{i}"))))).collect()
+            })
+            .unwrap_or_default();
+        t.runs.insert(req.run_id.clone(), Entry { generation: req.generation, phase: Phase::Accepted, reply: None, cancel: cancel.clone(), order, made_by });
         // Forget the oldest finished runs.
         while t.runs.len() > KEEP_RUNS {
             let oldest = t.runs.iter().filter(|(_, e)| e.reply.is_some()).min_by_key(|(_, e)| e.order).map(|(k, _)| k.clone());

@@ -133,7 +133,8 @@ impl Watched {
     }
 
     /// The panel. `watch` is what is watched, `display` its latest display, `running` whether
-    /// a run is in flight.
+    /// a run is in flight, `waiting` what to say while it has no display ("loading…" for a value
+    /// already computed: B203).
     /// `audio` is the audio view's state (an audio value's waveform, spectrogram and player);
     /// `media` the picture viewers (images, SVG, documents: [`crate::media`]); `opens` the
     /// apps chosen before with Open with… and the latest open's outcome. Returns the commands
@@ -151,6 +152,7 @@ impl Watched {
         watch: Option<&WatchRequest>,
         display: Option<&Display>,
         running: bool,
+        waiting: Option<&'static str>,
         tokens: &Tokens,
         audio: &mut AudioView,
         media: &mut MediaViews,
@@ -178,7 +180,11 @@ impl Watched {
                 asks.extend(compare.ui(ui, media.array.log, tokens));
                 return asks;
             }
-            let text = if running { "waiting for the value…" } else { "not run yet: run to see it" };
+            let text = match waiting {
+                Some(why) => why,
+                None if running => "waiting for the value…",
+                None => "not run yet: run to see it",
+            };
             ui.label(egui::RichText::new(text).color(tokens.text_dim));
             return asks;
         };

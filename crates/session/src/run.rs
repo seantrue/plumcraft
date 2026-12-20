@@ -20,7 +20,7 @@ use plumcraft_proto::display::{Display, Rendition, WatchRequest};
 use plumcraft_proto::error::NodeError;
 use plumcraft_proto::event::{Envelope, Event, NodeState};
 use plumcraft_proto::reducer::Reducer;
-use plumcraft_proto::run::{GraphRef, RunReply, RunRequest, RunStats};
+use plumcraft_proto::run::{GraphRef, PeekRequest, RunReply, RunRequest, RunStats};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -164,6 +164,18 @@ pub enum Outgoing {
     Run(Box<RunRequest>),
     /// Cancel a run (`run.cancel`): the engine stops it between nodes or inside a long one.
     Cancel(String),
+    /// Show a watch entry from a run that already computed its node (`run.peek`, spec 8.6;
+    /// B203): the answer goes back through [`crate::run_cmds::apply_peek`].
+    Peek(Box<PeekAsk>),
+}
+
+/// A `run.peek` for watch entry `index`, which asked for `watch` (as the open graph names it).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PeekAsk {
+    pub index: usize,
+    pub watch: WatchRequest,
+    /// What goes to the engine: the run, and the entry as the run's graph names it.
+    pub req: PeekRequest,
 }
 
 /// The run state of a session. Fields may be added: outside this crate, start from
@@ -218,6 +230,11 @@ pub struct RunState {
     pub doc_edits: BTreeMap<(String, String), DataRef>,
     /// What the caches did.
     pub cache: CacheStats,
+    /// The run each node last finished in (done or cached), whose values `run.peek` reads.
+    pub(crate) computed_in: BTreeMap<String, String>,
+    /// `run.peek`s asked and not answered yet.
+    pub peeking: usize,
+
     /// A graph-level failure of the latest run (a cycle, an unknown kind, the engine gone).
     pub run_error: Option<String>,
     /// Wall time of the latest finished run, request to reply.
@@ -582,6 +599,9 @@ impl RunState {
                     self.first_record = self.started.map(|s| now.saturating_duration_since(s));
                 }
                 self.reducer.apply(run_id, generation, rec);
+                if matches!(rec.state, NodeState::Done | NodeState::Cached) {
+                    self.computed_in.insert(rec.node_id.clone(), run_id.to_owned());
+                }
                 for d in &rec.display {
                     self.take_display(d);
                 }
@@ -724,6 +744,13 @@ impl RunState {
         }
         let reply = &self.convert.reply_back(reply);
         self.running = false;
+        for (id, r) in &reply.nodes {
+            if matches!(r.state, NodeState::Done | NodeState::Cached) {
+                self.computed_in.insert(id.clone(), reply.run_id.clone());
+            } else if r.state == NodeState::Error {
+                self.computed_in.remove(id);
+            }
+        }
         self.last_wall = self.started.map(|s| now.saturating_duration_since(s));
         self.run_error = reply.error.as_ref().map(|e| e.message.clone());
         self.reducer.finish(reply);
@@ -887,6 +914,8 @@ impl RunState {
         self.watched.clear();
         self.roles.clear();
         self.nodes.clear();
+        self.computed_in.clear();
+        self.peeking = 0;
         self.last_reply = None;
         self.run_error = None;
         self.edits = self.edits.saturating_add(1);
@@ -955,7 +984,57 @@ impl RunState {
 
     /// Is a run in flight or about to start?
     pub fn is_busy(&self, now: Instant) -> bool {
-        self.running || !self.outbox.is_empty() || self.auto_due_in(now).is_some()
+        self.running || self.peeking > 0 || !self.outbox.is_empty() || self.auto_due_in(now).is_some()
+    }
+
+    /// What to say for the entry `role` asked for while it has no display: `loading…` when its
+    /// value is computed and only being fetched (`run.peek`), `computing…` when a run in flight
+    /// makes it; `None` when neither (not run).
+    pub fn waiting(&self, role: WatchRole) -> Option<&'static str> {
+        let i = self.index_of(role)?;
+        if self.watched.get(i).is_some_and(Option::is_some) {
+            return None;
+        }
+        if self.peekable(i).is_some() {
+            return Some("loading…");
+        }
+        let node = &self.watch.get(i)?.node;
+        (self.running && self.needed.contains(node)).then_some("computing…")
+    }
+
+    /// The run that computed watch entry `i`'s node, when its value there is still what the
+    /// graph makes: the node finished (done or cached) and nothing it depends on changed since.
+    pub fn peekable(&self, i: usize) -> Option<&str> {
+        let w = self.watch.get(i)?;
+        let n = self.nodes.get(&w.node)?;
+        if !matches!(n.state, Some(NodeState::Done | NodeState::Cached)) || n.is_stale() {
+            return None;
+        }
+        self.computed_in.get(&w.node).map(String::as_str)
+    }
+
+    /// Ask for watch entry `i` from run `run_id` (`run.peek`), its display kept until the answer.
+    pub(crate) fn ask_peek(&mut self, i: usize, run_id: String) {
+        let Some(w) = self.watch.get(i).cloned() else { return };
+        let Some(sent) = self.convert.watch_out(std::slice::from_ref(&w)).into_iter().next() else { return };
+        self.peeking = self.peeking.saturating_add(1);
+        self.outbox.push(Outgoing::Peek(Box::new(PeekAsk { index: i, watch: w, req: PeekRequest { run_id, watch: sent } })));
+    }
+
+    /// A `run.peek`'s display for entry `index`, which still asks for `watch`.
+    pub(crate) fn take_peeked(&mut self, index: usize, watch: &WatchRequest, mut d: Display) -> bool {
+        if self.watch.get(index) != Some(watch) {
+            return false;
+        }
+        self.convert.display_back(&mut d);
+        self.watched.resize(self.watch.len(), None);
+        match self.watched.get_mut(index) {
+            Some(slot) => {
+                *slot = Some(d);
+                true
+            }
+            None => false,
+        }
     }
 
     /// The state as JSON (`ui.inspect`, `ui.waitRun`).

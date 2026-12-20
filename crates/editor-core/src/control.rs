@@ -1169,6 +1169,9 @@ pub fn step<D: Driver>(d: &mut D, out: &mut Vec<Result<Value, String>>) {
                     d.session_mut().run.fail(&format!("run: {why}"));
                 }
             }
+            Done::Peeked { ask, reply } => {
+                plumcraft_session::run_cmds::apply_peek(d.session_mut(), &ask, *reply);
+            }
             Done::Switched { worked, back } => {
                 d.take_back(back);
                 let next = d.board(|b| b.finish(*worked));

@@ -994,8 +994,16 @@ pub fn execute<H: Holder>(h: &mut H, id: &str, params: &Value) -> Result<Value, 
         let _ = h.run("view.popout", &p);
     }
     if id == "run.watch" {
-        // only what this node needs: a click to look at it runs nothing downstream
-        if h.doc().enabled("run.start") {
+        // from the run that computed it, when one did and nothing changed since (`run.peek`,
+        // B203); else only what this node needs: a click to look at it runs nothing downstream
+        // (the same entry watched again: shown again, or run when it changed since)
+        let session = &mut h.doc_mut().session;
+        let mut which = plumcraft_session::run_cmds::missing_displays(session);
+        if which.is_empty() {
+            which.extend(session.run.index_of(plumcraft_session::run::WatchRole::Panel));
+        }
+        let peeked = plumcraft_session::run_cmds::peek_entries(session, &which);
+        if !peeked && h.doc().enabled("run.start") {
             let node = v.get("node").cloned().unwrap_or(Value::Null);
             let _ = h.run("run.start", &json!({"targets": [node]}));
         }
@@ -1224,6 +1232,13 @@ pub fn pump<H: Holder>(h: &mut H) -> Turn {
                     d.worker().call(conn, "graph.release", json!({"scope": scope}));
                 }
             }
+            Outgoing::Peek(ask) => match d.link.as_ref().map(|l| Arc::clone(&l.conn)) {
+                Some(conn) => d.worker().peek(conn, ask),
+                // no engine to ask: the answer is that, and a run is the fallback's to try
+                None => {
+                    plumcraft_session::run_cmds::apply_peek(&mut d.session, &ask, Err("the engine is not connected".into()));
+                }
+            },
             Outgoing::Cancel(run_id) => {
                 if let Some(conn) = d.link.as_ref().map(|l| Arc::clone(&l.conn)) {
                     // the run's late records are ignored by generation whatever the reply
@@ -2147,6 +2162,33 @@ mod tests {
         wait(&mut d, "the refused run", |d| !d.session.run.running);
         let said = d.last_error.text().unwrap_or_default();
         assert!(said.starts_with("the run stopped: ") && said.contains("missing node n1.edges"), "{said:?}");
+    }
+
+    /// B203: after a run, watching another node the run computed shows it from that run
+    /// (`run.peek`): no new run, and the watched value arrives. Changed since, it runs as before.
+    #[test]
+    fn watching_a_computed_node_after_a_run_peeks_instead_of_running() {
+        let mut d = Document::new(Session::default());
+        d.starter =
+            Some(shared_starter(SharedEngines::default(), |e: &str, m: &str, w: Option<Waker>| crate::engines::Launcher::default().connect_ids(e, m, w)));
+        d.start_engines(text_target(), Vec::new(), Opening::Nothing);
+        wait(&mut d, "connected", |d| !d.starting() && d.session.connected);
+        let lit = d.run("node.add", &json!({"kind": "text.literal", "pos": [0, 0]})).unwrap()["id"].as_str().unwrap().to_owned();
+        d.run("node.set", &json!({"node": lit, "port": "text", "value": "corgi"})).unwrap();
+        let up = d.run("node.add", &json!({"kind": "text.upper", "pos": [200, 0]})).unwrap()["id"].as_str().unwrap().to_owned();
+        d.run("wire.connect", &json!({"from": {"node": lit, "port": "text"}, "to": {"node": up, "port": "text"}})).unwrap();
+        d.run("run.start", &json!({})).unwrap();
+        wait(&mut d, "the run", |d| !d.session.run.running && d.session.run.outbox_is_empty());
+        let generation = d.session.run.generation;
+        d.run("run.watch", &json!({"node": lit, "port": "text"})).unwrap();
+        wait(&mut d, "the peeked display", |d| d.session.run.peeking == 0 && d.session.run.panel().and_then(|(_, v)| v).is_some());
+        assert_eq!(d.session.run.generation, generation, "no new run");
+        assert_eq!(d.session.run.panel().and_then(|(_, v)| v).map(|v| v.node.clone()), Some(lit.clone()));
+        // an edit upstream: the watch runs again
+        d.run("node.set", &json!({"node": lit, "port": "text", "value": "plum"})).unwrap();
+        d.run("run.watch", &json!({"node": up, "port": "text"})).unwrap();
+        wait(&mut d, "the run", |d| !d.session.run.running && d.session.run.outbox_is_empty() && d.session.run.panel().and_then(|(_, v)| v).is_some());
+        assert!(d.session.run.generation > generation, "a run");
     }
 
     #[test]

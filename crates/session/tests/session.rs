@@ -160,7 +160,7 @@ fn edit_and_run_end_to_end() {
             Outgoing::Cancel(id) => {
                 host.dispatch("run.cancel", json!({"run_id": id})).unwrap();
             }
-            Outgoing::Release(_) => {}
+            Outgoing::Release(_) | Outgoing::Peek(_) => {}
         }
     }
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -423,6 +423,11 @@ fn pump(s: &mut Session, host: &Host) {
                 host.dispatch("run.cancel", json!({"run_id": id})).unwrap();
             }
             Outgoing::Release(_) => {}
+            Outgoing::Peek(ask) => {
+                let reply =
+                    host.dispatch("run.peek", serde_json::to_value(&ask.req).unwrap()).map_err(|e| e.message).map(|v| serde_json::from_value(v).unwrap());
+                plumcraft_session::run_cmds::apply_peek(s, &ask, reply);
+            }
         }
     }
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -435,6 +440,10 @@ fn pump(s: &mut Session, host: &Host) {
         }
     }
     assert!(!s.run.running, "the reply arrived");
+    // a peek the engine couldn't answer left a run to send
+    if !s.run.outbox_is_empty() {
+        pump(s, host);
+    }
 }
 
 /// Pop-outs (docs/research/16-viewers.md): a pop-out follows its port beside the panel's watch;
@@ -488,6 +497,72 @@ fn popouts_follow_their_ports_beside_the_panel() {
     ] {
         assert!(s.execute(cmd, &bad).is_err(), "{cmd} {bad}");
     }
+}
+
+/// B203: after a run, a pop-out, a peek or another view of a computed node is shown from that
+/// run (`run.peek`), with no new run and nothing blanked; a node changed since, or one the engine
+/// no longer holds, is run as before.
+#[test]
+fn displays_after_a_run_come_from_it_without_a_new_run() {
+    use plumcraft_session::run::WatchRole;
+    let mut s = session();
+    let a = add(&mut s, "text.literal");
+    s.execute("node.set", &json!({"node": a, "port": "text", "value": "the corgi naps"})).unwrap();
+    let u = add(&mut s, "text.upper");
+    let w = add(&mut s, "text.words");
+    wire(&mut s, &a, "text", &u, "text");
+    wire(&mut s, &u, "text", &w, "text");
+    let host = Host::start(Box::new(|| Ok(plumcraft_text::engine())), None);
+    host.wait_ready(Duration::from_secs(5));
+    s.execute("run.watch", &json!({"node": w})).unwrap();
+    s.execute("run.start", &json!({})).unwrap();
+    pump(&mut s, &host);
+    let generation = s.run.generation;
+    let panel = s.run.panel().and_then(|(_, d)| d).cloned().expect("the panel's display");
+    // a pop-out of a node the run computed: a peek, not a run, and the panel keeps its display
+    let p = s.execute("view.popout", &json!({"node": u})).unwrap();
+    let id = p["id"].as_u64().unwrap();
+    assert!(p["run_id"].is_null(), "no run asked for: {p}");
+    let out = s.run.take_outbox();
+    assert!(matches!(out.as_slice(), [plumcraft_session::run::Outgoing::Peek(_), ..]), "{out:?}");
+    assert!(out.iter().all(|o| matches!(o, plumcraft_session::run::Outgoing::Peek(_))), "only peeks: {out:?}");
+    assert_eq!(s.run.peeking, out.len());
+    assert!(s.run.is_busy(std::time::Instant::now()), "a peek in flight keeps ui.waitRun waiting");
+    assert_eq!(s.run.waiting(WatchRole::Popout(id)), Some("loading…"), "computed, only being fetched: not \"not computed yet\"");
+    for o in out {
+        let plumcraft_session::run::Outgoing::Peek(ask) = o else { unreachable!() };
+        let reply = serde_json::from_value(host.dispatch("run.peek", serde_json::to_value(&ask.req).unwrap()).unwrap()).unwrap();
+        assert!(plumcraft_session::run_cmds::apply_peek(&mut s, &ask, Ok(reply)));
+    }
+    assert_eq!(s.run.peeking, 0);
+    assert_eq!(s.run.generation, generation, "no new run");
+    assert_eq!(s.run.panel().and_then(|(_, d)| d), Some(&panel), "the panel kept what it showed");
+    let pop = s.run.entry(WatchRole::Popout(id)).and_then(|(_, d)| d).expect("the pop-out's display, from the run");
+    assert_eq!(pop.node, u);
+    assert_eq!(s.run.waiting(WatchRole::Popout(id)), None, "shown");
+    assert!(pop.summary.starts_with("text, 14 characters"), "{pop:?}");
+    // a peek of a run the engine doesn't hold: missing, so a run brings it, as before
+    let s2 = s.execute("view.peek", &json!({"node": a})).unwrap();
+    assert!(s2["run_id"].is_null());
+    let out = s.run.take_outbox();
+    let Some(plumcraft_session::run::Outgoing::Peek(ask)) =
+        out.into_iter().find(|o| matches!(o, plumcraft_session::run::Outgoing::Peek(x) if x.watch.node == a))
+    else {
+        panic!("a peek for the literal")
+    };
+    let mut gone = ask.clone();
+    gone.req.run_id = "r-forgotten".into();
+    let reply = serde_json::from_value(host.dispatch("run.peek", serde_json::to_value(&gone.req).unwrap()).unwrap()).unwrap();
+    assert!(matches!(reply, plumcraft_proto::run::PeekReply { missing: true, .. }), "{reply:?}");
+    plumcraft_session::run_cmds::apply_peek(&mut s, &gone, Ok(reply));
+    assert_eq!(s.run.generation, generation + 1, "the fallback: a run");
+    s.run.peeking = 0;
+    pump(&mut s, &host);
+    assert!(s.run.entry(WatchRole::Peek).and_then(|(_, d)| d).is_some(), "the run brought it");
+    // an edit upstream: the computed value is stale, so a pop-out runs, as before
+    s.execute("node.set", &json!({"node": a, "port": "text", "value": "the corgi wakes"})).unwrap();
+    let p = s.execute("view.popout", &json!({"node": w, "another": true})).unwrap();
+    assert!(p["run_id"].is_string(), "a run asked for: {p}");
 }
 
 /// Bend points (`wire.route`, lifted from the research software): one undo step, saved with the graph, and

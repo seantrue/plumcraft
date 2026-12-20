@@ -30,6 +30,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use plumcraft_host::Connection;
+use plumcraft_proto::run::PeekReply;
+use plumcraft_session::run::PeekAsk;
 use serde_json::{Value, json};
 
 use crate::link::{Link, Waker};
@@ -46,6 +48,9 @@ pub enum Done {
     /// An engine switch's waiting part, for [`crate::switchboard::Switchboard::finish`], and
     /// what the owner gave the job to carry (its connect function), given back.
     Switched { worked: Box<Worked>, back: Box<dyn Any + Send> },
+    /// A `run.peek`'s answer (B203), or why the call failed, for
+    /// `plumcraft_session::run_cmds::apply_peek`.
+    Peeked { ask: Box<PeekAsk>, reply: Box<Result<PeekReply, String>> },
 }
 
 impl std::fmt::Debug for Done {
@@ -53,6 +58,7 @@ impl std::fmt::Debug for Done {
         match self {
             Done::RunFailed { run_id, generation, why } => write!(f, "RunFailed({run_id}, {generation}, {why})"),
             Done::Switched { .. } => f.write_str("Switched"),
+            Done::Peeked { ask, reply } => write!(f, "Peeked({}, {:?})", ask.index, (**reply).as_ref().map(|r| r.display.is_some())),
         }
     }
 }
@@ -164,6 +170,17 @@ impl EngineWorker {
     /// [`Done::RunFailed`].
     pub fn run(&mut self, conn: Arc<dyn Connection>, body: Value, run_id: String, generation: u64) {
         self.submit(Box::new(move || conn.call("run", body).err().map(|e| Done::RunFailed { run_id, generation, why: e.message })));
+    }
+
+    /// `run.peek` to `conn`: its answer comes back as [`Done::Peeked`].
+    pub fn peek(&mut self, conn: Arc<dyn Connection>, ask: Box<PeekAsk>) {
+        self.submit(Box::new(move || {
+            let reply = serde_json::to_value(&ask.req)
+                .map_err(|e| e.to_string())
+                .and_then(|body| conn.call("run.peek", body).map_err(|e| e.message))
+                .and_then(|v| serde_json::from_value::<PeekReply>(v).map_err(|e| format!("run.peek's reply: {e}")));
+            Some(Done::Peeked { ask, reply: Box::new(reply) })
+        }));
     }
 
     /// Call `method` on `conn` and let the answer go (`graph.release`, `run.cancel`: an engine

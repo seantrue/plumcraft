@@ -20,6 +20,16 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-20 — B203: a value already computed is shown with `run.peek`, not a new run (Claude Opus 5.5)
+
+**Asked:** on 2026-12-11, "Merge 102, then fix 203", then "Update the code so that it uses run.peek -- don't make more measurements" (B203: watching a wire, inspecting a result or zooming in waited for a cached rerun of the whole graph). Written that day and left uncommitted; on 2026-12-20 the maintainer asked for it to be evaluated, then committed and merged ("y").
+
+**What:** `run.peek` (spec 8.6), which was in the protocol types but nothing implemented or asked, end to end. The session remembers the run each node last finished in and asks `run.peek` when every node a display needs finished and nothing changed since, falling back to a run on any answer without a display; the document's worker sends it; the coordinator forwards it to the engine that ran the node, under that engine's own id for the run; the Rust SDK's executor keeps its last 8 runs' values and answers off the run path; a core answers through `EngineCore::peek` (default: unsupported). ~550 LOC across `coordinator`, `editor-core`, `engine`, `ffi`, `session` and `ui`, with tests in `coordinator/tests/several.rs` and `session/tests/session.rs`; BUGS, STATUS and interface docs.
+
+**Tests (2026-12-20, on the Mac):** engine, coordinator, session and editor-core: 683 passed, 3 failed, none in a file this touches: commonkit's `hash_is_what_was_asked` (wants `COMMONKIT_TEST_RUN`, which only its harness sets) and two editor-core tests that need the engine programs built first (`plumcraft-text-engine`). clippy on the touched crates and `cargo fmt --check` are clean. PlumImpress's half, built against this checkout, passes its `run.peek` test and shows a 4400×3000 picture by peek identical to the run's.
+
+**Not checked:** it has not been tried in an app (the editor and FFI paths ran only in tests); and whether the SDK's 8 kept runs hold large values alive after the memo would have dropped them was not measured.
+
 ### 2026-12-11 — Release 0.8.3 (Claude Opus 5.5)
 
 The maintainer: "Notarize MacDmg, publish installers". The 0.8.2 DMG built for the palettes was notarized (Apple accepted it), stapled and accepted by Gatekeeper, but not published: `plumcraft-v0.8.2` already tagged `e65d4360`, and 156 files that go into the installers had changed since, so the AI stopped and asked rather than publish a different build under the same version; the maintainer answered "bump". Done as 0.8.2 was (cedb5d1f): `[workspace.package]` and the `=0.8.3` crate pins, the two crates with their own `version`, `Version.xcconfig`, `plumcraft_text.__version__` and its golden schema, `Cargo.lock` and the acknowledgements (only the editor's own version changed). The changelog's 0.8.3 section was written from the eight commits since the tag (palettes, B201, the symlink copies), with the two small breaks to published types the palettes made (`Media::Palette`, `Widget`'s `colors` and `colors_from`) found by reading the diff.

@@ -162,9 +162,15 @@ fn viewer_param(p: &Value) -> Result<Option<String>> {
     }
 }
 
-/// Ask for a run that brings every watched display (cached), when an engine is connected.
+/// Bring every watched display, when an engine is connected: from the runs that computed them
+/// (`run.peek`, B203) when every entry's node is computed and unchanged, and no run id comes
+/// back; otherwise from a run (cached), whose id comes back.
 pub(crate) fn refresh(s: &mut Session) -> Option<String> {
     if !s.connected {
+        return None;
+    }
+    let all: Vec<usize> = (0..s.run.watch.len()).collect();
+    if crate::run_cmds::peek_entries(s, &all) {
         return None;
     }
     let base = crate::paths::base_folder(s.path());
