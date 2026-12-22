@@ -31,7 +31,7 @@ use serde_json::Value;
 
 use crate::data::Plane;
 use crate::exec::Memo;
-use crate::{CancelToken, Emit, Engine, EngineCore, exec, now_ts};
+use crate::{CancelToken, Emit, Engine, EngineCore, LivePeek, exec, now_ts};
 
 /// Builds the engine on the worker thread; called again to rebuild after a caught panic.
 pub type Factory = Box<dyn FnMut() -> Result<Engine, String> + Send>;
@@ -85,6 +85,8 @@ struct Table {
     seq: u64,
     /// The last [`KEEP_VALUES`] runs' values (this crate's executor only; a core keeps its own).
     kept: VecDeque<Kept>,
+    /// The core's [`LivePeek`], if it has one: `run.peek` answered at once, even mid-run.
+    live: Option<Arc<dyn LivePeek>>,
     ring: VecDeque<Envelope>,
     runs: BTreeMap<String, RunEntry>,
     finished: VecDeque<String>,
@@ -233,6 +235,7 @@ impl Host {
         let shared = Arc::new(Shared {
             table: Mutex::new(Table {
                 kept: VecDeque::new(),
+                live: None,
                 seq: 0,
                 ring: VecDeque::new(),
                 runs: BTreeMap::new(),
@@ -382,14 +385,23 @@ impl Host {
         Ok(RunAck { accepted: true, run_id, queued_behind: u32::try_from(queued_behind).unwrap_or(u32::MAX) })
     }
 
-    /// `run.peek` (spec 8.6): a finished run's value shown without a new run. This crate's
-    /// executor's values are read here, off the run path; a core answers on its worker, after any
-    /// run in hand.
+    /// `run.peek` (spec 8.6): a run's value shown without a new run. This crate's executor's
+    /// values are read here, off the run path, from finished runs. A core's [`LivePeek`] answers
+    /// here too, at once, from finished runs and the run in hand; what it can't answer goes to
+    /// the core's worker, after any run in hand.
     pub fn peek(&self, req: PeekRequest) -> PeekReply {
         let Some(engine) = self.shared.lock().engine.clone() else {
             return PeekReply { error: Some(NodeError::engine("the engine isn't ready")), ..Default::default() };
         };
         if engine.has_core() {
+            let live = self.shared.lock().live.clone();
+            if let Some(answer) = live.and_then(|l| {
+                let plane = plane_of(&self.shared, &engine);
+                // a live peek that panics leaves the peek to the worker
+                catch_unwind(AssertUnwindSafe(|| l.peek(&req, &plane))).ok().flatten()
+            }) {
+                return answer;
+            }
             let (tx, rx) = channel();
             let sent = self.jobs.as_ref().is_some_and(|j| j.send(Work::Peek(Box::new(req), tx)).is_ok());
             if !sent {
@@ -575,6 +587,7 @@ fn build(shared: &Shared, factory: &mut Factory) -> Option<Option<Box<dyn Engine
         let core = engine.core().map(|make| make()).transpose()?;
         {
             let mut t = shared.lock();
+            t.live = core.as_ref().and_then(|c| c.live_peek());
             t.schema = Some(engine.schema());
             t.engine = Some(Arc::new(engine));
         }
@@ -598,7 +611,12 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
 /// The engine that panicked goes: its state may be inconsistent (spec 16.1). Down, then
 /// restarting, so a client that hears of the failure already knows to wait for `connected`.
 fn going_down(shared: &Shared, what: &str) {
-    shared.lock().engine = None;
+    {
+        let mut t = shared.lock();
+        t.engine = None;
+        // the core's values go with it
+        t.live = None;
+    }
     set_state(shared, EngineState::EngineDown { reason: what.to_owned(), queues: None, stderr_tail: None, hint: String::new() });
     set_state(shared, EngineState::Connecting { url: "inproc (restarting)".into() });
 }
@@ -954,5 +972,100 @@ mod core_tests {
         assert!(reply(&h, "panic").error.is_some());
         h.wait_ready(Duration::from_secs(5));
         assert_eq!(reply(&h, "c").elapsed_ms, 1.0, "a new core, its state gone");
+    }
+}
+
+#[cfg(test)]
+mod live_peek_tests {
+    use std::sync::mpsc;
+
+    use plumcraft_proto::catalogue::{NodeDef, SchemaReply};
+    use plumcraft_proto::display::Display;
+    use plumcraft_proto::session::EngineInfo;
+
+    use super::*;
+
+    fn shown(summary: &str) -> PeekReply {
+        let mut d = Display::default();
+        d.summary = summary.into();
+        PeekReply { display: Some(d), ..Default::default() }
+    }
+
+    /// Values shown off the worker: what the run in hand has finished so far.
+    #[derive(Default)]
+    struct Finished(Mutex<BTreeMap<String, String>>);
+
+    impl LivePeek for Finished {
+        fn peek(&self, req: &PeekRequest, _: &crate::data::Plane<'_>) -> Option<PeekReply> {
+            let t = self.0.lock().unwrap();
+            t.get(&req.watch.node).map(|v| shown(&format!("live {v}")))
+        }
+    }
+
+    /// A core whose run finishes node "a" at once, then works on (a long step) until told to
+    /// stop; it is not `Send`, and its worker is busy the whole time.
+    struct Long {
+        live: Arc<Finished>,
+        stop: Arc<Mutex<Option<mpsc::Receiver<()>>>>,
+        /// Told once "a" is finished.
+        began: mpsc::Sender<()>,
+    }
+
+    impl EngineCore for Long {
+        fn run(&mut self, req: RunRequest, _: &crate::data::Plane<'_>, _: &mut dyn Emit, _: &CancelToken) -> RunReply {
+            self.live.0.lock().unwrap().insert("a".into(), format!("a of {}", req.run_id));
+            let _ = self.began.send(());
+            if let Some(rx) = self.stop.lock().unwrap().take() {
+                let _ = rx.recv_timeout(Duration::from_secs(10));
+            }
+            RunReply { run_id: req.run_id, generation: req.generation, ok: true, ..Default::default() }
+        }
+
+        fn peek(&mut self, req: PeekRequest, _: &crate::data::Plane<'_>) -> PeekReply {
+            shown(&format!("worker {}", req.watch.node))
+        }
+
+        fn live_peek(&self) -> Option<Arc<dyn LivePeek>> {
+            Some(self.live.clone())
+        }
+    }
+
+    #[test]
+    fn a_core_shows_a_finished_value_at_once_while_its_run_is_still_in_a_long_step() {
+        let (stop_tx, stop_rx) = mpsc::channel();
+        let stop = Arc::new(Mutex::new(Some(stop_rx)));
+        let (began_tx, began) = mpsc::channel();
+        let h = Host::start(
+            Box::new(move || {
+                let catalogue = SchemaReply { nodes: vec![NodeDef { id: "c.one".into(), ..Default::default() }], ..Default::default() };
+                let info = EngineInfo { id: "c".into(), name: "Core".into(), ..Default::default() };
+                let (stop, tell) = (stop.clone(), began_tx.clone());
+                let core = move || Ok(Box::new(Long { live: Arc::default(), stop: stop.clone(), began: tell.clone() }) as Box<dyn EngineCore>);
+                Ok(Engine::new(info).with_store(None).with_core(catalogue, Box::new(core)))
+            }),
+            None,
+        );
+        assert!(matches!(h.wait_ready(Duration::from_secs(5)), EngineState::Connected { .. }));
+        h.run(RunRequest::new("long", 1, serde_json::json!({"nodes": {}, "wires": []}))).unwrap();
+        let ask = |node: &str| {
+            let mut req = PeekRequest { run_id: "long".into(), ..Default::default() };
+            req.watch.node = node.into();
+            req
+        };
+        // "a" is finished while the run's long step goes on
+        began.recv_timeout(Duration::from_secs(10)).expect("the run began");
+        let started = Instant::now();
+        let mid = h.peek(ask("a"));
+        assert!(started.elapsed() < Duration::from_secs(2), "at once");
+        assert_eq!(mid.display.map(|d| d.summary), Some("live a of long".into()), "shown at once, off the worker");
+        assert!(h.get("long").unwrap().reply.is_none(), "the run is still in its long step");
+        // what the live peek doesn't hold goes to the worker, after the run
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| h.peek(ask("b")));
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!worker.is_finished(), "a value the live peek doesn't hold waits for the worker");
+            stop_tx.send(()).unwrap();
+            assert_eq!(worker.join().unwrap().display.map(|d| d.summary), Some("worker b".into()));
+        });
     }
 }

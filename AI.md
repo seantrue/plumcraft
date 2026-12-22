@@ -20,6 +20,18 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-22 — A value from the run in flight shown at once: `LivePeek` (Claude Opus 5.5)
+
+**Asked:** the maintainer, trying B204's fix in PlumImpress: "Why do I have to wait till the run is done -- the image is already loaded before the run is done. I should be able to peek ANY intermediate result, including the image load", then "All cached values made during a partial run should remain available. Unfinished runs still may have valid intermediate results. Check.", then "Go". The maintainer's objection was right: B204 (the AI's) made such a value wait for the run's end, which for a long run is no fix.
+
+**What the AI did.** `EngineCore::live_peek` and the `LivePeek` trait (`crates/engine/src/lib.rs`): a core may hand its host a thread-safe peek, which `Host::peek` asks first, at once, on the caller's thread, even while the core's worker is in a long step; what it doesn't answer goes to the worker as before. The host takes it when the core is built and drops it when the core goes down. The session (`run_cmds::peek_entries`) asks for a value of the run in flight at once instead of holding it (B204's hold stays for a peek answered missing or failing mid-run, whose fallback run would cancel the run in flight); a value shown mid-run is asked for again when the run ends (`refresh_after_run`), since what an engine shows mid-run may lack what only the finished run gives (PlumImpress's, its recipe). Spec 8.6, BUGS (B204 reopened, with the check of partial runs), STATUS. ~60 LOC of code, ~190 of tests.
+
+**Tests.** Engine: `a_core_shows_a_finished_value_at_once_while_its_run_is_still_in_a_long_step` (a non-`Send` core whose run blocks after finishing "a": "a" is shown at once, the run still going, and a value the live peek doesn't hold waits for the worker). Session: B204's test becomes `a_value_from_the_run_in_flight_is_asked_for_at_once` (asked at once; an engine that answers missing mid-run gets it asked again at the run's end, the run kept), and `a_value_shown_mid_run_is_asked_for_again_when_the_run_ends`. Locally, engine, session, editor-core, coordinator and UI: everything passes but the five failures this Mac had before the change (two editor-core engine-menu tests, two UI engine tests, and commonkit's `hash_is_what_was_asked`, which needs its harness's `COMMONKIT_TEST_RUN`); clippy clean.
+
+**Defects caught.** A first version had the core answer peeks between its steps (`Emit::take_peeks`); reading the executor showed a node reports done before its result reaches the core, so a peek would still wait for the next step, the maintainer's case exactly, and it was dropped before commit. The engine test's first version raced (a peek before the run began went to the worker); caught by the full local run under load, fixed by waiting for the run to begin.
+
+**Elsewhere:** impressionist-rs (`Edgy` values `Rc` → `Arc`, `Executor::memoized`) and PlumImpress (results kept as nodes finish, the live peek, older runs from the memo), branches `feat/live-peek` and `feat/peek-during-run`.
+
 ### 2026-12-22 — B204: a value from the run still in flight is shown when it ends (Claude Opus 5.5)
 
 **Asked:** the maintainer, trying B203 in PlumImpress on Van Gogh #4: "Peeking the load image while the graph is running shows \"loading\" and no image", then "go ahead with the Load Image peek fix".

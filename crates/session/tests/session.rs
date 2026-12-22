@@ -565,12 +565,13 @@ fn displays_after_a_run_come_from_it_without_a_new_run() {
     assert!(p["run_id"].is_string(), "a run asked for: {p}");
 }
 
-/// B204: a node that finished in the run still in flight is shown when that run ends, not
-/// peeked now (no engine holds a run's values before it ends; an engine core's peek waited
-/// behind the whole run, showing "loading…", and its fallback run cancelled the run in flight);
-/// and a peek that fails while a run is in flight is asked again when it ends, not run.
+/// A node that finished in the run still in flight is asked for at once (`run.peek`): an engine
+/// that shows values between its steps answers mid-run. One that can't (this crate's executor
+/// keeps a run's values when it ends) answers missing, and the value is asked for again when
+/// the run ends, the run kept (B204: the fallback run cancelled the run in flight). A peek that
+/// fails while a run is in flight is asked again when it ends, not run.
 #[test]
-fn a_value_from_the_run_in_flight_is_shown_when_it_ends() {
+fn a_value_from_the_run_in_flight_is_asked_for_at_once() {
     use plumcraft_proto::event::Event;
     use plumcraft_session::run::WatchRole;
     let mut s = session();
@@ -610,7 +611,13 @@ fn a_value_from_the_run_in_flight_is_shown_when_it_ends() {
     let id = p["id"].as_u64().unwrap();
     assert!(p["run_id"].is_null(), "no run asked for: {p}");
     let out = s.run.take_outbox();
-    assert!(out.is_empty(), "nothing asked of the engine while its run is in flight: {out:?}");
+    assert!(out.iter().all(|o| matches!(o, Outgoing::Peek(_))), "peeks only, at once: {out:?}");
+    let Some(Outgoing::Peek(ask)) = out.into_iter().find(|o| matches!(o, Outgoing::Peek(x) if x.watch.node == u)) else { panic!("a peek for the pop-out") };
+    assert_eq!(s.run.waiting(WatchRole::Popout(id)), Some("loading…"));
+    // this engine's answer mid-run: missing (it keeps a run's values when the run ends)
+    let missing = plumcraft_proto::run::PeekReply { missing: true, ..Default::default() };
+    assert!(plumcraft_session::run_cmds::apply_peek(&mut s, &ask, Ok(missing)));
+    assert!(s.run.outbox_is_empty(), "no fallback run while the run is in flight");
     assert_eq!(s.run.waiting(WatchRole::Popout(id)), Some("shown when the run finishes"));
     // the run ends: the pop-out is asked for from it, and shown from its values
     for e in &reply {
@@ -651,6 +658,57 @@ fn a_value_from_the_run_in_flight_is_shown_when_it_ends() {
     pump(&mut s, &host);
     assert_eq!(s.run.generation, generation, "the peek asked again, no fallback run");
     assert!(s.run.entry(WatchRole::Peek).and_then(|(_, d)| d).is_some_and(|d| d.summary.starts_with("text")), "shown from the run that ended");
+}
+
+/// A value the engine showed from the run in flight is shown at once, and asked for again when
+/// the run ends (for what only the finished run gives, such as the value's recipe); no run.
+#[test]
+fn a_value_shown_mid_run_is_asked_for_again_when_the_run_ends() {
+    use plumcraft_proto::event::Event;
+    use plumcraft_session::run::WatchRole;
+    let mut s = session();
+    let a = add(&mut s, "text.literal");
+    s.execute("node.set", &json!({"node": a, "port": "text", "value": "the corgi naps"})).unwrap();
+    let u = add(&mut s, "text.upper");
+    wire(&mut s, &a, "text", &u, "text");
+    let host = Host::start(Box::new(|| Ok(plumcraft_text::engine())), None);
+    host.wait_ready(Duration::from_secs(5));
+    s.execute("run.start", &json!({})).unwrap();
+    for out in s.run.take_outbox() {
+        if let Outgoing::Run(req) = out {
+            host.dispatch("run", serde_json::to_value(&*req).unwrap()).unwrap();
+        }
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let (mut since, mut events) = (0, Vec::new());
+    while !events.iter().any(|e: &plumcraft_proto::event::Envelope| matches!(e.event, Event::RunReply(_))) && Instant::now() < deadline {
+        let p: PollReply = serde_json::from_value(host.dispatch("events.poll", json!({"since": since, "wait_ms": 200})).unwrap()).unwrap();
+        since = p.last_seq;
+        events.extend(p.events);
+    }
+    let at = events.iter().position(|e| matches!(e.event, Event::RunReply(_))).expect("the run's reply");
+    let reply = events.split_off(at);
+    for e in &events {
+        s.run.apply_event(e, Instant::now());
+    }
+    assert!(s.run.running);
+    let generation = s.run.generation;
+    let id = s.execute("view.popout", &json!({"node": u})).unwrap()["id"].as_u64().unwrap();
+    let out = s.run.take_outbox();
+    let Some(Outgoing::Peek(ask)) = out.into_iter().find(|o| matches!(o, Outgoing::Peek(x) if x.watch.node == u)) else { panic!("a peek, at once") };
+    // the engine's answer (this engine has the run's values by now; a live core has them mid-run)
+    let answer = serde_json::from_value(host.dispatch("run.peek", serde_json::to_value(&ask.req).unwrap()).unwrap()).unwrap();
+    assert!(plumcraft_session::run_cmds::apply_peek(&mut s, &ask, Ok(answer)));
+    assert!(s.run.entry(WatchRole::Popout(id)).and_then(|(_, d)| d).is_some(), "shown mid-run");
+    assert!(s.run.running, "the run goes on");
+    for e in &reply {
+        s.run.apply_event(e, Instant::now());
+    }
+    let out = s.run.take_outbox();
+    assert!(out.iter().any(|o| matches!(o, Outgoing::Peek(x) if x.watch.node == u)), "asked again at the run's end: {out:?}");
+    assert!(!out.iter().any(|o| matches!(o, Outgoing::Run(_))), "no run: {out:?}");
+    assert_eq!(s.run.generation, generation);
+    assert!(s.run.entry(WatchRole::Popout(id)).and_then(|(_, d)| d).is_some(), "still shown meanwhile");
 }
 
 /// Bend points (`wire.route`, lifted from the research software): one undo step, saved with the graph, and
