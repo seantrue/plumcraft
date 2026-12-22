@@ -20,6 +20,16 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-22 — B204: a value from the run still in flight is shown when it ends (Claude Opus 5.5)
+
+**Asked:** the maintainer, trying B203 in PlumImpress on Van Gogh #4: "Peeking the load image while the graph is running shows \"loading\" and no image", then "go ahead with the Load Image peek fix".
+
+**Defect, in B203's AI-written code, caught by the maintainer in the app:** B203 records the run a node finished in from its done record, before the run ends, and peeked any finished node. A node that finished early in a long run was peeked from the run still in flight, which no engine holds until it ends; PlumImpress's engine core answers a peek only between runs, so the peek waited behind the run ("loading…") for up to the host's 30 s, and on failure fell back to a run, which cancels the run in flight. B203's tests only peeked after their runs had ended.
+
+**What:** the session holds such a peek (`RunState::peek_after_run`, `computed_in_flight`, `peek_after`) and asks it when the run ends (reply, cancel or failure: `release_peeks`), for each entry still asking and showing nothing, if its value is still current; `waiting` says "shown when the run finishes" meanwhile. `apply_peek`'s fallback no longer runs while a run is in flight: the peek is held the same way. Showing the value during its run is left to the protocol's `run.watch` (spec 8.7), which no host implements (the editor's `run.watch` command is the session's, not that method). ~53 LOC in `crates/session/src/run.rs` and `run_cmds.rs`; spec 8.6, BUGS.md and STATUS.md updated.
+
+**Tests (2026-12-22, on the Mac):** a new session test, `a_value_from_the_run_in_flight_is_shown_when_it_ends` (~88 LOC): a run's records applied up to before its reply, a pop-out of a finished node asks nothing of the engine and says "shown when the run finishes", the reply brings one peek that fills it with no new run; and a peek of the previous run failing while a new run is in flight leaves the run alone and is answered when it ends. It fails on the code before the fix (the engine is asked during the run). Session, editor-core and UI suites: 941 passed, 5 failed, the same local-only five as on main (editor-core's two that want the engine programs built; UI's `the_ui_thread_never_calls_an_engine` and `an_answer_that_switches_engines…` (`no engine "text" hosted "process"`); the conformance case "the engine's run as the faces show it", which failed identically with the fix stashed). The first draft of the new test was wrong, not the code: it expected a peek of the literal, which had also finished in the run in flight and was rightly held. Clippy and fmt clean.
+
 ### 2026-12-20 — B203: a value already computed is shown with `run.peek`, not a new run (Claude Opus 5.5)
 
 **Asked:** on 2026-12-11, "Merge 102, then fix 203", then "Update the code so that it uses run.peek -- don't make more measurements" (B203: watching a wire, inspecting a result or zooming in waited for a cached rerun of the whole graph). Written that day and left uncommitted; on 2026-12-20 the maintainer asked for it to be evaluated, then committed and merged ("y").

@@ -565,6 +565,94 @@ fn displays_after_a_run_come_from_it_without_a_new_run() {
     assert!(p["run_id"].is_string(), "a run asked for: {p}");
 }
 
+/// B204: a node that finished in the run still in flight is shown when that run ends, not
+/// peeked now (no engine holds a run's values before it ends; an engine core's peek waited
+/// behind the whole run, showing "loading…", and its fallback run cancelled the run in flight);
+/// and a peek that fails while a run is in flight is asked again when it ends, not run.
+#[test]
+fn a_value_from_the_run_in_flight_is_shown_when_it_ends() {
+    use plumcraft_proto::event::Event;
+    use plumcraft_session::run::WatchRole;
+    let mut s = session();
+    let a = add(&mut s, "text.literal");
+    s.execute("node.set", &json!({"node": a, "port": "text", "value": "the corgi naps"})).unwrap();
+    let u = add(&mut s, "text.upper");
+    let w = add(&mut s, "text.words");
+    wire(&mut s, &a, "text", &u, "text");
+    wire(&mut s, &u, "text", &w, "text");
+    let host = Host::start(Box::new(|| Ok(plumcraft_text::engine())), None);
+    host.wait_ready(Duration::from_secs(5));
+    s.execute("run.watch", &json!({"node": w})).unwrap();
+    s.execute("run.start", &json!({})).unwrap();
+    for out in s.run.take_outbox() {
+        if let Outgoing::Run(req) = out {
+            host.dispatch("run", serde_json::to_value(&*req).unwrap()).unwrap();
+        }
+    }
+    // every event of the run, its reply last
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let (mut since, mut events) = (0, Vec::new());
+    while !events.iter().any(|e: &plumcraft_proto::event::Envelope| matches!(e.event, Event::RunReply(_))) && Instant::now() < deadline {
+        let p: PollReply = serde_json::from_value(host.dispatch("events.poll", json!({"since": since, "wait_ms": 200})).unwrap()).unwrap();
+        since = p.last_seq;
+        events.extend(p.events);
+    }
+    let at = events.iter().position(|e| matches!(e.event, Event::RunReply(_))).expect("the run's reply");
+    let reply = events.split_off(at);
+    // the run as far as its records: the upper node done, the reply not yet in
+    for e in &events {
+        s.run.apply_event(e, Instant::now());
+    }
+    assert!(s.run.running, "the run is still in flight");
+    assert_eq!(s.run.node(&u).and_then(|n| n.state), Some(NodeState::Done));
+    let generation = s.run.generation;
+    let p = s.execute("view.popout", &json!({"node": u})).unwrap();
+    let id = p["id"].as_u64().unwrap();
+    assert!(p["run_id"].is_null(), "no run asked for: {p}");
+    let out = s.run.take_outbox();
+    assert!(out.is_empty(), "nothing asked of the engine while its run is in flight: {out:?}");
+    assert_eq!(s.run.waiting(WatchRole::Popout(id)), Some("shown when the run finishes"));
+    // the run ends: the pop-out is asked for from it, and shown from its values
+    for e in &reply {
+        s.run.apply_event(e, Instant::now());
+    }
+    assert!(!s.run.running);
+    let out = s.run.take_outbox();
+    assert_eq!(out.len(), 1, "a peek: {out:?}");
+    for o in out {
+        let Outgoing::Peek(ask) = o else { panic!("only a peek: {o:?}") };
+        let reply = serde_json::from_value(host.dispatch("run.peek", serde_json::to_value(&ask.req).unwrap()).unwrap()).unwrap();
+        assert!(plumcraft_session::run_cmds::apply_peek(&mut s, &ask, Ok(reply)));
+    }
+    assert_eq!(s.run.generation, generation, "no new run");
+    assert!(s.run.outbox_is_empty(), "no fallback run");
+    let pop = s.run.entry(WatchRole::Popout(id)).and_then(|(_, d)| d).expect("the pop-out's display, from the run");
+    assert!(pop.summary.starts_with("text, 14 characters"), "{pop:?}");
+    assert_eq!(s.run.waiting(WatchRole::Popout(id)), None);
+
+    // a peek of the finished run, failing while a new run is in flight (an engine core's peek
+    // gives up behind a long run): asked again when that run ends, the run kept
+    s.execute("view.peek", &json!({"node": a})).unwrap();
+    let out = s.run.take_outbox();
+    let Some(Outgoing::Peek(ask)) = out.into_iter().find(|o| matches!(o, Outgoing::Peek(x) if x.watch.node == a)) else { panic!("a peek for the literal") };
+    s.execute("run.start", &json!({})).unwrap();
+    let generation = s.run.generation;
+    let run: Vec<Outgoing> = s.run.take_outbox();
+    assert!(s.run.running);
+    assert!(plumcraft_session::run_cmds::apply_peek(&mut s, &ask, Err("no answer to run.peek".into())));
+    assert!(s.run.outbox_is_empty(), "the run in flight kept, nothing run");
+    assert_eq!(s.run.generation, generation, "no new run");
+    assert_eq!(s.run.waiting(WatchRole::Peek), Some("shown when the run finishes"));
+    for out in run {
+        if let Outgoing::Run(req) = out {
+            host.dispatch("run", serde_json::to_value(&*req).unwrap()).unwrap();
+        }
+    }
+    pump(&mut s, &host);
+    assert_eq!(s.run.generation, generation, "the peek asked again, no fallback run");
+    assert!(s.run.entry(WatchRole::Peek).and_then(|(_, d)| d).is_some_and(|d| d.summary.starts_with("text")), "shown from the run that ended");
+}
+
 /// Bend points (`wire.route`, lifted from the research software): one undo step, saved with the graph, and
 /// nothing goes stale (the engine never sees them as a change); paste keeps them shifted with
 /// the copies; Tidy straightens the wires it moves; bad lists are refused.

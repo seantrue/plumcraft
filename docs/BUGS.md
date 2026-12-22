@@ -4,6 +4,15 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 
 ## Open
 
+### B204. A value inspected while its run is still going shows "loading…" and no picture, and can cancel the run
+
+- Reported: 2026-12-22
+- Report: "Peeking the load image while the graph is running shows \"loading\" and no image"
+- Context: PlumImpress 0.2.6 (build 202612202224, PlumCraft `b1471a06` with B203's `run.peek`) on the Mac, running Van Gogh #4, a run of minutes.
+- Cause (2026-12-22, from the code): B203. The session counts a node as computed in a run from the node's done record, before the run ends, so a node that finished early (Load Image) was peeked from the run still in flight. No engine holds a run's values for `run.peek` until it ends, and an engine core (PlumImpress) answers a peek only between runs: the peek waited behind the whole run ("loading…"), for at most 30 s (the host's `PEEK_WAIT`). A peek that failed then fell back to a run, and a new run cancels the one in flight: inspecting a finished node during a long run would have cancelled it.
+- Fix (2026-12-22, branch `fix/b204-peek-mid-run`): a value from the run in flight is asked for with `run.peek` when that run ends (replied, cancelled or failed), and says "shown when the run finishes" until then; a peek that fails while a run is in flight is asked again when it ends, not run. Showing it during the run would need the protocol's `run.watch` (spec 8.7), which no host implements yet.
+- Issue: none
+
 ### B203. A long delay before a watched wire or an inspected result shows its picture, and again on zooming in
 
 - Reported: 2026-12-11
@@ -14,7 +23,7 @@ Bugs reported in passing (`bug: …`), kept until fixed. Numbers are never reuse
 - Detail (2026-12-11): "Didn't used to be this way." A regression: when it started is to be found.
 - Open question: whether Plummer with the array engine shows the same (not tried yet).
 - Cause (2026-12-11, from the code): every way of showing a value already computed started a new run for its picture. A watch click sent `run.start {targets: [node]}` with every watch entry, which marked the node's ancestors queued and blanked every watched display until the reply ("not computed yet"); a pop-out, a wire's peek, another item or view, and zooming in (`refresh`) each sent a run of the whole graph, all cached. `run.peek` (spec 8.6), which shows a finished run's value without a run, was in the protocol types but nothing implemented or asked it. When the delay began was not found (the maintainer asked for the fix without more measurements).
-- Fix (2026-12-11, branch `fix/b203-run-peek` here and in PlumImpress): `run.peek` end to end. The session remembers the run each node last finished in and asks `run.peek` when every node it needs finished and nothing changed since, falling back to the old run on any answer without a display; the document's worker sends it; the coordinator sends it to the engine that ran the node under its own id for the run; the Rust SDK's executor keeps its last 8 runs' values and answers off the run path; a core answers through `EngineCore::peek` (PlumImpress's keeps its last 2 runs). Not yet tried in the app.
+- Fix (2026-12-11, branch `fix/b203-run-peek` here and in PlumImpress): `run.peek` end to end. The session remembers the run each node last finished in and asks `run.peek` when every node it needs finished and nothing changed since, falling back to the old run on any answer without a display; the document's worker sends it; the coordinator sends it to the engine that ran the node under its own id for the run; the Rust SDK's executor keeps its last 8 runs' values and answers off the run path; a core answers through `EngineCore::peek` (PlumImpress's keeps its last 2 runs). Merged 2026-12-20 (#289). Tried in the app on 2026-12-22, which found B204: a value from the run still in flight.
 - Issue: none
 
 ### B202. A Swift mask editor test fails on its pixel hash

@@ -140,7 +140,13 @@ pub fn peek_entries(s: &mut Session, which: &[usize]) -> bool {
     let runs: Option<Vec<(usize, String)>> = which.iter().map(|&i| s.run.peekable(i).map(|r| (i, r.to_owned()))).collect();
     let Some(runs) = runs else { return false };
     for (i, run_id) in runs {
-        s.run.ask_peek(i, run_id);
+        // from the run in flight: shown when it ends, not asked now (B204)
+        if s.run.computed_in_flight(i) {
+            let w = s.run.watch[i].clone();
+            s.run.peek_after(w);
+        } else {
+            s.run.ask_peek(i, run_id);
+        }
     }
     true
 }
@@ -165,6 +171,12 @@ pub fn apply_peek(s: &mut Session, ask: &PeekAsk, reply: std::result::Result<Pee
     }
     if !s.connected {
         return false;
+    }
+    // a run in flight would be cancelled by the fallback's: asked again when it ends (B204; an
+    // engine core's peek waits behind a run, and gives up on a long one)
+    if s.run.running {
+        s.run.peek_after(ask.watch.clone());
+        return true;
     }
     let base = crate::paths::base_folder(s.path());
     let graph = crate::convert::runnable(s, base.as_deref());
