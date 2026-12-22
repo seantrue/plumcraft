@@ -234,6 +234,10 @@ pub struct RunState {
     pub(crate) computed_in: BTreeMap<String, String>,
     /// `run.peek`s asked and not answered yet.
     pub peeking: usize,
+    /// Watch entries to show with `run.peek` once the run in flight ends (B204): their node
+    /// finished in that run, which no engine holds until it ends (an engine core answers a
+    /// peek only between runs), or a peek failed while it ran.
+    pub(crate) peek_after_run: Vec<WatchRequest>,
 
     /// A graph-level failure of the latest run (a cycle, an unknown kind, the engine gone).
     pub run_error: Option<String>,
@@ -818,6 +822,7 @@ impl RunState {
         }
         self.last_reply = Some(reply.clone());
         self.cache.add(reply);
+        self.release_peeks();
         true
     }
 
@@ -916,6 +921,7 @@ impl RunState {
         self.nodes.clear();
         self.computed_in.clear();
         self.peeking = 0;
+        self.peek_after_run.clear();
         self.last_reply = None;
         self.run_error = None;
         self.edits = self.edits.saturating_add(1);
@@ -952,6 +958,7 @@ impl RunState {
         {
             self.outbox.push(Outgoing::Cancel(id.clone()));
         }
+        self.release_peeks();
     }
 
     /// The engine went away mid-run: the run ends with this error (the host has already been
@@ -964,6 +971,7 @@ impl RunState {
                 n.state = None;
             }
         }
+        self.release_peeks();
     }
 
     /// (finished, total) nodes of the latest request.
@@ -995,6 +1003,9 @@ impl RunState {
         if self.watched.get(i).is_some_and(Option::is_some) {
             return None;
         }
+        if self.peek_after_run.contains(&self.watch[i]) {
+            return Some("shown when the run finishes");
+        }
         if self.peekable(i).is_some() {
             return Some("loading…");
         }
@@ -1019,6 +1030,35 @@ impl RunState {
         let Some(sent) = self.convert.watch_out(std::slice::from_ref(&w)).into_iter().next() else { return };
         self.peeking = self.peeking.saturating_add(1);
         self.outbox.push(Outgoing::Peek(Box::new(PeekAsk { index: i, watch: w, req: PeekRequest { run_id, watch: sent } })));
+    }
+
+    /// Whether watch entry `i`'s value is from the run still in flight (B204): no engine holds
+    /// a run's values for `run.peek` until it ends.
+    pub(crate) fn computed_in_flight(&self, i: usize) -> bool {
+        let Some(w) = self.watch.get(i) else { return false };
+        self.running && self.run_id.is_some() && self.computed_in.get(&w.node) == self.run_id.as_ref()
+    }
+
+    /// Show `watch` with `run.peek` when the run in flight ends (B204), not now: asked now, the
+    /// peek waits behind the run (an engine core answers between runs) and, failing, its
+    /// fallback run would cancel the run in flight.
+    pub(crate) fn peek_after(&mut self, watch: WatchRequest) {
+        if !self.peek_after_run.contains(&watch) {
+            self.peek_after_run.push(watch);
+        }
+    }
+
+    /// The run ended (replied, cancelled or failed): ask for what waited for it, each entry
+    /// still asking for it and showing nothing yet, when its node's value is still current.
+    fn release_peeks(&mut self) {
+        for w in std::mem::take(&mut self.peek_after_run) {
+            let Some(i) = (0..self.watch.len()).find(|&i| self.watch[i] == w && self.watched.get(i).is_none_or(Option::is_none)) else {
+                continue;
+            };
+            if let Some(run_id) = self.peekable(i).map(str::to_owned) {
+                self.ask_peek(i, run_id);
+            }
+        }
     }
 
     /// A `run.peek`'s display for entry `index`, which still asks for `watch`.
