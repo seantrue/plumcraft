@@ -139,14 +139,11 @@ pub fn peek_entries(s: &mut Session, which: &[usize]) -> bool {
     }
     let runs: Option<Vec<(usize, String)>> = which.iter().map(|&i| s.run.peekable(i).map(|r| (i, r.to_owned()))).collect();
     let Some(runs) = runs else { return false };
+    // the run in flight's values too: an engine that shows them between its steps does so at
+    // once, and one that can't answers missing or late, and the entry waits for the run's end
+    // (apply_peek)
     for (i, run_id) in runs {
-        // from the run in flight: shown when it ends, not asked now (B204)
-        if s.run.computed_in_flight(i) {
-            let w = s.run.watch[i].clone();
-            s.run.peek_after(w);
-        } else {
-            s.run.ask_peek(i, run_id);
-        }
+        s.run.ask_peek(i, run_id);
     }
     true
 }
@@ -167,13 +164,18 @@ pub fn apply_peek(s: &mut Session, ask: &PeekAsk, reply: std::result::Result<Pee
         return false;
     }
     if let Ok(PeekReply { display: Some(d), .. }) = reply {
+        // shown from the run in flight: asked again when it ends, for what only it gives
+        if s.run.running && s.run.run_id.as_deref() == Some(ask.req.run_id.as_str()) && !s.run.refresh_after_run.contains(&ask.watch) {
+            s.run.refresh_after_run.push(ask.watch.clone());
+        }
         return s.run.take_peeked(ask.index, &ask.watch, d);
     }
     if !s.connected {
         return false;
     }
-    // a run in flight would be cancelled by the fallback's: asked again when it ends (B204; an
-    // engine core's peek waits behind a run, and gives up on a long one)
+    // a run in flight would be cancelled by the fallback's: asked again when it ends (B204; a
+    // core that doesn't show values mid-run answers after it, and gives up on a long one; the
+    // value may also be the run's own, not yet finished where the engine keeps it)
     if s.run.running {
         s.run.peek_after(ask.watch.clone());
         return true;

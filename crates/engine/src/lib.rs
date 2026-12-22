@@ -382,6 +382,22 @@ pub trait EngineCore {
     fn peek(&mut self, _req: PeekRequest, _plane: &data::Plane<'_>) -> PeekReply {
         PeekReply::unsupported()
     }
+
+    /// `run.peek` answered at once, on the caller's thread, even while a run is going: a core
+    /// whose values can be shown off its worker returns its [`LivePeek`] (asked once, when the
+    /// core is built). The host asks it first and, when it has no answer, the worker
+    /// ([`EngineCore::peek`]), after any run in hand.
+    fn live_peek(&self) -> Option<Arc<dyn LivePeek>> {
+        None
+    }
+}
+
+/// What shows a core's values off its worker thread (see [`EngineCore::live_peek`]): those of
+/// finished runs, and of the run in hand as each of its steps finishes.
+pub trait LivePeek: Send + Sync {
+    /// The display, or `None` to leave the peek to the worker (a run it doesn't hold, or a
+    /// view only the worker can make).
+    fn peek(&self, req: &PeekRequest, plane: &data::Plane<'_>) -> Option<PeekReply>;
 }
 
 /// Builds an [`EngineCore`] on the worker thread; called again after a caught panic.
