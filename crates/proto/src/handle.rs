@@ -281,8 +281,8 @@ mod tests {
     }
 
     /// The shared vectors (`fixtures/handles.json`): md5 from research_engine's own
-    /// `publish.digest` and `hashlib.md5` (claude-debug/make_handle_vectors.py), b3 from the
-    /// `blake3` package (claude-debug/make_b3_handle_vectors.py). Each process checks its own
+    /// `publish.digest` and `hashlib.md5` (scripts/fixtures/handle_vectors.py), b3 from the
+    /// `blake3` package (the same script). Each process checks its own
     /// algorithm's column; the suite runs once per algorithm.
     #[test]
     fn shared_vectors() {
