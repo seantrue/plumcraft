@@ -31,6 +31,7 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 **Defects caught.** `win-guest.sh` promised PowerShell's own exit code; on the real guest every failure comes back as 1, so its description now says so. The kit tests' first run found the Windows `Widget` two fields behind the schema (its own branch, `fix/windows-widget-colors`).
 
 **Found, not fixed.** The generators of `views.json` and the contact-sheet font, which tracked files name, no longer exist in `claude-debug/`. Four generators stay there because they import private packages. `check-private-strings.sh` already fails on older tracked files, so `gate.sh`'s `private` stage does too.
+
 ### 2026-12-23 — The Windows models read a palette widget's colours (Claude Opus 5.6)
 
 **Asked:** the maintainer: "fix the missing Widget colors field in the Windows app", after the Windows kit tests were run on the VM and one failed.
