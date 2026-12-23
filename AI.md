@@ -31,6 +31,15 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 **Defects caught.** `win-guest.sh` promised PowerShell's own exit code; on the real guest every failure comes back as 1, so its description now says so. The kit tests' first run found the Windows `Widget` two fields behind the schema (its own branch, `fix/windows-widget-colors`).
 
 **Found, not fixed.** The generators of `views.json` and the contact-sheet font, which tracked files name, no longer exist in `claude-debug/`. Four generators stay there because they import private packages. `check-private-strings.sh` already fails on older tracked files, so `gate.sh`'s `private` stage does too.
+### 2026-12-23 — The Windows models read a palette widget's colours (Claude Opus 5.6)
+
+**Asked:** the maintainer: "fix the missing Widget colors field in the Windows app", after the Windows kit tests were run on the VM and one failed.
+
+**What the AI did.** `Widget` in `native/windows/src/PlumCraft.Models/Scene.cs` gains `Colors` and its partner `ColorsFrom` (`own`, `start` or `none`), which the shell schema has had since palettes (note 31). ~5 LOC, and ~15 of test: `PaletteWidget.ItsColoursAndTheirSourceDecode`. Models only: the Windows app still shows a palette as plain text, with no strip, editor window or viewer.
+
+**The defect, and how it was caught.** AI-written: the palettes change (2026-12-10) added both fields to the schema and left Windows for later, so `EveryMessageTheShellReadsIsKnown`, which holds the models to the schema, failed from then on. Hosted CI doesn't run the Windows kit tests; running them on the VM found it. The app itself skips fields it doesn't know, so nothing broke for a person.
+
+**Tests.** On the Windows VM: the kit tests 88 of 88 (86 of 87 before), and `build.ps1` (cargo, app, kit tests, conformance CLI) with no warnings or errors. The app was not launched.
 
 ### 2026-12-22 — A value from the run in flight shown at once: `LivePeek` (Claude Opus 5.5)
 

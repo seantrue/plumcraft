@@ -476,3 +476,18 @@ public class HoverHelp
         Assert.Equal("Save this result as a file", f.Hover);
     }
 }
+
+/// <summary>A `palette` widget's colours and where they come from (note 31), decoded strictly.</summary>
+public class PaletteWidget
+{
+    [Fact]
+    public void ItsColoursAndTheirSourceDecode()
+    {
+        var w = Shell.Decode<Widget>(Jsonv.Parse("""{"kind": "palette", "value": null, "default": null, "blank": true, "clearable": false, "int": false, "choices": [], "colors": ["#ff0000", "#00ff80"], "colorsFrom": "start"}"""), Shell.Strict);
+        Assert.Equal(["#ff0000", "#00ff80"], w.Colors);
+        Assert.Equal("start", w.ColorsFrom);
+        var plain = Shell.Decode<Widget>(Jsonv.Parse("""{"kind": "text", "value": "a", "default": "", "blank": false, "clearable": false, "int": false, "choices": []}"""), Shell.Strict);
+        Assert.Null(plain.Colors);
+        Assert.Null(plain.ColorsFrom);
+    }
+}

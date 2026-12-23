@@ -492,6 +492,11 @@ public sealed record Widget
     public required List<Choice> Choices { get; init; }
     public string? PathMode { get; init; }
     public string? ColorFormat { get; init; }
+    /// <summary>`palette` (note 31): the colours its strip shows, `#rrggbb` in order.</summary>
+    public List<string>? Colors { get; init; }
+    /// <summary>`palette`: where `colors` come from: `own` (the value), `start` (the palette wired in, as the
+    /// last run saw it; drawn faded) or `none`.</summary>
+    public string? ColorsFrom { get; init; }
     public string? Hover { get; init; }
     /// <summary>`multichoice` with nothing to pick from (B180): the core's words, shown by the field.</summary>
     public string? NoChoices { get; init; }
