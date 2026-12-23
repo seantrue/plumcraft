@@ -20,6 +20,18 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-23 — Scratch scripts made utilities in `scripts/` (Claude Opus 5.6)
+
+**Asked:** the maintainer: "evaluate the testing scripts in ./claude-debug and subdirectories and salvage/refactor the ones that should be utilities into ./scripts", then that the Windows VM was live, so the Windows ones could be tried.
+
+**What the AI did.** Of about 910 script files in `claude-debug/`, 573 were distinct, most of them AI-written copies of a few tools or probes for one bug. Most were sorted by name and header comment; only the likely candidates were read in full. What was worth keeping is 25 files in `scripts/` (~1,790 LOC, much of it carried over from the originals), listed in `scripts/README.md`: the gate on scratch state, a control-port client and reply diff, an MCP probe, a picture diff, the Mac scripted launch and accessibility helper, the Windows guest's sync, build, kit tests, conformance and installer check, flaky and mutation runs, the wheel check, crate publishing (a plan only, without `--publish`) and six fixture tools. Comments that named the old paths, and AGENTS.md, now name the new ones. The originals stay.
+
+**Tests.** The fixture generators reproduce the committed files, but for the script's path in two headers. `mac-launch.sh` ran against a scratch copy of the built app, and `wheel-test.sh` passes. On the Windows VM `win-guest.sh`, `win-sync.sh`, `build.ps1`, `kit-test.ps1` and `verify-installer.ps1 -Step zip` ran. Not run since the move: `conform-app.ps1`, the installer's install and uninstall steps, and `publish-crates.py --publish`.
+
+**Defects caught.** `win-guest.sh` promised PowerShell's own exit code; on the real guest every failure comes back as 1, so its description now says so. The kit tests' first run found the Windows `Widget` two fields behind the schema (its own branch, `fix/windows-widget-colors`).
+
+**Found, not fixed.** The generators of `views.json` and the contact-sheet font, which tracked files name, no longer exist in `claude-debug/`. Four generators stay there because they import private packages. `check-private-strings.sh` already fails on older tracked files, so `gate.sh`'s `private` stage does too.
+
 ### 2026-12-23 — The Windows models read a palette widget's colours (Claude Opus 5.6)
 
 **Asked:** the maintainer: "fix the missing Widget colors field in the Windows app", after the Windows kit tests were run on the VM and one failed.

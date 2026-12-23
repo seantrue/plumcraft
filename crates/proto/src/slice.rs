@@ -1,7 +1,7 @@
 //! A wire's slice (spec 7.6 rule 3): Python's `start:stop:step` (any part left out), or a single
 //! index. A range keeps a list a list; an index takes one item. Parsed identically by the editor
 //! and by every engine, held to the shared vectors in `fixtures/slices.json` (made from Python's
-//! own slicing by `claude-debug/slices/make_slice_vectors.py`).
+//! own slicing by `scripts/fixtures/slice_vectors.py`).
 //!
 //! Lifted from the research software's `crates/graph/src/ports.rs` and `python/.../executor.py` (2026-10-31,
 //! The research software `8480c03`), and hostile input: parsing is total, and every count is bounded by the
