@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.8.4 (2026-12-24)
+
+A version for applications to pin; Plummer itself is not released at it (the maintainer: "Don't release plummer"), and nothing is published to crates.io or PyPI.
+
+- **Palettes on Windows** (note 31, #295): the swatch strip on the node's face and in the parameters inspector, the palette editor and the Palette viewer. A flyout's keys no longer reach the document window's shortcuts (Tab in an open color picker opened Add Node), and a palette widget's colors are read (#292).
+- **A palette swatch's pick is kept on the Mac** (#296; the maintainer: "Adding colors to an empty palette always lands as #808080 after selecting something else in the color wheel"). The pick was sent from a view callback SwiftUI never made, so every one was lost. The Mac and iPad inspectors keep their rows while a picker is open.
+- **Windows' color pickers stay on screen** (#296): the inspector's, the node face's and Settings' are fitted to the screen, not to the window.
+- **A value already computed is shown without a new run** (B203, #289), a value from the run still in flight when it ends (B204, #290), and at once where the engine can (`LivePeek`, #291).
+- **An application's own commands and forms in the native apps** (#294): `plumcraft_ffi::app::App` takes `commands` and `forms`, so what an application adds to the egui editor's menus reaches the native shells too.
+
 ## 0.8.3 (2026-12-11)
 
 The editor and its shells; the crates are 0.8.3 in version only and are not published to crates.io with this release. The Python SDK is not part of it. Installers: Plummer for the Mac (notarized DMG) and Windows, and the egui editor for Linux.
