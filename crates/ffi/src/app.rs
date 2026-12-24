@@ -9,7 +9,9 @@
 //!
 //! What is registered is what the egui editor's `AppConfig` takes for the same things: the
 //! engines as [`PackEngine`]s (`plumcraft_editor_core::engines::set_packs`), the files they open
-//! as workflows as [`FileOpener`]s (`plumcraft_session::file_cmds::register_openers`). Once per
+//! as workflows as [`FileOpener`]s (`plumcraft_session::file_cmds::register_openers`), its commands
+//! as [`CommandSpec`]s with the [`CommandForm`]s they ask with (`plumcraft_session::commands`), which
+//! the shells' menus, `command.list` and `command.run` then have beside PlumCraft's. Once per
 //! process, and only before a core opens: a core reads the engines once, as it opens.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,6 +19,8 @@ use std::sync::{LazyLock, Mutex};
 
 pub use plumcraft_editor_core::engines::PackEngine;
 use plumcraft_editor_core::engines::{EngineKind, set_packs};
+pub use plumcraft_session::commands::{CommandForm, CommandSpec};
+use plumcraft_session::commands::{register as register_commands, register_forms};
 pub use plumcraft_session::file_cmds::FileOpener;
 use plumcraft_session::file_cmds::register_openers;
 
@@ -29,6 +33,11 @@ pub struct App {
     pub packs: Vec<PackEngine>,
     /// What opens other files as workflows (File › Open, `graph.open`), by extension.
     pub openers: Vec<FileOpener>,
+    /// Commands it adds, on the menus they name, after PlumCraft's. Their ids take the
+    /// application's prefix (`myapp.group.export`).
+    pub commands: Vec<CommandSpec>,
+    /// Forms its commands ask with from a menu or a shortcut.
+    pub forms: Vec<CommandForm>,
 }
 
 /// Set once [`register`] has run (whether it took the engines or not): one try per process.
@@ -46,11 +55,14 @@ pub(crate) fn opening() {
     OPENED.store(true, Ordering::SeqCst);
 }
 
-/// Register the application's engines and file openers, before the first `plum_open`. Refused,
+/// Register the application's engines, file openers, commands and forms, before the first `plum_open`. Refused,
 /// with why, once a core has opened, on a second call, for an engine hosted as a worker, for an
 /// id that is empty, not a plain name, or already an engine's (`text`, `array`, `audio`, a craft's, another of the
-/// application's), and for an extension already taken (a workflow's `json` or `zip`, or another
-/// opener's). Nothing is registered when anything is refused.
+/// application's), for an extension already taken (a workflow's `json` or `zip`, or another
+/// opener's), for a command id with no prefix or given twice, for a form of a command that isn't
+/// the application's or has one already, and once anything has read the commands. Nothing is
+/// registered when anything is refused. A command whose id is PlumCraft's is left out, as in the
+/// egui editor (the registry isn't built yet, so it can't be refused here).
 pub fn register(app: App) -> Result<(), String> {
     let mut done = REGISTERED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if OPENED.load(Ordering::SeqCst) {
@@ -85,7 +97,30 @@ pub fn register(app: App) -> Result<(), String> {
             exts.push(e);
         }
     }
+    let mut ids: Vec<&str> = Vec::new();
+    for c in &app.commands {
+        if c.id.split('.').count() < 2 || c.id.split('.').any(str::is_empty) {
+            return Err(format!("the command {:?}: a command's id is its application's prefix, a dot and a name", c.id));
+        }
+        if ids.contains(&c.id) {
+            return Err(format!("the command {:?}: that id is taken", c.id));
+        }
+        ids.push(c.id);
+    }
+    let mut asked: Vec<&str> = Vec::new();
+    for f in &app.forms {
+        if !ids.contains(&f.command) {
+            return Err(format!("the form for {:?}: the application has no such command", f.command));
+        }
+        if asked.contains(&f.command) {
+            return Err(format!("the form for {:?}: it has one already", f.command));
+        }
+        asked.push(f.command);
+    }
+    // first, since it is refused once anything has read the commands
+    register_commands(app.commands)?;
     *done = true;
+    register_forms(app.forms)?;
     register_openers(app.openers)?;
     if !app.packs.is_empty() {
         set_packs(app.packs)?;
@@ -130,7 +165,7 @@ pub fn entry(f: impl FnOnce() -> Result<(), String>) -> crate::PlumBuf {
 /// ```ignore
 /// plumcraft_ffi::plum_app_entry!(|| {
 ///     plumcraft_ffi::app::set_build(plumcraft_build_stamp::stamp!());
-///     plumcraft_ffi::app::register(App { packs: vec![...], openers: vec![...] })
+///     plumcraft_ffi::app::register(App { packs: vec![...], openers: vec![...], ..App::default() })
 /// });
 /// ```
 ///
