@@ -350,6 +350,11 @@ pub trait Host {
     fn run(&mut self, id: &str, params: &Value) -> Result<Value, String>;
     /// A word for the status bar.
     fn say(&mut self, text: String);
+    /// What a command did, for the status bar: it stays when an engine then connects
+    /// ([`crate::error_line::ErrorLine::set_notice`]).
+    fn notice(&mut self, text: String) {
+        self.say(text);
+    }
     /// Where the folder each kind of dialog last used is kept.
     fn prefs(&mut self) -> Option<&mut prefs::Store> {
         None
@@ -788,7 +793,7 @@ pub fn invoke_with(h: &mut impl Host, id: &str, params: &Value, by: By) {
             if let Some(said) =
                 h.run(added, &json!({"nodes": nodes, "group": group})).ok().and_then(|r| r.get("notice").and_then(Value::as_str).map(str::to_owned))
             {
-                h.say(said);
+                h.notice(said);
             }
         }
         _ => {

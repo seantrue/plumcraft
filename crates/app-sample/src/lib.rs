@@ -37,6 +37,7 @@ pub fn app() -> App {
     App {
         packs: vec![PackEngine { id: ENGINE, label: "Ports (a sample application's engine)", engine: ports, demo: None, worker: false }],
         openers: vec![FileOpener { extensions: &["ptxt"], label: "Traced Text", read: read_ptxt }],
+        ..App::default()
     }
 }
 

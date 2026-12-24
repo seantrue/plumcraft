@@ -1468,6 +1468,9 @@ impl Host for Document {
     fn say(&mut self, text: String) {
         self.last_error.set(text);
     }
+    fn notice(&mut self, text: String) {
+        self.last_error.set_notice(text);
+    }
     fn prefs(&mut self) -> Option<&mut prefs::Store> {
         Some(&mut self.folders)
     }

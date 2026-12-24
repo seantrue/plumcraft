@@ -39,6 +39,16 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 **Not checked:** the editor and picker with the system in dark mode, touch, and display scaling other than 100%.
 
+### 2026-12-23 — An application's own commands in the native apps (Claude Opus 5.6)
+
+**Asked:** the maintainer, after PlumImpress's functionality floor was checked and showed Export Group and Deliver Group missing from its native apps: "clear the leftovers; close the group gap", then "Yes" to committing and merging.
+
+**What the AI did.** The native registration (`plumcraft_ffi::app::App`) took only packs and engine openers, so an application's commands reached the egui editor's menus and not the native shells'. It gains `commands` and `forms`; `register` refuses an id with no prefix, a repeated id, a form for a command that isn't there, and a registration made after the registry was read. `CommandSpec` is `Clone + Copy`. Shell interface 4.5 and STATUS updated. +178/-18 over 11 files, tests and docs included.
+
+**Defects, and how each was caught.** A command that restarts the engine lost its own notice: a successful connect cleared the error line, so the command looked as if it had done nothing. Caught by PlumImpress's native test; fixed by telling a notice from an error (`ErrorLine::set_notice`, `clear_errors`). The AI's first fix covered one engine only: with several, each connect along the way still wrote over the notice. Caught by the launched Mac app, fixed in `switchboard.rs` (`more_to_add`), and held by a unit test that fails without it. The new `App` fields also broke `app-sample`'s build, caught by compiling the workspace.
+
+**Tests.** On the Mac: editor-core, session, ffi, ui, editor and app-sample, 1062 passed, 9 failed, 16 skipped; the same 9 fail on unmodified `main` there (VectorCraft and engine offerings). `the_suite_passes_on_the_egui_editor` fails intermittently on that Mac, on `main` too. Clippy and fmt clean. PlumImpress's Mac app, built on this, ran its launched cases three times, 8 of 8 each. Not run: the other crates' tests, the Python tests, and the iPad and Windows apps.
+
 ### 2026-12-23 — Scratch scripts made utilities in `scripts/` (Claude Opus 5.6)
 
 **Asked:** the maintainer: "evaluate the testing scripts in ./claude-debug and subdirectories and salvage/refactor the ones that should be utilities into ./scripts", then that the Windows VM was live, so the Windows ones could be tried.

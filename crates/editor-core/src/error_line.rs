@@ -12,6 +12,8 @@ pub struct ErrorLine {
     seq: u64,
     /// The text says the graph's problems (B163): it goes when they do.
     problems: bool,
+    /// The text says what a command did, not that something failed.
+    notice: bool,
 }
 
 impl ErrorLine {
@@ -20,6 +22,19 @@ impl ErrorLine {
         self.text = Some(text.into());
         self.seq = self.seq.saturating_add(1);
         self.problems = false;
+        self.notice = false;
+    }
+    /// Say what a command did (its `notice`). An engine that connects afterwards leaves it
+    /// ([`ErrorLine::clear_errors`]): the command may be what restarted the engine.
+    pub fn set_notice(&mut self, text: impl Into<String>) {
+        self.set(text);
+        self.notice = true;
+    }
+    /// Forget an error that no longer holds; a notice stays.
+    pub fn clear_errors(&mut self) {
+        if !self.notice {
+            self.clear();
+        }
     }
     /// Say the graph's problems (B163): a line the document takes away once the graph has none
     /// ([`crate::document::Document::recheck_problems`]), however they went (an engine joined, a
@@ -43,6 +58,7 @@ impl ErrorLine {
     pub fn clear(&mut self) {
         self.text = None;
         self.problems = false;
+        self.notice = false;
     }
     pub fn as_deref(&self) -> Option<&str> {
         self.text.as_deref()
@@ -88,5 +104,20 @@ mod tests {
         e.put(Some("again".into()));
         assert_eq!(e.seq(), first + 2);
         assert_eq!(serde_json::to_value(&e).unwrap(), serde_json::json!("again"));
+    }
+
+    /// What a command did outlives the engine restart it asked for; an error doesn't.
+    #[test]
+    fn a_notice_stays_when_errors_are_cleared() {
+        let mut e = ErrorLine::default();
+        e.set_notice("in the palette");
+        e.clear_errors();
+        assert_eq!(e.as_deref(), Some("in the palette"));
+        e.set("engine: gone");
+        e.clear_errors();
+        assert!(e.is_none());
+        e.set_notice("done");
+        e.clear();
+        assert!(e.is_none(), "clear is for both");
     }
 }
