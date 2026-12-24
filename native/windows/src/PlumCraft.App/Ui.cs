@@ -58,6 +58,13 @@ public static class Ui
         return b;
     }
 
+    /// <summary>A flyout for a colour picker, fitted to the screen and not to the window: a picker is taller than
+    /// many a window, and in one partly below the screen's edge its foot was too.</summary>
+    public static Flyout PickerFlyout(UIElement content) => new()
+    {
+        Content = content, Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft, ShouldConstrainToRootBounds = false,
+    };
+
     /// <summary>A grid of columns of these widths.</summary>
     public static Grid Columns(params GridLength[] widths)
     {

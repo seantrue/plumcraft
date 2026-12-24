@@ -20,6 +20,21 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-23 — A palette pick on the Mac is kept; Windows' colour pickers stay on screen (Claude Opus 5.6)
+
+**Asked:** the maintainer: "fix the older colour pickers falling off screen too" (Windows, left over from the entry below), then, of PlumImpress on the Mac, "Adding colors to an empty palette always lands as #808080 after selecting something else in the color wheel".
+
+**Defect in the AI's palette code, caught by the maintainer in the app.** On the Mac a swatch's pick was sent from the popover content's `onDisappear`. SwiftUI never calls that there, which a harness on the real strip showed, so no pick from any palette swatch was sent, and an empty palette's first colour stayed the default grey. The tests of the palette's commands could not see it: the command was never sent.
+
+**What the AI did.**
+
+- **Apple (~120 lines added, plus 45 of tests):** `SwatchPick` holds what an open picker has picked and sends it once, when the view that opened the popover closes it; closing also closes the system's colour panel. The Mac and iPad inspectors keep their rows while a picker is open, since a run's end made them again and took the picker away. A swatch answers an accessibility press.
+- **Windows (~10 lines):** the inspector's, the node face's and Settings' pickers use one `Ui.PickerFlyout`, fitted to the screen and not to the window, as the palette's own already was. The older pickers falling off screen were AI-written too.
+
+**Tests.** Three new Swift tests of `SwatchPick`. With `main` merged in, the Swift shell tests ran 44: one failed, `oneStrokeIsOneCommandOneFileAndOneUndo`, which `docs/BUGS.md` already lists. The Mac and iPad apps build. In the harness, a click in the colour wheel is lost by the old code and kept by the new; in the launched Mac app, a colour set in the hex field was sent once, with one undo. On the Windows VM the build is clean, the three pickers stayed on screen at every window height tried, and a pick in the inspector and on the face is one set and one undo.
+
+**Not checked:** the wheel inside the launched Mac app, PlumImpress itself, the iPad app launched, a pick in Windows' Settings, and the Windows kit tests and conformance on this branch.
+
 ### 2026-12-23 — The palette strip, editor and viewer on Windows (Claude Opus 5.6)
 
 **Asked:** the maintainer: "build the palette strip, editor and viewer on Windows", then signed in on the Windows VM's desktop so the app could be launched and tried there.

@@ -81,8 +81,7 @@ static class SwatchPicker
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.Add(picker);
         panel.Children.Add(bar);
-        // fitted to the screen, not to the window: in a window partly below the screen's edge its buttons were too
-        var fly = new Flyout { Content = panel, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft, ShouldConstrainToRootBounds = false };
+        var fly = Ui.PickerFlyout(panel);
         insert.Click += async (_, _) =>
         {
             done = true;

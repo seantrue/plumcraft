@@ -181,7 +181,7 @@ public sealed class SettingsWindow : PanelWindow
             case "color":
                 var color = Hex(it.Value.Str());
                 var picker = new ColorPicker { IsAlphaEnabled = false, IsMoreButtonVisible = false, Color = color };
-                var fly = new Flyout { Content = picker };
+                var fly = Ui.PickerFlyout(picker);
                 var swatch = new Button { Width = 56, Height = 28, Background = new SolidColorBrush(color), Flyout = fly };
                 ToolTipService.SetToolTip(swatch, it.Value.Str() ?? "");
                 fly.Closed += async (_, _) =>

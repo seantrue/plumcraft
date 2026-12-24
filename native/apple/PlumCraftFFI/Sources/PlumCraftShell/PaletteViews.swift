@@ -16,14 +16,31 @@ public struct PaletteStrip: SwiftUI.View {
     let own: Bool
     let side: CGFloat
     let send: (String, [String: JSONValue]) -> Void
+    /// A swatch's picker opened (true) or closed: the inspector keeps its rows while one is open.
+    let holding: ((Bool) -> Void)?
     @State private var picking: Int?
+    @State private var pick: SwatchPick?
 
-    public init(colors: [PaletteColor], faded: Bool, own: Bool = false, side: CGFloat = 20, send: @escaping (String, [String: JSONValue]) -> Void) {
+    public init(colors: [PaletteColor], faded: Bool, own: Bool = false, side: CGFloat = 20, holding: ((Bool) -> Void)? = nil, send: @escaping (String, [String: JSONValue]) -> Void) {
         self.colors = colors
         self.faded = faded
         self.own = own
         self.side = side
+        self.holding = holding
         self.send = send
+    }
+
+    private func open(_ i: Int, _ c: PaletteColor) {
+        pick = SwatchPick(start: c, index: i, send: send)
+        picking = i
+        holding?(true)
+    }
+
+    private func close() {
+        guard picking != nil else { return }
+        pick?.close()
+        picking = nil
+        holding?(false)
     }
 
     public var body: some SwiftUI.View {
@@ -67,11 +84,12 @@ public struct PaletteStrip: SwiftUI.View {
             .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(.secondary.opacity(0.5), lineWidth: 0.5))
             .frame(width: side, height: side)
             .contentShape(Rectangle())
-            .onTapGesture { picking = i }
+            .onTapGesture { open(i, c) }
             .help(faded ? "Colour \(i + 1): \(c.hex)\nFrom the palette wired in: a change copies it into this node" : "Colour \(i + 1): \(c.hex)\nClick to change it, drag it onto another to move it")
             .accessibilityElement()
             .accessibilityLabel("Colour \(i + 1): \(c.hex)")
             .accessibilityAddTraits(.isButton)
+            .accessibilityAction { open(i, c) }
             .accessibilityIdentifier("palette.swatch.\(i)")
             // a drag onto another swatch moves it there (one palette.move)
             .draggable("palette-swatch:\(i)")
@@ -80,59 +98,82 @@ public struct PaletteStrip: SwiftUI.View {
                 send("palette.move", ["from": .int(Int64(from)), "to": .int(Int64(i))])
                 return true
             }
-            .popover(isPresented: Binding(get: { picking == i }, set: { if !$0 { picking = nil } })) {
-                SwatchPicker(start: c, index: i, send: send) { picking = nil }
+            .popover(isPresented: Binding(get: { picking == i }, set: { if !$0 { close() } })) {
+                if let pick { SwatchPicker(pick: pick, close: close) }
             }
     }
 }
 
-/// One swatch's picker: the platform's colour picker and the hex, sent as one `palette.set` when
-/// it closes; Insert After and Remove are commands of their own.
-struct SwatchPicker: SwiftUI.View {
+/// What a swatch's open picker has picked, sent as one `palette.set` when it closes. The view that
+/// opened the popover calls `close`: on the Mac a popover's content gets no `onDisappear`, and a
+/// pick sent from there never was.
+@MainActor @Observable
+final class SwatchPick {
     let start: PaletteColor
     let index: Int
-    let send: (String, [String: JSONValue]) -> Void
-    let close: () -> Void
-    @State private var color: CGColor
-    @State private var hex: String
-    @State private var removed = false
+    @ObservationIgnored let send: (String, [String: JSONValue]) -> Void
+    var color: CGColor
+    var hex: String
+    @ObservationIgnored private var done = false
 
-    init(start: PaletteColor, index: Int, send: @escaping (String, [String: JSONValue]) -> Void, close: @escaping () -> Void) {
+    init(start: PaletteColor, index: Int, send: @escaping (String, [String: JSONValue]) -> Void) {
         self.start = start
         self.index = index
         self.send = send
-        self.close = close
-        _color = State(initialValue: start.cgColor)
-        _hex = State(initialValue: start.hex)
+        color = start.cgColor
+        hex = start.hex
     }
 
     var picked: PaletteColor? { PaletteColor(hex: hex) }
 
+    /// A command instead of the pick (Insert After, Remove).
+    func instead(_ command: String, _ extra: [String: JSONValue]) {
+        done = true
+        send(command, extra)
+    }
+
+    /// The picker closed: its colour, once.
+    func close() {
+        #if os(macOS)
+        // the system's colour panel is this picker's: left open, what is chosen there next goes nowhere
+        if NSColorPanel.sharedColorPanelExists, NSColorPanel.shared.isVisible { NSColorPanel.shared.close() }
+        #endif
+        guard !done else { return }
+        done = true
+        guard let p = picked, p != start else { return }
+        send("palette.set", ["index": .int(Int64(index)), "color": .string(p.hex)])
+    }
+}
+
+/// One swatch's picker: the platform's colour picker and the hex; Insert After and Remove are
+/// commands of their own.
+struct SwatchPicker: SwiftUI.View {
+    @Bindable var pick: SwatchPick
+    let close: () -> Void
+
     var body: some SwiftUI.View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Colour \(index + 1)").font(.headline)
-            ColorPicker("Colour", selection: Binding(get: { color }, set: { c in
-                color = c
-                if let p = PaletteColor(cgColor: c) { hex = p.hex }
+            Text("Colour \(pick.index + 1)").font(.headline)
+            ColorPicker("Colour", selection: Binding(get: { pick.color }, set: { c in
+                pick.color = c
+                if let p = PaletteColor(cgColor: c) { pick.hex = p.hex }
             }), supportsOpacity: false)
             .accessibilityIdentifier("palette.picker")
             HStack {
                 Text("Hex")
-                TextField("#rrggbb", text: $hex)
+                TextField("#rrggbb", text: $pick.hex)
                     .font(.body.monospaced())
                     .frame(width: 96)
                     .accessibilityIdentifier("palette.hex")
-                    .onSubmit { if let p = picked { color = p.cgColor } }
+                    .onSubmit { if let p = pick.picked { pick.color = p.cgColor } }
             }
             HStack {
                 Button("Insert After") {
-                    send("palette.add", ["at": .int(Int64(index + 1)), "color": .string(start.hex)])
-                    removed = true
+                    pick.instead("palette.add", ["at": .int(Int64(pick.index + 1)), "color": .string(pick.start.hex)])
                     close()
                 }
                 Button("Remove", role: .destructive) {
-                    send("palette.remove", ["index": .int(Int64(index))])
-                    removed = true
+                    pick.instead("palette.remove", ["index": .int(Int64(pick.index))])
                     close()
                 }
                 .accessibilityIdentifier("palette.remove")
@@ -140,11 +181,6 @@ struct SwatchPicker: SwiftUI.View {
         }
         .padding(14)
         .frame(minWidth: 220)
-        // the picker closed: its colour is one palette.set
-        .onDisappear {
-            guard !removed, let p = picked, p != start else { return }
-            send("palette.set", ["index": .int(Int64(index)), "color": .string(p.hex)])
-        }
     }
 }
 
@@ -154,8 +190,8 @@ import AppKit
 extension PaletteStrip {
     /// The strip as an AppKit view (the Mac's parameters inspector).
     @MainActor
-    public static func view(colors: [PaletteColor], faded: Bool, own: Bool = false, side: CGFloat = 20, send: @escaping (String, [String: JSONValue]) -> Void) -> NSView {
-        NSHostingView(rootView: PaletteStrip(colors: colors, faded: faded, own: own, side: side, send: send))
+    public static func view(colors: [PaletteColor], faded: Bool, own: Bool = false, side: CGFloat = 20, holding: ((Bool) -> Void)? = nil, send: @escaping (String, [String: JSONValue]) -> Void) -> NSView {
+        NSHostingView(rootView: PaletteStrip(colors: colors, faded: faded, own: own, side: side, holding: holding, send: send))
     }
 }
 #else
@@ -164,8 +200,8 @@ import UIKit
 extension PaletteStrip {
     /// The strip as a UIKit view controller (the iPad's parameters list adds it as a child).
     @MainActor
-    public static func controller(colors: [PaletteColor], faded: Bool, own: Bool = false, side: CGFloat = 20, send: @escaping (String, [String: JSONValue]) -> Void) -> UIViewController {
-        UIHostingController(rootView: PaletteStrip(colors: colors, faded: faded, own: own, side: side, send: send))
+    public static func controller(colors: [PaletteColor], faded: Bool, own: Bool = false, side: CGFloat = 20, holding: ((Bool) -> Void)? = nil, send: @escaping (String, [String: JSONValue]) -> Void) -> UIViewController {
+        UIHostingController(rootView: PaletteStrip(colors: colors, faded: faded, own: own, side: side, holding: holding, send: send))
     }
 }
 #endif
@@ -290,7 +326,13 @@ struct PaletteRow: SwiftUI.View {
     let color: PaletteColor
     let send: (String, [String: JSONValue]) -> Void
     @State private var hex = ""
+    @State private var pick: SwatchPick?
     @State private var picking = false
+
+    private func close() {
+        pick?.close()
+        picking = false
+    }
 
     var body: some SwiftUI.View {
         HStack {
@@ -298,9 +340,12 @@ struct PaletteRow: SwiftUI.View {
             RoundedRectangle(cornerRadius: 3)
                 .fill(Color(cgColor: color.cgColor))
                 .frame(width: 44, height: 20)
-                .onTapGesture { picking = true }
-                .popover(isPresented: $picking) {
-                    SwatchPicker(start: color, index: index, send: send) { picking = false }
+                .onTapGesture {
+                    pick = SwatchPick(start: color, index: index, send: send)
+                    picking = true
+                }
+                .popover(isPresented: Binding(get: { picking }, set: { if !$0 { close() } })) {
+                    if let pick { SwatchPicker(pick: pick, close: close) }
                 }
                 .accessibilityLabel("Colour \(index + 1): \(color.hex)")
             TextField("#rrggbb", text: $hex)

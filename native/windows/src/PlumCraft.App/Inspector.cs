@@ -246,7 +246,7 @@ public sealed class Inspector : Grid
             case WidgetWord.Color:
                 var picker = new ColorPicker { IsAlphaEnabled = false, IsMoreButtonVisible = false };
                 if (FaceLayout.WidgetColor(w) is { } col) picker.Color = col;
-                var fly = new Flyout { Content = picker };
+                var fly = Ui.PickerFlyout(picker);
                 var swatch = new Button { Width = 48, Height = 26, Background = new SolidColorBrush(picker.Color), Flyout = fly, HorizontalAlignment = HorizontalAlignment.Left };
                 ToolTipService.SetToolTip(swatch, "Choose a colour");
                 fly.Closed += async (_, _) =>
