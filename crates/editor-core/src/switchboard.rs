@@ -337,6 +337,13 @@ impl Switchboard<'_> {
         }
     }
 
+    /// Whether a reconnect has engines still to add again: the graph's problems without them are
+    /// not said, since they are about to go, and saying them would replace what the command that
+    /// asked for the restart said it did.
+    fn more_to_add(&self) -> bool {
+        self.switching.reconnect.as_ref().is_some_and(|(rest, _)| !rest.is_empty())
+    }
+
     /// A reconnect's next engine to add again, or its end.
     fn next_add(&mut self, mut rest: VecDeque<EngineTarget>, out: Value) -> Next {
         match rest.pop_front() {
@@ -512,8 +519,12 @@ impl Switchboard<'_> {
         self.set_catalog(catalog);
         let problems: Vec<String> = self.session.problems().into_iter().collect();
         match problems.first() {
+            _ if self.more_to_add() => {}
             Some(first) => self.last_error.set_problems(format!("{what}: the graph has {} problem(s) with these engines: {first}", problems.len())),
-            None => self.last_error.put(warnings.first().map(|w| format!("{what}: the engines disagree: {w}"))),
+            None => match warnings.first() {
+                Some(w) => self.last_error.set(format!("{what}: the engines disagree: {w}")),
+                None => self.last_error.clear_errors(),
+            },
         }
         Ok(
             json!({"engines": self.session.engines.engine_ids(), "connected": self.session.connected, "label": self.label(), "problems": problems, "warnings": warnings}),
@@ -592,8 +603,9 @@ impl Switchboard<'_> {
         self.set_catalog(catalog);
         let problems: Vec<String> = self.session.problems().into_iter().collect();
         match problems.first() {
+            _ if self.more_to_add() => {}
             Some(first) => self.last_error.set_problems(format!("{wanted}: the graph has {} problem(s) with this engine: {first}", problems.len())),
-            None => self.last_error.clear(),
+            None => self.last_error.clear_errors(),
         }
         let mut out = target.to_json();
         out["connected"] = json!(self.session.connected);
@@ -914,7 +926,11 @@ mod tests {
         let (r, _) = d.through(&mut worker, "engine.add", json!({"engine": "array", "mode": "inproc"}), &launcher);
         assert_eq!(r.unwrap()["engines"], json!(["text", "array"]));
         // reconnect: the first again, then the array engine added again; the switch's outcome
+        // its node is a problem while only the first engine is back
+        d.session.execute("node.add", &json!({"kind": "array.arithmetic", "pos": [0, 0]})).unwrap();
+        d.last_error.set_notice("delivered");
         let (r, _) = d.through(&mut worker, "engine.reconnect", json!({}), &launcher);
+        assert_eq!(d.last_error.as_deref(), Some("delivered"), "what the command that asked for it did is still said");
         let r = r.unwrap();
         assert_eq!((r["engine"].as_str(), r["mode"].as_str()), (Some("text"), Some("inproc")), "{r}");
         assert_eq!(d.session.engines.engine_ids(), ["text", "array"]);
