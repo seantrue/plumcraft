@@ -223,6 +223,10 @@ final class ParametersList: UITableViewController, UITextFieldDelegate, UITextVi
     private var typing = false
     /// A slider is being dragged: its field follows; the rows aren't reloaded under it.
     private var sliding = false
+    /// A palette swatch's picker is open: rows made again under it would take it away, and its pick.
+    private var picking = false
+    /// The rows are older than `reply`, held back while a picker was open.
+    private var missed = false
     private let noteLabel = UILabel()
 
     init(params: ParametersModel) {
@@ -277,9 +281,24 @@ final class ParametersList: UITableViewController, UITextFieldDelegate, UITextVi
         reply = r
         navigationItem.title = r.title
         // a field being typed into isn't pulled out from under the person
-        if (typing || sliding) && same { return }
+        if (typing || sliding || picking) && same {
+            missed = picking
+            return
+        }
+        picking = false
+        missed = false
         header()
         tableView.reloadData()
+    }
+
+    private func hold(_ open: Bool) {
+        picking = open
+        guard !open, missed else { return }
+        // after the picker's own close, not from inside it
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.missed, !self.picking, let now = self.reply else { return }
+            self.show(now)
+        }
     }
 
     func note(_ text: String, error: Bool) {
@@ -418,7 +437,7 @@ final class ParametersList: UITableViewController, UITextFieldDelegate, UITextVi
         case .palette?:
             // a palette (note 31): its strip, each change a palette.* command
             let (colors, faded, own) = w.palette
-            let host = PaletteStrip.controller(colors: colors, faded: faded, own: own, side: 28) { c, extra in
+            let host = PaletteStrip.controller(colors: colors, faded: faded, own: own, side: 28, holding: { [weak self] in self?.hold($0) }) { c, extra in
                 Task { await params.palette(c, port: key, extra) }
             }
             host.view.backgroundColor = .clear

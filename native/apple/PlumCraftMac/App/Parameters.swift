@@ -111,6 +111,10 @@ final class ParametersViewController: NSViewController, NSTextFieldDelegate {
     private var editing = false
     /// A slider is being dragged: its field follows; the rows aren't rebuilt under it.
     private var sliding = false
+    /// A palette swatch's picker is open: rows made again under it would take it away, and its pick.
+    private var picking = false
+    /// The rows are older than `reply`, held back while a picker was open.
+    private var missed = false
 
     init(params: ParametersModel) {
         self.params = params
@@ -181,11 +185,14 @@ final class ParametersViewController: NSViewController, NSTextFieldDelegate {
         _ = view
         // a field being typed into, or a slider being dragged, isn't pulled out from under the
         // person: the rows come again once it commits
-        if editing || sliding, reply?.node == r.node {
+        if editing || sliding || picking, reply?.node == r.node {
             reply = r
+            missed = picking
             return
         }
         reply = r
+        picking = false
+        missed = false
         titleLabel.stringValue = r.title
         kindLabel.stringValue = "\(r.display) · \(r.node)"
         aboutLabel.stringValue = r.description ?? ""
@@ -204,6 +211,16 @@ final class ParametersViewController: NSViewController, NSTextFieldDelegate {
                 stack.setCustomSpacing(4, after: h)
             }
             for row in s.rows { stack.addArrangedSubview(line(row)) }
+        }
+    }
+
+    private func hold(_ open: Bool) {
+        picking = open
+        guard !open, missed else { return }
+        // after the picker's own close, not from inside it
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.missed, !self.picking, let now = self.reply else { return }
+            self.show(now)
         }
     }
 
@@ -321,7 +338,7 @@ final class ParametersViewController: NSViewController, NSTextFieldDelegate {
         case .palette?:
             // a palette (note 31): its strip, each change a palette.* command
             let (colors, faded, own) = w.palette
-            let strip = PaletteStrip.view(colors: colors, faded: faded, own: own) { c, extra in
+            let strip = PaletteStrip.view(colors: colors, faded: faded, own: own, holding: { [weak self] in self?.hold($0) }) { c, extra in
                 Task { await params.palette(c, port: key, extra) }
             }
             strip.widthAnchor.constraint(equalToConstant: 250).isActive = true

@@ -256,7 +256,7 @@ public sealed class Editors
             case WidgetWord.Color:
                 var picker = new ColorPicker { IsAlphaEnabled = false, IsMoreButtonVisible = false };
                 if (FaceLayout.WidgetColor(w) is { } col) picker.Color = col;
-                var fly = new Flyout { Content = picker };
+                var fly = Ui.PickerFlyout(picker);
                 var swatch = new Button { Width = 40, Height = 24, Background = new SolidColorBrush(picker.Color), Flyout = fly };
                 fly.Closed += async (_, _) =>
                 {
