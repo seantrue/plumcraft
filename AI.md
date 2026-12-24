@@ -20,6 +20,12 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-24 — Version 0.8.4, for an application to pin (Claude Opus 5.6)
+
+**Asked:** to bump the version and rebuild PlumCraft and an application built on it for all platforms. Asked where Plummer's installers should go, the maintainer answered "Don't release plummer". No level was named, so it is a patch.
+
+**What the AI did.** The bump as 0.8.3's (`db23dc8b`): the workspace and `=` pins, the two crates with their own version, `Version.xcconfig`, `plumcraft_text.__version__` and its golden schema, the lockfile and the acknowledgements; the changelog's section, written from the commits since the tag. No code changed. No tag, GitHub release or upload.
+
 ### 2026-12-23 — A palette pick on the Mac is kept; Windows' colour pickers stay on screen (Claude Opus 5.6)
 
 **Asked:** the maintainer: "fix the older colour pickers falling off screen too" (Windows, left over from the entry below), then, of PlumImpress on the Mac, "Adding colors to an empty palette always lands as #808080 after selecting something else in the color wheel".
