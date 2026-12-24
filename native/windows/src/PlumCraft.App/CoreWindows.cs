@@ -231,10 +231,11 @@ public sealed class ReportWindow : PanelWindow
     readonly StackPanel body = new() { Spacing = 0, Padding = new Thickness(20, 12, 20, 20) };
     readonly TextBlock heading = new() { Style = Ui.TextStyle("TitleTextBlockStyle"), Margin = new Thickness(20, 16, 20, 0) };
 
-    /// <summary>A value editor's native view's model, once the node's kind says it has one (`curves`; the Mac's
+    /// <summary>A value editor's native view's model, once the node's kind says it has one (`curves`, `mask` or `palette`; the Mac's
     /// ValueEditorView): the window then shows that view instead of the core's value window.</summary>
     CurvesModel? curves;
     MaskModel? mask;
+    PaletteEditorModel? palette;
     ulong? curvesStamp;
     /// <summary>The native editor's own heading (an element has one parent: `heading` stays where it is).</summary>
     TextBlock? nativeHeading;
@@ -256,14 +257,14 @@ public sealed class ReportWindow : PanelWindow
         if (report.Key.StartsWith("editor:", StringComparison.Ordinal)) Native(pictures);
     }
 
-    /// <summary>The node's editor kind (`node.editorData`): `curves` gets the native editor.</summary>
+    /// <summary>The node's editor kind (`node.editorData`): `curves`, `mask` and `palette` get their native editors.</summary>
     async void Native(Pictures? pictures)
     {
         try
         {
             var r = await report.Model.RunAsync("node.editorData", Jsonv.Object(("node", Jsonv.Of(report.Key["editor:".Length..]))));
             var kind = r.Get("kind").Str();
-            if (Gone || kind is not ("curves" or "mask")) return;
+            if (Gone || kind is not ("curves" or "mask" or "palette")) return;
             UIElement view;
             if (kind == "curves")
             {
@@ -271,6 +272,12 @@ public sealed class ReportWindow : PanelWindow
                 // the status file says what the editor holds (scripts read it), so it is written again as that changes
                 curves.Changed += Owner.NoteStatus;
                 view = new CurvesView(curves, pictures);
+            }
+            else if (kind == "palette")
+            {
+                palette = new PaletteEditorModel(report);
+                palette.Changed += Owner.NoteStatus;
+                view = new PaletteEditorView(palette);
             }
             else
             {
@@ -288,6 +295,7 @@ public sealed class ReportWindow : PanelWindow
             Content = Root(g);
             if (curves is not null) await curves.ReloadAsync();
             if (mask is not null) await mask.ReloadAsync();
+            if (palette is not null) await palette.ReloadAsync();
         }
         catch (Exception e) { CoreHost.Log($"value editor kind: {e}"); }
     }
@@ -298,11 +306,12 @@ public sealed class ReportWindow : PanelWindow
     {
         report.Follow(stamp);
         // the core's reports stamp moved (an edit, an undo, a run): the native editor reads again
-        if ((curves is not null || mask is not null) && stamp != curvesStamp)
+        if ((curves is not null || mask is not null || palette is not null) && stamp != curvesStamp)
         {
             curvesStamp = stamp;
             if (curves is not null) _ = curves.ReloadAsync();
             if (mask is not null) _ = mask.ReloadAsync();
+            if (palette is not null) _ = palette.ReloadAsync();
         }
     }
 
@@ -417,7 +426,7 @@ public sealed class ReportWindow : PanelWindow
     {
         ["key"] = report.Key, ["title"] = report.Title, ["rows"] = report.Rows, ["error"] = report.Error,
         ["sections"] = report.Reply?.Get("sections").Items().Count() ?? 0,
-        ["native"] = (System.Text.Json.Nodes.JsonNode?)curves?.Describe() ?? mask?.Describe(),
+        ["native"] = (System.Text.Json.Nodes.JsonNode?)curves?.Describe() ?? mask?.Describe() ?? palette?.Describe(),
     };
 }
 

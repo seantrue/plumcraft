@@ -62,8 +62,9 @@ if (-not $ready) {
     }
     $caseArg = if ($Case) { @('--case', $Case) } else { @() }
     New-Item -ItemType Directory -Force "$s\cases" | Out-Null
-    $halves = @(if (-not $NoSuite) { $Halves -split ',' })
-    foreach ($half in $halves) {
+    # not $halves: names ignore case, and that is the [string] parameter, which would join the two
+    $runs = @(if (-not $NoSuite) { $Halves -split ',' })
+    foreach ($half in $runs) {
         $sw = [Diagnostics.Stopwatch]::StartNew()
         & dotnet $cli --port $j.port --token-file $j.tokenFile --doc $j.windows[0].doc --measured --engine text --engine array --engine audio --has manifests --has install --has saves --scratch "$s\cases" @caseArg --cases $(if ($Cases) { $Cases } else { "$Src\crates\editor-core\fixtures\conformance\cases.json" }) --half $half 2>&1 | Tee-Object -FilePath "$s\conform-$half.log" | Select-String -Pattern 'CASE FAIL|cases passed|view is chosen' | ForEach-Object Line
         if ($LASTEXITCODE) { $failed = 1 }

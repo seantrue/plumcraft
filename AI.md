@@ -20,6 +20,25 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-23 — The palette strip, editor and viewer on Windows (Claude Opus 5.6)
+
+**Asked:** the maintainer: "build the palette strip, editor and viewer on Windows", then signed in on the Windows VM's desktop so the app could be launched and tried there.
+
+**What the AI did.** The Windows slice of research note 31, after the Apple and egui versions: `Palettes.cs` (the value, held to the shared `palette.json`; ~110 LOC), `PaletteEditorModel.cs` (the editor's state and commands; ~100), `PaletteViews.cs` (`PaletteStrip`, `PaletteEditorView`, `PaletteViewer`; ~560), and ~90 added lines across the node face, inspector, pop-outs, value-editor windows, scene model and key handling. Every edit is an existing core command; no Rust changed. `docs/shell-interface.md`, note 31 and the Windows README say what Windows now does.
+
+**Tests.** Seven new kit tests (~180 LOC); 95 of 95 pass on the VM, and `build.ps1` has no warnings. The launched app was driven with real mouse and keyboard input: strip 13 of 13 checks on each of three launches, keyboard moves 12 of 12, editor 10 of 10. The viewer was looked at one build earlier, its code unchanged since. Conformance against the app: read half 52 of 52 cases, edit half 36 of 36 with 11 skipped.
+
+**Defects in the AI's code, caught by launching it, not by the kit tests.** All fixed:
+
+- Tab in an open colour picker opened Add Node: a flyout's keys reach the document window. The app's older colour pickers had it too.
+- The keyboard's place in the strip was lost when an edit made the inspector's rows again. The first fix depended on timing and failed on some launches; the second lays out first and tries again.
+- The picker's Insert After and Remove buttons fell under the taskbar when the window sat low. The older colour fields' pickers likely still do this; not changed.
+- Smaller: the strip sat 5 px off its label, and the spectrum's tooltip hid the picker's heading.
+
+**A defect in the script merged earlier the same day.** `conform-app.ps1` ran only the read half of the suite and reported success: PowerShell names ignore case, so `$halves` was the `[string]` parameter `$Halves`. Caught by its first real run; fixed here.
+
+**Not checked:** the editor and picker with the system in dark mode, touch, and display scaling other than 100%.
+
 ### 2026-12-23 — Scratch scripts made utilities in `scripts/` (Claude Opus 5.6)
 
 **Asked:** the maintainer: "evaluate the testing scripts in ./claude-debug and subdirectories and salvage/refactor the ones that should be utilities into ./scripts", then that the Windows VM was live, so the Windows ones could be tried.

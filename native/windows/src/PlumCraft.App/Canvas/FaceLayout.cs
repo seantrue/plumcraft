@@ -301,6 +301,9 @@ public sealed class FaceLayout
     /// read-only row.</summary>
     public static string InputCaption(InRow r) => r.SourceWord == RowSourceWord.Own ? r.Label : r.Text ?? r.Label;
 
+    /// <summary>The most swatches a palette's row draws; the rest are counted.</summary>
+    public const int PaletteSwatches = 10;
+
     /// <summary>A widget's size at rest (the Mac's: a checkbox for a toggle).</summary>
     static (float, float) WidgetSize(Widget w, InRow r, FaceText t) => w.KindWord switch
     {
@@ -310,6 +313,8 @@ public sealed class FaceLayout
         WidgetWord.Multichoice or WidgetWord.Text or WidgetWord.Path => (140, 18),
         WidgetWord.Multiline => (140, 50),
         WidgetWord.Color => (28, 16),
+        // a palette (note 31): its swatches, 12 wide each, room for 10 then a count
+        WidgetWord.Palette => (Math.Clamp(w.Colors?.Count ?? 0, 1, PaletteSwatches) * 13 + 1, 14),
         WidgetWord.Editor => (t.Width(r.Label, TextStyle.Small) + 16, 18),
         _ => (100, 18),
     };

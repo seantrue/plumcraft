@@ -10,7 +10,7 @@
 //
 // Each row: its label with the core's help as a tooltip, a full native control for its kind (a Slider
 // and a field for a number with a range, a ToggleSwitch, a ComboBox for a choice, a TextBox, a
-// several-line TextBox, a colour swatch with the system's ColorPicker), Reset (`row.set {reset}`) when it
+// several-line TextBox, a colour swatch with the system's ColorPicker, a palette's strip), Reset (`row.set {reset}`) when it
 // isn't the default, and Show on Face (`node.face`); a wired or inherited input says where its value
 // comes from, with Show on Face disabled for the core's reason. Every value goes to the core (`row.set`),
 // which checks it as the face's editor does. A row's custom editor (`editor`) is the core's Value Editor
@@ -41,7 +41,9 @@ public sealed class Inspector : Grid
     readonly StackPanel rows = new() { Spacing = 0, Padding = new Thickness(16, 0, 16, 16) };
     readonly Dictionary<string, FrameworkElement> fields = [];
     ParametersReply? reply;
-    bool editing, sliding;
+    /// <summary>The palette rows' strips (note 31), told the palette as it changes while a picker holds the rows.</summary>
+    readonly Dictionary<string, PaletteStrip> strips = [];
+    bool editing, sliding, missed;
 
     public bool Shown => Visibility == Visibility.Visible;
 
@@ -102,9 +104,13 @@ public sealed class Inspector : Grid
         if ((editing || sliding) && reply?.Node == r.Node)
         {
             reply = r;
+            missed = true;
+            foreach (var row in r.Sections.SelectMany(s => s.Rows))
+                if (strips.TryGetValue(row.Input.Key, out var strip) && row.Input.Widget is { } pw) Follow(strip, pw);
             return;
         }
         reply = r;
+        missed = false;
         if (opening) note.Visibility = Visibility.Collapsed;
         Visibility = Visibility.Visible;
         title.Text = r.Title;
@@ -112,14 +118,19 @@ public sealed class Inspector : Grid
         about.Text = r.Description ?? "";
         about.Visibility = string.IsNullOrEmpty(r.Description) ? Visibility.Collapsed : Visibility.Visible;
         ToolTipService.SetToolTip(about, r.About);
+        // the keyboard's place in a palette's strip, which the rows made again would lose
+        var held = opening ? [] : strips.Select(x => (key: x.Key, at: x.Value.HeldFocus)).Where(x => x.at is not null).ToList();
         rows.Children.Clear();
         fields.Clear();
+        strips.Clear();
         var single = r.Sections.Count == 1;
         foreach (var s in r.Sections)
         {
             if (!single || s.Title.Length > 0) rows.Children.Add(Ui.Heading($"{s.Title}  {s.Rows.Count}"));
             foreach (var row in s.Rows) rows.Children.Add(Line(row));
         }
+        foreach (var (key, at) in held)
+            if (at is { } i && strips.TryGetValue(key, out var strip)) strip.TakeFocus(i);
         owner.NoteStatus();
     }
 
@@ -143,7 +154,8 @@ public sealed class Inspector : Grid
         g.Children.Add(control.At(1));
         var reset = Ui.GlyphButton(Ui.G.Reset, $"Reset to the default: {(p.Default is { } d && d.ValueKind != JsonValueKind.Null ? (d.ValueKind == JsonValueKind.String ? d.GetString() : d.GetRawText()) : "blank")}",
             () => Params.ResetAsync(r.Key), 12);
-        reset.Visibility = p.Reset ? Visibility.Visible : Visibility.Collapsed;
+        // a palette's strip has its own (palette.reset)
+        reset.Visibility = p.Reset && r.Widget?.KindWord != WidgetWord.Palette ? Visibility.Visible : Visibility.Collapsed;
         g.Children.Add(reset.At(2));
         // Show on Face: the eye open while shown, struck through while hidden (a quiet button, as Windows
         // shows a layer's visibility), disabled for a wired input
@@ -167,6 +179,8 @@ public sealed class Inspector : Grid
     static void GiveHelp(DependencyObject e, string? help)
     {
         if (string.IsNullOrWhiteSpace(help)) return;
+        // a palette's swatches and buttons have words of their own
+        if (e is PaletteStrip) return;
         if (e is FrameworkElement fe && ToolTipService.GetToolTip(fe) is null) ToolTipService.SetToolTip(fe, help);
         switch (e)
         {
@@ -190,6 +204,12 @@ public sealed class Inspector : Grid
         var t = new TextBlock { Text = text + (r.From is { } f ? $"  {f}" : ""), Foreground = Ui.Brush("TextFillColorSecondaryBrush"), TextTrimming = TextTrimming.CharacterEllipsis };
         ToolTipService.SetToolTip(t, r.Inactive ?? r.Hover ?? text);
         return t;
+    }
+
+    static void Follow(PaletteStrip strip, Widget w)
+    {
+        var (colors, faded, own) = w.Swatches;
+        strip.Show(colors, faded, own);
     }
 
     /// <summary>A full native control for a row the node owns.</summary>
@@ -235,6 +255,18 @@ public sealed class Inspector : Grid
                     await Params.SetAsync(key, value: Jsonv.Array([Jsonv.Of(c.R / 255.0), Jsonv.Of(c.G / 255.0), Jsonv.Of(c.B / 255.0)]));
                 };
                 made = swatch;
+                break;
+            case WidgetWord.Palette:
+                // a palette (note 31): its strip, each change a palette.* command; the rows stay while a picker is open
+                var strip = new PaletteStrip(20, offersReset: true, (command, extra) => Params.PaletteAsync(command, key, extra));
+                strip.Picking += open =>
+                {
+                    editing = open;
+                    if (!open && missed && reply is { } now) Show(now);
+                };
+                Follow(strip, w);
+                strips[key] = strip;
+                made = strip;
                 break;
             case WidgetWord.Number when w.Min is not null && w.Max is not null:
                 // a slider over the span and the field held to the range, as egui's sheet; the field follows

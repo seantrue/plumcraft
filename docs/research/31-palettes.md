@@ -59,6 +59,6 @@ The scene's widget kind `palette` carries `colors` and `colorsFrom` (`own`, `sta
 
 `viewer.data {part: "palette"}` (`viewers::palette_swatches`) for a PALETTE or an (N, 3 | 4) numeric array; offered first for an array whose columns are `r g b`. egui `viewers/palette.rs`, Apple `PaletteViewer`. A PALETTE's node thumbnail is its swatch strip (160×32, Rust and Python engines).
 
-### Not in this pass
+### Windows (7A's later slice, 2026-12-23)
 
-Windows (7A: a later slice).
+The maintainer: "build the palette strip, editor and viewer on Windows". `Palettes.cs` (PlumCraft.Models) ports the value and is held to `palette.json`; `PaletteEditorModel` (PlumCraft.Kit) is the editor's state and commands; `PaletteViews.cs` (PlumCraft.App) has `PaletteStrip` (the inspector and the head of the editor), `PaletteEditorView` (kind `palette`) and `PaletteViewer`. The face draws the swatches as the Apple faces do, and a tap opens the editor. Rows in the editor move by up and down buttons; the strip above them takes a drag.

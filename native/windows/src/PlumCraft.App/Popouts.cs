@@ -215,7 +215,7 @@ public sealed class ValueWindow : Window
         return id switch
         {
             "picture" or "svg" => "picture",
-            "text.plain" or "scalar" or "table.grid" or "array.grid" or "tree" or "yaml" or "hex" or "audio" or "items" or "array.pictures" or "array.plot" or "table.chart" or "view.histogram" => id,
+            "text.plain" or "scalar" or "table.grid" or "array.grid" or "tree" or "yaml" or "hex" or "audio" or "items" or "array.pictures" or "array.plot" or "table.chart" or "view.histogram" or "palette" => id,
             "" => "none",
             _ => "opaque",
         };
@@ -231,6 +231,7 @@ public sealed class ValueWindow : Window
         "tree" => new TreeViewer(Pop),
         "yaml" => new YamlViewer(Pop),
         "hex" => new HexViewer(Pop),
+        "palette" => new PaletteViewer(Pop),
         "array.plot" => new ChartViewer(Pop, table: false),
         "table.chart" => new ChartViewer(Pop, table: true),
         // a histogram of every value (FR6): the core's chart of the derived bins
