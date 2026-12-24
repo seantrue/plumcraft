@@ -565,6 +565,8 @@ public sealed class DocWindow : Window
         // a text field has the keyboard: plain keys are its own, and so are the edit shortcuts (12.2)
         var focused = FocusManager.GetFocusedElement(Content.XamlRoot);
         var text = focused is TextBox or PasswordBox or RichEditBox or ComboBox or AutoSuggestBox;
+        // a flyout's own keys (a colour picker's): Tab moves within it, it isn't Add Node
+        if (!text && InFlyout(e.OriginalSource as DependencyObject)) return;
         if (menus.Match(e.Key, !text) is { } it)
         {
             if (text && (it.Command?.StartsWith("edit.", StringComparison.Ordinal) == true || it.Command == "selection.all")) return;
@@ -589,6 +591,13 @@ public sealed class DocWindow : Window
             e.Handled = true;
             await Run("canvas.zoom", z);
         }
+    }
+
+    static bool InFlyout(DependencyObject? e)
+    {
+        for (; e is not null; e = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(e))
+            if (e is FlyoutPresenter) return true;
+        return false;
     }
 
     // ---------------- closing ----------------

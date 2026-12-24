@@ -33,7 +33,7 @@ public enum FaceViewWord { Full, Compact, Collapsed }
 public enum SpotWord { Spinner, Dot, None }
 public enum PinShapeWord { Circle, Square }
 public enum RowSourceWord { Wired, Socket, Inherited, Own, Readonly }
-public enum WidgetWord { Number, Toggle, Choice, Multichoice, Text, Multiline, Path, Color, Editor }
+public enum WidgetWord { Number, Toggle, Choice, Multichoice, Text, Multiline, Path, Color, Editor, Palette }
 public enum WireWord { Plain, Routed, Net }
 public enum ToneWord { Info, Warn, Error }
 public enum PreviewWord { Rgba8, Peaks }
@@ -502,6 +502,12 @@ public sealed record Widget
     public string? NoChoices { get; init; }
 
     [JsonIgnore] public WidgetWord? KindWord => Words.Of<WidgetWord>(Kind);
+
+    /// <summary>A `palette` widget's colours; `faded`: they are the palette wired in; `own`: the node's own edit,
+    /// which Reset clears.</summary>
+    [JsonIgnore]
+    public (List<PaletteColor> colors, bool faded, bool own) Swatches =>
+        ([.. (Colors ?? []).Select(PaletteColor.OfHex).OfType<PaletteColor>()], ColorsFrom == "start", ColorsFrom == "own");
 
     /// <summary>Several picks (B180): the picks a `multichoice` holds, in the order they were made.</summary>
     [JsonIgnore]

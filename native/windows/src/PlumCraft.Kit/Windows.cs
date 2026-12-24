@@ -92,6 +92,12 @@ public sealed class ParametersModel(DocumentModel model)
     public Task<bool> ResetAsync(string port) =>
         Node is { } n ? SendAsync("row.set", Jsonv.Object(("node", Jsonv.Of(n)), ("port", Jsonv.Of(port)), ("reset", Jsonv.True)), port) : Task.FromResult(false);
 
+    /// <summary>A palette edit on a row (note 31): `palette.add`, `palette.set`, `palette.remove`, `palette.move`,
+    /// `palette.replace` or `palette.reset`, each one undo step.</summary>
+    public Task<bool> PaletteAsync(string command, string port, params (string, JsonElement)[] extra) =>
+        Node is { } n && command.StartsWith("palette.", StringComparison.Ordinal)
+            ? SendAsync(command, Jsonv.Object([("node", Jsonv.Of(n)), ("port", Jsonv.Of(port)), .. extra]), port) : Task.FromResult(false);
+
     /// <summary>Show the input on the face, or hide it there (Show on Face).</summary>
     public Task<bool> ShowOnFaceAsync(string port, bool shown) =>
         Node is { } n ? SendAsync("node.face", Jsonv.Object(("node", Jsonv.Of(n)), ("port", Jsonv.Of(port)), ("shown", Jsonv.Of(shown))), port) : Task.FromResult(false);

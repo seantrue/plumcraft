@@ -213,6 +213,19 @@ public static class FaceRenderer
                 ds.FillRoundedRectangle(rect, 3, 3, FaceLayout.WidgetColor(w) ?? C.Field);
                 ds.DrawRoundedRectangle(rect, 3, 3, C.FieldBorder, 1);
                 return;
+            case WidgetWord.Palette:
+                // its swatches (note 31); the palette wired in drawn faded until the first edit
+                var (colors, faded, _) = w.Swatches;
+                if (colors.Count == 0) ds.DrawRoundedRectangle(rect, 3, 3, C.FieldBorder, 1);
+                for (int i = 0; i < Math.Min(colors.Count, FaceLayout.PaletteSwatches); i++)
+                {
+                    var sw = new WRect(rect.X + i * 13, rect.Y + 1, 12, rect.Height - 2);
+                    ds.FillRoundedRectangle(sw, 2, 2, colors[i].Ui(faded ? PaletteUi.Faded : 1));
+                    ds.DrawRoundedRectangle(sw, 2, 2, C.FieldBorder, 0.5f);
+                }
+                if (colors.Count > FaceLayout.PaletteSwatches)
+                    T.Draw(ds, $"+{colors.Count - FaceLayout.PaletteSwatches}", TextStyle.Small, C.TextDim, new WRect(rect.X + rect.Width + 3, rect.Y, 40, rect.Height));
+                return;
             case WidgetWord.Editor:
                 ds.FillRoundedRectangle(rect, 3, 3, C.Placeholder);
                 ds.DrawRoundedRectangle(rect, 3, 3, C.FieldBorder, 1);
