@@ -2075,14 +2075,28 @@ impl Worker {
     /// `lifecycle.memory {level: "low" | "critical"}`: the media service's decoded values not in
     /// use dropped (both levels: the core keeps no thumbnails of its own beyond them).
     fn memory(&mut self, p: &Value) -> Result<Value, String> {
-        control::check_fields(p, &["level"])?;
-        let level = match p.get("level").and_then(Value::as_str) {
-            Some(l @ ("low" | "critical")) => l.to_owned(),
-            _ => return Err("level must be \"low\" or \"critical\"".into()),
+        use plumcraft_editor_core::memory::{self, Level, Reading};
+        control::check_fields(p, &["level", "used", "total"])?;
+        let level = p.get("level").and_then(Value::as_str).and_then(Level::parse).ok_or("level must be \"normal\", \"low\" or \"critical\"")?;
+        let bytes = |k: &str| match p.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => v.as_u64().map(Some).ok_or_else(|| format!("{k} must be a number of bytes")),
         };
+        let (used, total) = (bytes("used")?, bytes("total")?);
+        if let Some(used) = used {
+            let was = memory::current().map_or(Level::Normal, |r| r.level);
+            memory::report(Reading { used, total: total.unwrap_or(0), level });
+            // a shell reports every couple of seconds: the caches go once, as it gets worse
+            if level <= was {
+                return Ok(json!({"level": level.word()}));
+            }
+        }
+        if level == Level::Normal {
+            return Ok(json!({"level": level.word()}));
+        }
         let before = self.shared.media.stats().json();
         self.shared.media.drop_caches();
-        Ok(json!({"level": level, "before": before, "after": self.shared.media.stats().json()}))
+        Ok(json!({"level": level.word(), "before": before, "after": self.shared.media.stats().json()}))
     }
 
     /// `lifecycle.appearance {dark?, contrast?, reduceMotion?, reduceTransparency?}`: the system's

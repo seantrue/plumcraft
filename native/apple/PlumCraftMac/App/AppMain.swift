@@ -124,6 +124,8 @@ enum AppID {
 @MainActor
 enum CoreHost {
     static var core: PlumCore?
+    /// The app's memory, told to the core for the status line.
+    static var memory: MemoryWatch?
     static var options = Options()
     static var openError: String?
 
@@ -231,6 +233,7 @@ enum CoreHost {
         do {
             let (c, r) = try ShellCore.open(config)
             core = c
+            memory = MemoryWatch(core: c)
             DocumentWindows.follow(c)
             ready = Task {
                 let port = await r.value
@@ -431,6 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
     func applicationWillTerminate(_ note: Notification) {
+        CoreHost.memory?.stop()
         CoreHost.core?.close()
         Status.shared.set("quit", true)
     }

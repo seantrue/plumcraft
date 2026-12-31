@@ -173,6 +173,11 @@ pub fn apply_peek(s: &mut Session, ask: &PeekAsk, reply: std::result::Result<Pee
     if !s.connected {
         return false;
     }
+    // shown already, from the run while it went: an engine short of memory may have let the value
+    // go since, and what is shown is still that value
+    if ask.refresh && s.run.watched.get(ask.index).is_some_and(Option::is_some) {
+        return false;
+    }
     // a run in flight would be cancelled by the fallback's: asked again when it ends (B204; a
     // core that doesn't show values mid-run answers after it, and gives up on a long one; the
     // value may also be the run's own, not yet finished where the engine keeps it)

@@ -20,6 +20,16 @@ The maintainer also chose the name (PlumCraft, over the recommended WireCraft, a
 
 ## Contributions
 
+### 2026-12-31 — Memory on the status line, and a warning when it runs low (Claude Opus 5.6)
+
+**Asked:** after macOS stopped PlumImpress for its memory in the middle of an inspection: "notify the status line when running low on memory, and add memory usage to the status line as well". The commit, push and merge were asked for as "CPMD changes in all the repos".
+
+**What the AI did.** `editor-core/src/memory.rs`: a reading (held, of the machine's total, level), a sampler (`/proc` on Linux, `ps` and `sysctl` on macOS), and the thresholds, which are Claude's: 80% of the memory held by the app is low, 95% critical, or the system's own pressure level. A `memory` segment and a message on the status line; the egui editor samples, the Mac and iPad apps report through `lifecycle.memory {used, total}` (`MemoryWatch.swift`, every 2 s; the footprint Activity Monitor shows). `docs/shell-interface.md` has the message. In the session, a value shown from the run in flight stays when the engine has let it go by the run's end, instead of being run again for its recipe.
+
+**Tests.** New ones in editor-core, ffi and session. `scripts/gate.sh` on this Mac: 1,924 of 1,926 pass. The two failures (`pack_photocraft`, `params_coverage`) drive the PhotoCraft and VectorCraft installed here, through a crate that depends on nothing changed; they were not run on `main` to compare. The gate's private-strings stage also fails, on lines in files as they were, among others; this change's new files are not among them. In an application's Mac app the segment was seen drawn ("memory 13.6 GB of 36 GB"), level over six runs.
+
+**Not done:** Windows' shell reports nothing, so there is no segment there. Nobody has seen the low-memory warning in an app, only in tests. The iPad app was not built.
+
 ### 2026-12-24 — Version 0.8.4, for an application to pin (Claude Opus 5.6)
 
 **Asked:** to bump the version and rebuild PlumCraft and an application built on it for all platforms. Asked where Plummer's installers should go, the maintainer answered "Don't release plummer". No level was named, so it is a patch.

@@ -565,6 +565,60 @@ fn displays_after_a_run_come_from_it_without_a_new_run() {
     assert!(p["run_id"].is_string(), "a run asked for: {p}");
 }
 
+/// A value shown from the run in flight is asked for again when the run ends, for its recipe. An
+/// engine short of memory may have let it go by then: what is shown stays, and no run starts for it.
+#[test]
+fn a_value_shown_mid_run_stays_when_the_engine_has_let_it_go() {
+    use plumcraft_proto::event::Event;
+    use plumcraft_proto::run::PeekReply;
+    use plumcraft_session::run::WatchRole;
+    use plumcraft_session::run_cmds::apply_peek;
+    let mut s = session();
+    let a = add(&mut s, "text.literal");
+    let u = add(&mut s, "text.upper");
+    wire(&mut s, &a, "text", &u, "text");
+    let host = Host::start(Box::new(|| Ok(plumcraft_text::engine())), None);
+    host.wait_ready(Duration::from_secs(5));
+    s.execute("run.start", &json!({})).unwrap();
+    for out in s.run.take_outbox() {
+        if let Outgoing::Run(req) = out {
+            host.dispatch("run", serde_json::to_value(&*req).unwrap()).unwrap();
+        }
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let (mut since, mut events) = (0, Vec::new());
+    while !events.iter().any(|e: &plumcraft_proto::event::Envelope| matches!(e.event, Event::RunReply(_))) && Instant::now() < deadline {
+        let p: PollReply = serde_json::from_value(host.dispatch("events.poll", json!({"since": since, "wait_ms": 200})).unwrap()).unwrap();
+        since = p.last_seq;
+        events.extend(p.events);
+    }
+    let at = events.iter().position(|e| matches!(e.event, Event::RunReply(_))).expect("the run's reply");
+    let reply = events.split_off(at);
+    for e in &events {
+        s.run.apply_event(e, Instant::now());
+    }
+    let id = s.execute("view.popout", &json!({"node": u})).unwrap()["id"].as_u64().unwrap();
+    let peeks = |s: &mut Session| -> Vec<_> {
+        s.run.take_outbox().into_iter().map(|o| if let Outgoing::Peek(p) = o { p } else { panic!("only peeks: {o:?}") }).collect()
+    };
+    let asked = peeks(&mut s);
+    let ask = asked.iter().find(|x| x.watch.node == u).expect("a peek for the pop-out");
+    assert!(!ask.refresh);
+    let mut shown = plumcraft_proto::display::Display::default();
+    (shown.node, shown.summary) = (u.clone(), "shown mid-run".into());
+    assert!(apply_peek(&mut s, ask, Ok(PeekReply { display: Some(shown), ..Default::default() })));
+    for e in &reply {
+        s.run.apply_event(e, Instant::now());
+    }
+    let asked = peeks(&mut s);
+    let ask = asked.iter().find(|x| x.watch.node == u).expect("asked again when the run ends");
+    assert!(ask.refresh);
+    assert!(!apply_peek(&mut s, ask, Ok(PeekReply { missing: true, ..Default::default() })));
+    assert!(s.run.outbox_is_empty(), "no run for it");
+    let pop = s.run.entry(WatchRole::Popout(id)).and_then(|(_, d)| d).expect("still shown");
+    assert_eq!(pop.summary, "shown mid-run");
+}
+
 /// A node that finished in the run still in flight is asked for at once (`run.peek`): an engine
 /// that shows values between its steps answers mid-run. One that can't (this crate's executor
 /// keeps a run's values when it ends) answers missing, and the value is asked for again when

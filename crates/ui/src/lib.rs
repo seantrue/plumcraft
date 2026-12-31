@@ -589,6 +589,8 @@ impl EditorApp {
         *self.repaint_cell.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ctx.clone());
         if self.doc.waker().is_none() {
             self.doc.set_waker(Some(link::repaint_waker(ctx.clone())));
+            // no native shell to report it: the core reads it itself
+            plumcraft_editor_core::memory::watch();
         }
     }
 
@@ -1488,6 +1490,29 @@ impl EditorApp {
             } else {
                 ui.colored_label(self.tokens.text_dim, "not run yet");
             }
+            if let Some(m) = plumcraft_editor_core::memory::current() {
+                use plumcraft_editor_core::memory::Level;
+                ui.separator();
+                let color = match m.shortage() {
+                    Level::Normal => tokens.text_dim,
+                    Level::Low => tokens.warning,
+                    Level::Critical => tokens.error,
+                };
+                status_cell(
+                    ui,
+                    |ui| {
+                        let l = ui.colored_label(color, format!("memory {}", m.used_text()));
+                        l.on_hover_text(m.advice().unwrap_or_else(|| "The memory this app and its engines hold".into()));
+                    },
+                    m.total_text().map(|t| {
+                        move |ui: &mut egui::Ui| {
+                            ui.colored_label(tokens.text_dim, t);
+                        }
+                    }),
+                );
+                // read again while the window is idle, so the number isn't a stale one
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs(2));
+            }
             ui.separator();
             let auto = run.auto;
             if ui.selectable_label(auto, "Auto-run").on_hover_text("Run 150 ms after every edit").clicked() {
@@ -1527,7 +1552,12 @@ impl EditorApp {
     /// application's segment, a save's outcome, the last thing that went wrong.
     pub fn status_messages(&self) -> Vec<status_msgs::Msg> {
         let app = self.app.status.as_deref().map(|text| (text, self.app.status_tone));
-        plumcraft_editor_core::control::status_messages(&self.doc.session, self.doc.last_error.as_deref(), app)
+        plumcraft_editor_core::control::status_messages(
+            &self.doc.session,
+            self.doc.last_error.as_deref(),
+            app,
+            plumcraft_editor_core::memory::current().as_ref(),
+        )
     }
 
     fn watched_panel(&mut self, ui: &mut egui::Ui) {

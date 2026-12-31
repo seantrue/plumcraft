@@ -176,6 +176,10 @@ pub struct PeekAsk {
     pub watch: WatchRequest,
     /// What goes to the engine: the run, and the entry as the run's graph names it.
     pub req: PeekRequest,
+    /// Asked again for a value the run in flight already showed, now that it has ended, for what
+    /// only the finished run gives (its recipe): when the engine no longer holds the value, what
+    /// is shown stays, and nothing runs for it.
+    pub refresh: bool,
 }
 
 /// The run state of a session. Fields may be added: outside this crate, start from
@@ -1030,10 +1034,14 @@ impl RunState {
 
     /// Ask for watch entry `i` from run `run_id` (`run.peek`), its display kept until the answer.
     pub(crate) fn ask_peek(&mut self, i: usize, run_id: String) {
+        self.ask_peek_as(i, run_id, false);
+    }
+
+    fn ask_peek_as(&mut self, i: usize, run_id: String, refresh: bool) {
         let Some(w) = self.watch.get(i).cloned() else { return };
         let Some(sent) = self.convert.watch_out(std::slice::from_ref(&w)).into_iter().next() else { return };
         self.peeking = self.peeking.saturating_add(1);
-        self.outbox.push(Outgoing::Peek(Box::new(PeekAsk { index: i, watch: w, req: PeekRequest { run_id, watch: sent } })));
+        self.outbox.push(Outgoing::Peek(Box::new(PeekAsk { index: i, watch: w, req: PeekRequest { run_id, watch: sent }, refresh })));
     }
 
     /// Show `watch` with `run.peek` when the run in flight ends (B204): a peek that found
@@ -1055,7 +1063,7 @@ impl RunState {
                 continue;
             }
             if let Some(run_id) = self.peekable(i).map(str::to_owned) {
-                self.ask_peek(i, run_id);
+                self.ask_peek_as(i, run_id, true);
             }
         }
         for w in std::mem::take(&mut self.peek_after_run) {

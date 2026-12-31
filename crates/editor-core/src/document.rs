@@ -1545,6 +1545,7 @@ impl Document {
             selected: self.selection.with(|s| s.nodes.len() + s.groups.len()),
             document: &document,
             app,
+            memory: crate::memory::current(),
         };
         crate::status_line::model(&parts, Instant::now())
     }

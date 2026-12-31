@@ -421,6 +421,8 @@ enum CoreHost {
     static var openError: String?
     static var ready: Task<UInt64?, Never>?
     static var log: UnifiedLog?
+    /// The app's memory, told to the core for the status line.
+    static var memory: MemoryWatch?
     static let dirs = Dirs()
     static let logger = Logger(subsystem: AppID.bundle, category: "app")
 
@@ -502,6 +504,7 @@ enum CoreHost {
         do {
             let (c, r) = try ShellCore.open(config)
             core = c
+            memory = MemoryWatch(core: c)
             let l = UnifiedLog(core: c, subsystem: AppID.bundle)
             l.start()
             log = l
@@ -562,6 +565,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
+        CoreHost.memory?.stop()
         CoreHost.log?.stop()
         CoreHost.core?.close()
         StatusFile.shared.set("quit", true)
