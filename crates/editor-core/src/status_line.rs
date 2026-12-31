@@ -11,6 +11,9 @@
 //!   detail; `selection` when something is; `hash`: the hash and where it came from;
 //! - `run`: running (count, time, `busy`, Cancel as its command), or the last run's time with the
 //!   engine's time and the cache as detail (the Cache Report its command), or "not run yet";
+//! - `memory` once memory is read ([`crate::memory`]): what the application and its engines hold,
+//!   the machine's total as detail; tone `warn` when memory runs low and `error` when the system
+//!   may stop the application, and then priority 1, with a message saying so;
 //! - `store` when the store refused writes or the disk is low (the Cache Report);
 //! - `auto` (role `toggle`, `on`): Auto-run; `save` while a save is pending; `convert` when a
 //!   refused wire offers a converter (its command places it);
@@ -51,6 +54,8 @@ pub struct Parts<'a> {
     pub document: &'a str,
     /// An application's own segment (its text and tone), where a shell keeps one.
     pub app: Option<(&'a str, Tone)>,
+    /// The memory held and what the machine has ([`crate::memory::current`]), once read.
+    pub memory: Option<crate::memory::Reading>,
 }
 
 fn tone_word(t: Tone) -> &'static str {
@@ -196,6 +201,9 @@ pub fn model(p: &Parts<'_>, now: Instant) -> Value {
         r["short"] = json!("not run");
         out.push(r);
     }
+    if let Some(m) = &p.memory {
+        out.push(memory_segment(m));
+    }
     let mut a = seg("auto", "toggle", "left", 3, "Auto-run");
     a["short"] = json!("Auto");
     a["on"] = json!(run.auto);
@@ -215,7 +223,7 @@ pub fn model(p: &Parts<'_>, now: Instant) -> Value {
         out.push(c);
     }
     // the messages, most serious first
-    let mut msgs = crate::control::status_messages(s, p.last_error, p.app);
+    let mut msgs = crate::control::status_messages(s, p.last_error, p.app, p.memory.as_ref());
     msgs.sort_by_key(|m| match m.tone {
         Tone::Error => 0,
         Tone::Warn => 1,
@@ -232,6 +240,29 @@ pub fn model(p: &Parts<'_>, now: Instant) -> Value {
         out.push(v);
     }
     json!({"on": !s.views.status_line_off, "segments": out})
+}
+
+/// `memory 2.1 GB` / `of 36 GB`: in a warning's tone, and kept by a narrow line, when it runs low.
+fn memory_segment(m: &crate::memory::Reading) -> Value {
+    use crate::memory::Level;
+    let used = m.used_text();
+    let level = m.shortage();
+    let mut v = seg("memory", "memory", "left", if level == Level::Normal { 2 } else { 1 }, format!("memory {used}"));
+    v["short"] = json!(used);
+    if let Some(t) = m.total_text() {
+        v["detail"] = json!(t);
+    }
+    v["tone"] = json!(match level {
+        Level::Normal => "info",
+        Level::Low => "warn",
+        Level::Critical => "error",
+    });
+    let about = "The memory this app and its engines hold, the results kept for reuse and inspection included";
+    v["tooltip"] = json!(match m.advice() {
+        Some(a) => format!("Memory is running low. {a}\n\n{about}"),
+        None => about.to_owned(),
+    });
+    v
 }
 
 fn bytes(b: u64) -> String {
@@ -251,7 +282,7 @@ mod tests {
     use plumcraft_session::Session;
 
     fn parts<'a>(s: &'a Session, state: &'a EngineState, last_error: Option<&'a str>, selected: usize) -> Parts<'a> {
-        Parts { session: s, link: None, state, last_error, installing: None, convert_offer: None, selected, document: "Untitled", app: None }
+        Parts { session: s, link: None, state, last_error, installing: None, convert_offer: None, selected, document: "Untitled", app: None, memory: None }
     }
 
     fn ids(v: &Value) -> Vec<String> {
@@ -295,6 +326,33 @@ mod tests {
         );
         assert_eq!(m["command"]["id"], "view.messages");
         assert_eq!(find(&v, "selection")["text"], "2 selected");
+    }
+
+    /// The memory held is a segment beside the run's; running low, it takes a warning's tone, a
+    /// narrow line keeps it, and the messages say so.
+    #[test]
+    fn memory_is_shown_and_running_low_is_said() {
+        use crate::memory::{Level, Reading};
+        let s = Session::new(plumcraft_text::engine().schema());
+        let state = EngineState::Off;
+        let at = |used: u64, level| {
+            let mut p = parts(&s, &state, None, 0);
+            p.memory = Some(Reading { used: used << 30, total: 36 << 30, level });
+            model(&p, Instant::now())
+        };
+        let v = at(2, Level::Normal);
+        assert_eq!(ids(&v), ["engine", "document", "hash", "run", "memory", "auto"]);
+        let m = find(&v, "memory");
+        assert_eq!((m["text"].as_str(), m["short"].as_str(), m["detail"].as_str()), (Some("memory 2.0 GB"), Some("2.0 GB"), Some("of 36 GB")));
+        assert_eq!((m["tone"].as_str(), m["priority"].as_u64()), (Some("info"), Some(2)));
+        let v = at(30, Level::Normal);
+        assert_eq!((find(&v, "memory")["tone"].as_str(), find(&v, "memory")["priority"].as_u64()), (Some("warn"), Some(1)));
+        assert_eq!((find(&v, "message.0")["text"].as_str(), find(&v, "message.0")["tone"].as_str()), (Some("memory is running low"), Some("warn")));
+        assert!(find(&v, "message.0")["tooltip"].as_str().unwrap().contains("30.0 GB of 36 GB"));
+        let v = at(30, Level::Critical);
+        assert_eq!(find(&v, "memory")["tone"], "error");
+        assert_eq!(find(&v, "message.0")["text"], "almost out of memory");
+        assert_eq!(find(&v, "message.0")["tone"], "error");
     }
 
     /// Hidden: the model says so, and a shell draws nothing; its segments are still there for a

@@ -452,7 +452,7 @@ pub fn help_json(session: &Session, params: &Value) -> Result<Value, String> {
 /// went wrong (`control::status_messages`).
 pub fn messages_json(session: &Session, last_error: Option<&str>, params: &Value) -> Result<Value, String> {
     crate::control::check_fields(params, &[])?;
-    let list: Vec<Value> = crate::control::status_messages(session, last_error, None)
+    let list: Vec<Value> = crate::control::status_messages(session, last_error, None, crate::memory::current().as_ref())
         .into_iter()
         .map(|m| {
             let tone = match m.tone {

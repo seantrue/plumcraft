@@ -990,9 +990,18 @@ impl Msg {
 
 /// The status bar's messages: the run's errors, the application's segment (`app`: its text and
 /// tone, where the shell shows one), a save's outcome, the last thing that went wrong.
-pub fn status_messages(session: &Session, last_error: Option<&str>, app: Option<(&str, Tone)>) -> Vec<Msg> {
+pub fn status_messages(session: &Session, last_error: Option<&str>, app: Option<(&str, Tone)>, memory: Option<&crate::memory::Reading>) -> Vec<Msg> {
     let run = &session.run;
     let mut msgs = Vec::new();
+    // first: at its worst it ends the application, and the others can be read after
+    if let Some((m, advice)) = memory.and_then(|m| m.advice().map(|a| (m, a))) {
+        // the same words while the amount changes, so a shell doesn't say it again
+        let (tone, text) = match m.shortage() {
+            crate::memory::Level::Critical => (Tone::Error, "almost out of memory"),
+            _ => (Tone::Warn, "memory is running low"),
+        };
+        msgs.push(Msg::new(tone, text).detail(advice));
+    }
     let errors = run.errors();
     if errors > 0 {
         let names: Vec<String> =

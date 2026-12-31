@@ -137,6 +137,36 @@ fn an_autosaved_document_saves_itself_and_flushes_on_background_and_close() {
     let m = c.call("lifecycle.memory", json!({"level": "low"}));
     assert_eq!(m["result"]["level"], "low", "{m}");
     assert_eq!(c.call("lifecycle.memory", json!({"level": "severe"}))["ok"], false);
+    // a shell's regular report is on the status line, and running low is said there
+    let gb = 1u64 << 30;
+    let m = c.call("lifecycle.memory", json!({"level": "normal", "used": 2 * gb, "total": 36 * gb}));
+    assert_eq!(m["result"], json!({"level": "normal"}), "nothing dropped: {m}");
+    let doc = c.call("document.open", json!({}))["result"]["doc"].clone();
+    // the status line once it says so (asked for, not from the feed: a call reads past changes)
+    let line = |c: &mut Client, memory: &str| {
+        let t0 = Instant::now();
+        loop {
+            let id = c.send(&json!({"method": "ui.inspect", "params": {}, "doc": doc}));
+            let r = c.wait_reply(id, Duration::from_secs(60));
+            let segments = r["result"]["statusLine"]["segments"].as_array().cloned().unwrap_or_default();
+            if segments.iter().any(|s| s["id"] == "memory" && s["text"] == memory) {
+                return segments;
+            }
+            assert!(t0.elapsed() < Duration::from_secs(60), "no {memory:?}: {r}");
+            c.wait_wake(Duration::from_millis(100));
+        }
+    };
+    let find = |l: &[Value], id: &str| l.iter().find(|s| s["id"] == id).cloned().unwrap_or(Value::Null);
+    let l = line(&mut c, "memory 2.0 GB");
+    assert_eq!(find(&l, "memory")["tone"], "info");
+    let m = c.call("lifecycle.memory", json!({"level": "low", "used": 30 * gb, "total": 36 * gb}));
+    assert!(m["result"]["before"].is_object(), "worse than before: the caches go: {m}");
+    let m = c.call("lifecycle.memory", json!({"level": "low", "used": 31 * gb, "total": 36 * gb}));
+    assert!(m["result"]["before"].is_null(), "no worse: once is enough: {m}");
+    let l = line(&mut c, "memory 31.0 GB");
+    assert_eq!(find(&l, "memory")["tone"], "warn");
+    assert_eq!(find(&l, "message.0")["text"], "memory is running low");
+    assert_eq!(c.call("lifecycle.memory", json!({"level": "low", "used": -1}))["ok"], false);
     c.close();
 }
 

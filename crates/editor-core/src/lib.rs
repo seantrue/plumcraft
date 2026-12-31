@@ -72,6 +72,7 @@ pub mod joined;
 pub mod link;
 pub mod log;
 pub mod mask_cmds;
+pub mod memory;
 pub mod menu;
 pub mod naming;
 pub mod palette;
